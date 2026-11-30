@@ -497,6 +497,22 @@ Version </en>
     <en>Skip This Version</en>
   </string>
   <string>
+    <source>更新內容</source>
+    <en>What's New</en>
+  </string>
+  <string>
+    <source>正在載入更新內容…</source>
+    <en>Loading release notes…</en>
+  </string>
+  <string>
+    <source>查看更新說明</source>
+    <en>View release notes</en>
+  </string>
+  <string>
+    <source>無法載入更新內容。</source>
+    <en>Release notes could not be loaded.</en>
+  </string>
+  <string>
     <source>關閉</source>
     <en>Close</en>
   </string>

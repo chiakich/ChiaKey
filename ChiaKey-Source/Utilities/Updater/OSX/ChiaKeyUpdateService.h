@@ -25,6 +25,7 @@ extern NSString *const ChiaKeyIncludeBetaReleasesDefaultsKey;
   NSString *_packageURL;
   NSString *_packageName;
   NSString *_packageSHA256;
+  NSString *_notesURL;
   NSDate *_publishedAt;
   BOOL _prerelease;
 }
@@ -34,6 +35,7 @@ extern NSString *const ChiaKeyIncludeBetaReleasesDefaultsKey;
 @property(nonatomic, copy) NSString *packageURL;
 @property(nonatomic, copy) NSString *packageName;
 @property(nonatomic, copy) NSString *packageSHA256;
+@property(nonatomic, copy) NSString *notesURL;
 @property(nonatomic, retain) NSDate *publishedAt;
 @property(nonatomic, assign) BOOL prerelease;
 
@@ -68,6 +70,13 @@ extern NSString *const ChiaKeyIncludeBetaReleasesDefaultsKey;
 // every check against freshly fetched metadata, never against a cached tag.
 - (BOOL)release:(ChiaKeyUpdateRelease *)release
     hasSettledForDays:(NSInteger)days;
+
+// Yields nil on any failure; completion runs on an arbitrary queue.
+- (void)fetchReleaseNotesForRelease:(ChiaKeyUpdateRelease *)release
+                         completion:(void (^)(NSString *notes))completion;
+
+// Drops the raw-commit <details> block meant for GitHub readers.
++ (NSString *)displayTextForReleaseNotes:(NSString *)markdown;
 
 - (BOOL)isVersionSkipped:(NSString *)tag;
 - (void)skipVersion:(NSString *)tag;

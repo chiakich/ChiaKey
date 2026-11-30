@@ -12,4 +12,6 @@
 "Update" = "更新";
 "Update cancelled." = "已取消更新。";
 "Update failed" = "更新失败";
+"View release notes" = "查看更新说明";
+"What's New" = "更新内容";
 "You are using %@. Updating restarts the input method, so finish what you are typing first." = "您当前使用的是 %@。更新会重启输入法，请先完成正在输入的内容。";

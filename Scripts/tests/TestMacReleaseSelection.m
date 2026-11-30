@@ -38,6 +38,51 @@ int main(void) {
             @{@"name": @"ChiaKey-Windows-99.0.0-Setup.exe",
               @"browser_download_url": @"https://example.invalid/windows.exe"}]}] == nil,
           @"a Windows installer is not a macOS package");
+    NSString *notesURL =
+        @"https://cdn.chiaki.ch/chiakey/updates/macos/releases/v1.2.9/release-notes-macos.md";
+    NSString *pageURL = @"https://github.com/chiakich/ChiaKey/releases/tag/v1.2.9";
+    ChiaKeyUpdateRelease *manifestRelease = [service _releaseFromManifestEntry:@{
+      @"tag": @"v1.2.9", @"package_url": package[@"browser_download_url"],
+      @"notes_url": notesURL, @"release_url": pageURL}];
+    Check([manifestRelease.notesURL isEqual:notesURL] &&
+              [manifestRelease.releaseURL isEqual:pageURL],
+          @"manifest entries carry their notes and release page links");
+    for (NSArray *links in @[
+           @[@"https://evil.example/chiakey/notes.md", @"https://evil.example/v1.2.9"],
+           @[@"http://cdn.chiaki.ch/chiakey/updates/macos/releases/v1.2.9/n.md",
+             @"https://github.com/chiakich/ChiaKey/releases/tag/v1.2.90"],
+           @[@"https://cdn.chiaki.ch/chiakey/updates/windows/releases/v1.2.9/n.md",
+             @"https://github.com/chiakich/ChiaKey/releases/tag/v1.2.9?x=1"],
+           @[@"https://cdn.chiaki.ch/chiakey/updates/macos/releases/v1.2.8/n.md", @42]]) {
+      ChiaKeyUpdateRelease *foreign = [service _releaseFromManifestEntry:@{
+        @"tag": @"v1.2.9", @"package_url": package[@"browser_download_url"],
+        @"notes_url": links[0], @"release_url": links[1]}];
+      Check(foreign != nil && foreign.notesURL == nil && foreign.releaseURL == nil,
+            @"links outside this release's locations are dropped without rejecting the update");
+    }
+    NSString *assetURL =
+        @"https://github.com/chiakich/ChiaKey/releases/download/v1.2.9/release-notes-macos.md";
+    ChiaKeyUpdateRelease *github = [service _releaseFromJSON:@{
+      @"tag_name": @"v1.2.9", @"html_url": pageURL, @"assets": @[package,
+        @{@"name": @"release-notes-windows.md",
+          @"browser_download_url": @"https://github.com/chiakich/ChiaKey/releases/download/v1.2.9/release-notes-windows.md"},
+        @{@"name": @"release-notes-macos.md", @"browser_download_url": assetURL}]}];
+    Check([github.notesURL isEqual:assetURL] && [github.releaseURL isEqual:pageURL],
+          @"GitHub fallback reads only the macOS notes asset");
+
+    NSString *shown = [ChiaKeyUpdateService displayTextForReleaseNotes:
+        @"- 新增 **更新內容**\r\n* 修正 `Enter`\n\n<details>\n<summary>完整變更</summary>\n\n"
+        @"- fix: raw\n\n</details>\n\n### 尚未簽章\n詳見 [說明](https://example.invalid)"];
+    Check([shown isEqual:@"• 新增 更新內容\n• 修正 Enter\n\n尚未簽章\n詳見 說明"],
+          [@"notes drop the raw commit block and Markdown: " stringByAppendingString:shown ?: @"(nil)"]);
+    Check([ChiaKeyUpdateService displayTextForReleaseNotes:
+               @"<details>\n- only raw\n</details>\n"] == nil,
+          @"notes with nothing but the raw block show nothing");
+    Check([[ChiaKeyUpdateService displayTextForReleaseNotes:
+               @"- a<br>b\n\n* * *\n- c\n<details>\n- unclosed raw"]
+              isEqual:@"• a\nb\n\n• c"],
+          @"line breaks, rules and an unclosed raw block are cleaned up");
+
     Check([ChiaKeyUpdateService compareVersion:@"win-v0.1.0-beta.1" toVersion:@"v1.2.6"] == NSOrderedAscending,
           @"the current Windows preview sorts below macOS for legacy comparison");
     Check([ChiaKeyUpdateService compareVersion:@"win-v99.0.0-beta.1" toVersion:@"v1.2.6"] == NSOrderedDescending,

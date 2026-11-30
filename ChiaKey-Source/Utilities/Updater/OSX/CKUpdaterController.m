@@ -192,27 +192,202 @@ static BOOL CKFrontmostApplicationIsFullScreen(void) {
 
 #pragma mark Prompt
 
-- (void)_promptForRelease {
+static const CGFloat kCKPromptTextWidth = 420.0;
+
+static void CKPinSize(NSView *view, CGFloat width, CGFloat height) {
+  [view setTranslatesAutoresizingMaskIntoConstraints:NO];
+  [[[view widthAnchor] constraintEqualToConstant:width] setActive:YES];
+  if (height > 0.0)
+    [[[view heightAnchor] constraintEqualToConstant:height] setActive:YES];
+}
+
+- (NSView *)_releaseNotesViewWithText:(NSString *)notes {
+  const CGFloat notesHeight = 180.0;
+  const CGFloat labelHeight = 22.0;
+  NSView *container = [[[NSView alloc]
+      initWithFrame:NSMakeRect(0.0, 0.0, kCKPromptTextWidth,
+                               notesHeight + labelHeight)] autorelease];
+
+  NSTextField *label = [NSTextField
+      labelWithString:NSLocalizedString(@"What's New", nil)];
+  [label setFont:[NSFont boldSystemFontOfSize:[NSFont smallSystemFontSize]]];
+  // Labels inset text by 2pt; pull back to line up with the box.
+  [label setFrame:NSMakeRect(-2.0, notesHeight + 4.0, kCKPromptTextWidth,
+                             labelHeight - 4.0)];
+  [container addSubview:label];
+
+  NSScrollView *scrollView = [[[NSScrollView alloc]
+      initWithFrame:NSMakeRect(0.0, 0.0, kCKPromptTextWidth, notesHeight)]
+      autorelease];
+  [scrollView setHasVerticalScroller:YES];
+  [scrollView setBorderType:NSBezelBorder];
+  [scrollView setAutohidesScrollers:YES];
+
+  NSSize contentSize = [scrollView contentSize];
+  NSTextView *textView = [[[NSTextView alloc]
+      initWithFrame:NSMakeRect(0.0, 0.0, contentSize.width,
+                               contentSize.height)] autorelease];
+  [textView setEditable:NO];
+  [textView setSelectable:YES];
+  [textView setRichText:NO];
+  [textView setTextContainerInset:NSMakeSize(4.0, 6.0)];
+  [textView setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+  [textView setTextColor:[NSColor textColor]];
+  [textView setVerticallyResizable:YES];
+  [textView setHorizontallyResizable:NO];
+  [textView setAutoresizingMask:NSViewWidthSizable];
+  [[textView textContainer] setWidthTracksTextView:YES];
+  [textView setString:notes];
+
+  [scrollView setDocumentView:textView];
+  [container addSubview:scrollView];
+  CKPinSize(container, kCKPromptTextWidth, notesHeight + labelHeight);
+  return container;
+}
+
+// Without fetched notes, still offer a way to read them before updating.
+- (NSView *)_releaseLinkViewWithURL:(NSString *)releaseURL {
+  NSURL *url = [releaseURL length] ? [NSURL URLWithString:releaseURL] : nil;
+  if (!url) return nil;
+
+  // NSTextView follows links on the first click; NSTextField needs focus first.
+  NSTextView *link = [[[NSTextView alloc]
+      initWithFrame:NSMakeRect(0.0, 0.0, kCKPromptTextWidth, 18.0)]
+      autorelease];
+  [link setEditable:NO];
+  [link setSelectable:YES];
+  [link setDrawsBackground:NO];
+  [link setTextContainerInset:NSZeroSize];
+  [[link textContainer] setLineFragmentPadding:0.0];
+  NSDictionary *attributes = [NSDictionary dictionaryWithObjectsAndKeys:
+      url, NSLinkAttributeName,
+      [NSFont systemFontOfSize:[NSFont smallSystemFontSize]],
+      NSFontAttributeName, nil];
+  [[link textStorage]
+      setAttributedString:[[[NSAttributedString alloc]
+                              initWithString:NSLocalizedString(
+                                                 @"View release notes", nil)
+                                  attributes:attributes] autorelease]];
+  CKPinSize(link, kCKPromptTextWidth, 18.0);
+  return link;
+}
+
+- (void)_promptButtonPressed:(NSButton *)sender {
+  [NSApp stopModalWithCode:[sender tag]];
+}
+
+- (NSButton *)_promptButtonWithTitle:(NSString *)title
+                                 tag:(NSModalResponse)tag {
+  NSButton *button = [NSButton buttonWithTitle:title
+                                        target:self
+                                        action:@selector(_promptButtonPressed:)];
+  [button setTag:tag];
+  return button;
+}
+
+// NSAlert stacks three buttons vertically on current macOS; mirror Sparkle.
+- (NSWindow *)_promptWindowWithNotes:(NSString *)notes {
+  NSTextField *title = [NSTextField
+      labelWithString:[NSString
+                          stringWithFormat:NSLocalizedString(
+                                               @"ChiaKey %@ is available", nil),
+                                           [_release tag]]];
+  [title setFont:[NSFont boldSystemFontOfSize:[NSFont systemFontSize]]];
+
+  NSTextField *info = [NSTextField
+      wrappingLabelWithString:
+          [NSString
+              stringWithFormat:
+                  NSLocalizedString(
+                      @"You are using %@. Updating restarts the input "
+                      @"method, so finish what you are typing first.",
+                      nil),
+                  [ChiaKeyUpdateService installedApplicationVersion]]];
+  [info setFont:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]]];
+  [info setPreferredMaxLayoutWidth:kCKPromptTextWidth];
+  CKPinSize(info, kCKPromptTextWidth, 0.0);
+
+  NSButton *update =
+      [self _promptButtonWithTitle:NSLocalizedString(@"Update", nil)
+                               tag:NSAlertFirstButtonReturn];
+  [update setKeyEquivalent:@"\r"];
+  NSButton *skip =
+      [self _promptButtonWithTitle:NSLocalizedString(@"Skip This Version", nil)
+                               tag:NSAlertSecondButtonReturn];
+  NSButton *later =
+      [self _promptButtonWithTitle:NSLocalizedString(@"Later", nil)
+                               tag:NSAlertThirdButtonReturn];
+  [later setKeyEquivalent:@"\033"];
+
+  NSStackView *buttons = [[[NSStackView alloc] init] autorelease];
+  [buttons addView:skip inGravity:NSStackViewGravityLeading];
+  [buttons addView:later inGravity:NSStackViewGravityTrailing];
+  [buttons addView:update inGravity:NSStackViewGravityTrailing];
+  CKPinSize(buttons, kCKPromptTextWidth, 0.0);
+
+  NSMutableArray *rows =
+      [NSMutableArray arrayWithObjects:title, info, nil];
+  NSView *notesView = [notes length]
+                          ? [self _releaseNotesViewWithText:notes]
+                          : [self _releaseLinkViewWithURL:[_release releaseURL]];
+  if (notesView) [rows addObject:notesView];
+  [rows addObject:buttons];
+
+  NSStackView *column = [NSStackView stackViewWithViews:rows];
+  [column setOrientation:NSUserInterfaceLayoutOrientationVertical];
+  [column setAlignment:NSLayoutAttributeLeading];
+  [column setSpacing:6.0];
+  [column setCustomSpacing:12.0 afterView:info];
+  if (notesView) [column setCustomSpacing:18.0 afterView:notesView];
+
+  NSImageView *icon = [NSImageView
+      imageViewWithImage:[NSApp applicationIconImage]];
+  CKPinSize(icon, 64.0, 64.0);
+
+  // A top-aligned stack's bottom inset is not enforced, so pin edges directly.
+  NSView *root = [[[NSView alloc] initWithFrame:NSZeroRect] autorelease];
+  [column setTranslatesAutoresizingMaskIntoConstraints:NO];
+  [root addSubview:icon];
+  [root addSubview:column];
+  [NSLayoutConstraint activateConstraints:[NSArray arrayWithObjects:
+      [[icon leadingAnchor] constraintEqualToAnchor:[root leadingAnchor]
+                                           constant:20.0],
+      [[icon topAnchor] constraintEqualToAnchor:[root topAnchor] constant:20.0],
+      [[column leadingAnchor] constraintEqualToAnchor:[icon trailingAnchor]
+                                             constant:16.0],
+      [[column topAnchor] constraintEqualToAnchor:[root topAnchor]
+                                         constant:20.0],
+      [[root trailingAnchor] constraintEqualToAnchor:[column trailingAnchor]
+                                            constant:20.0],
+      [[root bottomAnchor] constraintEqualToAnchor:[column bottomAnchor]
+                                          constant:20.0],
+      nil]];
+
+  NSWindow *window =
+      [[[NSWindow alloc] initWithContentRect:NSZeroRect
+                                   styleMask:NSWindowStyleMaskTitled
+                                     backing:NSBackingStoreBuffered
+                                       defer:NO] autorelease];
+  [window setReleasedWhenClosed:NO];
+  [window setTitle:NSLocalizedString(@"ChiaKey Update", nil)];
+  [window setContentView:root];
+  [window setContentSize:[root fittingSize]];
+
+  [window setDefaultButtonCell:[update cell]];
+  [window center];
+  return window;
+}
+
+- (void)_promptForReleaseWithNotes:(NSString *)notes {
   [NSApp activateIgnoringOtherApps:YES];
 
-  NSAlert *alert = [[[NSAlert alloc] init] autorelease];
-  [alert setMessageText:
-             [NSString stringWithFormat:NSLocalizedString(
-                                            @"ChiaKey %@ is available", nil),
-                                        [_release tag]]];
-  [alert setInformativeText:
-             [NSString
-                 stringWithFormat:
-                     NSLocalizedString(
-                         @"You are using %@. Updating restarts the input "
-                         @"method, so finish what you are typing first.",
-                         nil),
-                     [ChiaKeyUpdateService installedApplicationVersion]]];
-  [alert addButtonWithTitle:NSLocalizedString(@"Update", nil)];
-  [alert addButtonWithTitle:NSLocalizedString(@"Skip This Version", nil)];
-  [alert addButtonWithTitle:NSLocalizedString(@"Later", nil)];
+  NSWindow *window = [self _promptWindowWithNotes:notes];
+  [window makeKeyAndOrderFront:nil];
+  // Otherwise the notes text view takes focus and swallows Return.
+  [window makeFirstResponder:nil];
+  NSModalResponse response = [NSApp runModalForWindow:window];
+  [window orderOut:nil];
 
-  NSModalResponse response = [alert runModal];
   if (response == NSAlertFirstButtonReturn) {
     [self _downloadAndInstall];
     return;
@@ -297,7 +472,17 @@ static BOOL CKFrontmostApplicationIsFullScreen(void) {
       }
 
       _release = [release retain];
-      [self _promptForRelease];
+      [_service fetchReleaseNotesForRelease:release
+                                 completion:^(NSString *notes) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+          // The notes fetch can take seconds; a presentation may have started meanwhile.
+          if (!_userRequested && CKFrontmostApplicationIsFullScreen()) {
+            [self _quit];
+            return;
+          }
+          [self _promptForReleaseWithNotes:notes];
+        });
+      }];
     });
   }];
 }

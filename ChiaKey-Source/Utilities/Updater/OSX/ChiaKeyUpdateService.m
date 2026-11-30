@@ -19,6 +19,12 @@ static NSString *const ChiaKeyUpdateManifestURL =
     @"https://cdn.chiaki.ch/chiakey/appcast.json";
 static NSString *const ChiaKeyApplicationReleasesURL =
     @"https://api.github.com/repos/chiakich/ChiaKey/releases";
+static NSString *const ChiaKeyReleaseNotesCDNPrefix =
+    @"https://cdn.chiaki.ch/chiakey/updates/macos/releases/";
+static NSString *const ChiaKeyReleaseDownloadPrefix =
+    @"https://github.com/chiakich/ChiaKey/releases/download/";
+static NSString *const ChiaKeyReleasePagePrefix =
+    @"https://github.com/chiakich/ChiaKey/releases/tag/";
 static NSString *const ChiaKeySkippedApplicationVersionKey =
     @"ChiaKeySkippedApplicationVersion";
 static NSString *const ChiaKeyIMEBundleIdentifierString =
@@ -31,6 +37,7 @@ static NSString *const ChiaKeyIMEBundleIdentifierString =
 @synthesize packageURL = _packageURL;
 @synthesize packageName = _packageName;
 @synthesize packageSHA256 = _packageSHA256;
+@synthesize notesURL = _notesURL;
 @synthesize publishedAt = _publishedAt;
 @synthesize prerelease = _prerelease;
 
@@ -40,8 +47,83 @@ static NSString *const ChiaKeyIMEBundleIdentifierString =
   [_packageURL release];
   [_packageName release];
   [_packageSHA256 release];
+  [_notesURL release];
   [_publishedAt release];
   [super dealloc];
+}
+
+@end
+
+static const NSUInteger kChiaKeyReleaseNotesMaxBytes = 64 * 1024;
+
+// Enforces the size cap while bytes arrive, so an oversized body is never buffered.
+@interface ChiaKeyReleaseNotesLoader : NSObject <NSURLSessionDataDelegate> {
+  NSMutableData *_data;
+  void (^_completion)(NSString *notes);
+}
+- (instancetype)initWithCompletion:(void (^)(NSString *notes))completion;
+@end
+
+@implementation ChiaKeyReleaseNotesLoader
+
+- (instancetype)initWithCompletion:(void (^)(NSString *notes))completion {
+  self = [super init];
+  if (self) {
+    _data = [[NSMutableData alloc] init];
+    _completion = [completion copy];
+  }
+  return self;
+}
+
+- (void)dealloc {
+  [_data release];
+  [_completion release];
+  [super dealloc];
+}
+
+- (void)URLSession:(NSURLSession *)session
+              dataTask:(NSURLSessionDataTask *)dataTask
+    didReceiveResponse:(NSURLResponse *)response
+     completionHandler:
+         (void (^)(NSURLSessionResponseDisposition disposition))
+             completionHandler {
+  NSInteger statusCode =
+      [response isKindOfClass:[NSHTTPURLResponse class]]
+          ? [(NSHTTPURLResponse *)response statusCode]
+          : 0;
+  long long expected = [response expectedContentLength];
+  BOOL acceptable =
+      statusCode == 200 &&
+      (expected == NSURLResponseUnknownLength ||
+       (expected >= 0 && expected <= (long long)kChiaKeyReleaseNotesMaxBytes));
+  completionHandler(acceptable ? NSURLSessionResponseAllow
+                               : NSURLSessionResponseCancel);
+}
+
+- (void)URLSession:(NSURLSession *)session
+          dataTask:(NSURLSessionDataTask *)dataTask
+    didReceiveData:(NSData *)data {
+  if ([_data length] + [data length] > kChiaKeyReleaseNotesMaxBytes) {
+    [_data setLength:0];
+    [dataTask cancel];
+    return;
+  }
+  [_data appendData:data];
+}
+
+- (void)URLSession:(NSURLSession *)session
+                    task:(NSURLSessionTask *)task
+    didCompleteWithError:(NSError *)error {
+  NSString *notes = nil;
+  if (!error && [_data length]) {
+    NSString *markdown =
+        [[[NSString alloc] initWithData:_data encoding:NSUTF8StringEncoding]
+            autorelease];
+    notes = [ChiaKeyUpdateService displayTextForReleaseNotes:markdown];
+  }
+  if (_completion) _completion(notes);
+  [_completion release];
+  _completion = nil;
 }
 
 @end
@@ -383,6 +465,50 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
                    options:NSRegularExpressionSearch].location != NSNotFound;
 }
 
+// Feed-supplied links must point back at this project's release locations.
+- (NSString *)_allowedURLString:(id)value prefixes:(NSArray *)prefixes {
+  if (![value isKindOfClass:[NSString class]]) return nil;
+  NSURL *url = [NSURL URLWithString:value];
+  if (!url || [url query] || [url fragment] || [url user] || [url port] ||
+      [value rangeOfString:@".."].location != NSNotFound ||
+      [value rangeOfString:@"%"].location != NSNotFound)
+    return nil;
+  for (NSString *prefix in prefixes)
+    if ([value hasPrefix:prefix]) return value;
+  return nil;
+}
+
+- (NSString *)_notesURLString:(id)value forTag:(NSString *)tag {
+  return [self _allowedURLString:value
+                        prefixes:[NSArray arrayWithObjects:
+                                     [NSString stringWithFormat:@"%@%@/",
+                                         ChiaKeyReleaseNotesCDNPrefix, tag],
+                                     [NSString stringWithFormat:@"%@%@/",
+                                         ChiaKeyReleaseDownloadPrefix, tag],
+                                     nil]];
+}
+
+- (NSString *)_releasePageURLString:(id)value forTag:(NSString *)tag {
+  NSString *expected =
+      [NSString stringWithFormat:@"%@%@", ChiaKeyReleasePagePrefix, tag];
+  return [value isKindOfClass:[NSString class]] && [value isEqualToString:expected]
+             ? value
+             : nil;
+}
+
+- (NSString *)_notesURLFromRelease:(NSDictionary *)release tag:(NSString *)tag {
+  NSArray *assets = [release objectForKey:@"assets"];
+  if (![assets isKindOfClass:[NSArray class]]) return nil;
+  for (id asset in assets) {
+    if (![asset isKindOfClass:[NSDictionary class]]) continue;
+    if (![[asset objectForKey:@"name"] isEqual:@"release-notes-macos.md"])
+      continue;
+    return [self _notesURLString:[asset objectForKey:@"browser_download_url"]
+                          forTag:tag];
+  }
+  return nil;
+}
+
 - (ChiaKeyUpdateRelease *)_releaseFromJSON:(NSDictionary *)json {
   NSString *tag = [json objectForKey:@"tag_name"];
   if (![self _isMacReleaseTag:tag]) return nil;
@@ -397,9 +523,7 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
   ChiaKeyUpdateRelease *release =
       [[[ChiaKeyUpdateRelease alloc] init] autorelease];
   [release setTag:tag];
-  [release
-      setReleaseURL:([releaseURL isKindOfClass:[NSString class]] ? releaseURL
-                                                                : nil)];
+  [release setReleaseURL:[self _releasePageURLString:releaseURL forTag:tag]];
   [release
       setPackageURL:([packageURL isKindOfClass:[NSString class]] ? packageURL
                                                                 : nil)];
@@ -407,6 +531,7 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
                                ? packageName
                                : nil)];
   [release setPackageSHA256:[self _sha256FromPackageAsset:asset]];
+  [release setNotesURL:[self _notesURLFromRelease:json tag:tag]];
   [release setPublishedAt:[self _dateFromISO8601String:
                                    [json objectForKey:@"published_at"]]];
   [release setPrerelease:[[json objectForKey:@"prerelease"] boolValue]];
@@ -436,6 +561,11 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
   [release setPackageSHA256:([sha256 isKindOfClass:[NSString class]]
                                  ? [sha256 lowercaseString]
                                  : nil)];
+  [release setNotesURL:[self _notesURLString:[entry objectForKey:@"notes_url"]
+                                       forTag:tag]];
+  [release setReleaseURL:[self _releasePageURLString:
+                                   [entry objectForKey:@"release_url"]
+                                              forTag:tag]];
   [release setPublishedAt:[self _dateFromISO8601String:
                                    [entry objectForKey:@"published_at"]]];
   [release setPrerelease:[[entry objectForKey:@"prerelease"] boolValue]];
@@ -563,6 +693,73 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
           if (completion) completion(error ? nil : best, error);
         }];
   [task resume];
+}
+
+#pragma mark Release notes
+
+
++ (NSString *)displayTextForReleaseNotes:(NSString *)markdown {
+  if (![markdown isKindOfClass:[NSString class]]) return nil;
+
+  NSMutableString *text = [[markdown mutableCopy] autorelease];
+  [text replaceOccurrencesOfString:@"\r\n"
+                        withString:@"\n"
+                           options:0
+                             range:NSMakeRange(0, [text length])];
+  NSArray *rules = [NSArray arrayWithObjects:
+      @"<details>[\\s\\S]*?(</details>|$)", @"",
+      @"(?i)<br\\s*/?>", @"\n",
+      @"(?m)^[ \\t]*([-*_])([ \\t]*\\1){2,}[ \\t]*$", @"",
+      @"(?m)^[ \\t]*[-*+][ \\t]+", @"• ",
+      @"(?m)^#{1,6}[ \\t]+", @"",
+      @"(?m)^>[ \\t]?", @"",
+      @"\\[([^\\]]+)\\]\\([^)]*\\)", @"$1",
+      @"\\*\\*([^*]+)\\*\\*", @"$1",
+      @"`([^`]+)`", @"$1",
+      @"\\n{3,}", @"\n\n", nil];
+  for (NSUInteger i = 0; i + 1 < [rules count]; i += 2) {
+    NSRegularExpression *expression = [NSRegularExpression
+        regularExpressionWithPattern:[rules objectAtIndex:i]
+                             options:0
+                               error:NULL];
+    [expression replaceMatchesInString:text
+                               options:0
+                                 range:NSMakeRange(0, [text length])
+                          withTemplate:[rules objectAtIndex:i + 1]];
+  }
+
+  NSString *trimmed = [text
+      stringByTrimmingCharactersInSet:[NSCharacterSet
+                                          whitespaceAndNewlineCharacterSet]];
+  return [trimmed length] ? trimmed : nil;
+}
+
+- (void)fetchReleaseNotesForRelease:(ChiaKeyUpdateRelease *)release
+                         completion:(void (^)(NSString *notes))completion {
+  NSString *notesURL = [release notesURL];
+  if (![notesURL length]) {
+    if (completion) completion(nil);
+    return;
+  }
+
+  // A resource timeout caps the whole transfer: the prompt waits on this.
+  NSURLSessionConfiguration *configuration =
+      [NSURLSessionConfiguration ephemeralSessionConfiguration];
+  [configuration setTimeoutIntervalForRequest:5.0];
+  [configuration setTimeoutIntervalForResource:5.0];
+  [configuration setHTTPAdditionalHeaders:
+                     [NSDictionary dictionaryWithObject:@"ChiaKey Updater"
+                                                 forKey:@"User-Agent"]];
+  ChiaKeyReleaseNotesLoader *loader =
+      [[[ChiaKeyReleaseNotesLoader alloc] initWithCompletion:completion]
+          autorelease];
+  // The session retains its delegate until it is invalidated.
+  NSURLSession *session =
+      [NSURLSession sessionWithConfiguration:configuration
+                                    delegate:loader
+                               delegateQueue:nil];
+  [[session dataTaskWithURL:[NSURL URLWithString:notesURL]] resume];
+  [session finishTasksAndInvalidate];
 }
 
 #pragma mark Package validation

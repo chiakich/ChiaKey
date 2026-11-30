@@ -224,6 +224,11 @@ namespace ChiaKey.Settings
         private readonly UpdateOffer offer;
         private readonly Label message = new Label { AutoSize = true, MaximumSize = new Size(400, 0),
             Margin = new Padding(0, 0, 0, 14) };
+        private readonly Label notesTitle = new Label { AutoSize = true, Margin = new Padding(0, 0, 0, 4),
+            Font = new Font("Microsoft JhengHei UI", 9F, FontStyle.Bold) };
+        private readonly TextBox notes = new TextBox { Multiline = true, ReadOnly = true, WordWrap = true,
+            ScrollBars = ScrollBars.Vertical, Size = new Size(400, 160), Margin = new Padding(0, 0, 0, 14) };
+        private readonly LinkLabel notesLink = new LinkLabel { AutoSize = true, Margin = new Padding(0, 0, 0, 14) };
         private readonly ProgressBar progress = new ProgressBar { Style = ProgressBarStyle.Marquee,
             Size = new Size(400, 16), Margin = new Padding(0, 0, 0, 14), Visible = false };
         private readonly Button install = PreferenceLayout.Button(Ui.Text("下載並安裝"));
@@ -262,6 +267,24 @@ namespace ChiaKey.Settings
             TableLayoutPanel layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 1,
                 Dock = DockStyle.Fill, Margin = Padding.Empty };
             layout.Controls.Add(message);
+            notesTitle.Text = Ui.Text("更新內容");
+            notes.Text = Ui.Text("正在載入更新內容…");
+            notesLink.Text = Ui.Text("查看更新說明");
+            notesLink.LinkClicked += delegate
+            {
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(offer.ReleaseUrl) {
+                        UseShellExecute = true });
+                }
+                catch (Exception) { }
+            };
+            // Decide visibility up front so the buttons never move under the pointer.
+            notesTitle.Visible = notes.Visible = offer.NotesUrl != null;
+            notesLink.Visible = offer.ReleaseUrl != null;
+            layout.Controls.Add(notesTitle);
+            layout.Controls.Add(notes);
+            layout.Controls.Add(notesLink);
             layout.Controls.Add(progress);
             layout.Controls.Add(buttons);
             Controls.Add(layout);
@@ -275,9 +298,22 @@ namespace ChiaKey.Settings
                 Close();
             };
             close.Click += delegate { Close(); };
+            Shown += async delegate { await LoadNotes(); };
             AcceptButton = install;
             CancelButton = later;
+            // The notes box is tabbable for keyboard reading, but focus still starts on the default action.
+            ActiveControl = install;
             ResumeLayout(true);
+        }
+
+        // Fetched after the window is up so a slow CDN never delays or blocks the prompt.
+        private async Task LoadNotes()
+        {
+            if (offer.NotesUrl == null) return;
+            string text = await Task.Run(delegate { return service.FetchReleaseNotes(offer); });
+            if (IsDisposed) return;
+            notes.Text = text != null ? Ui.Text(text).Replace("\n", "\r\n") : Ui.Text("無法載入更新內容。");
+            notes.Select(0, 0);
         }
 
         private async Task Install()

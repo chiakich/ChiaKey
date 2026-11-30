@@ -282,7 +282,8 @@ namespace ChiaKey.Settings
             var jointAssets = new[] {
                 new { name = jointName, browser_download_url = UpdateService.AppRepository + "v1.2.7/" + jointName },
                 new { name = "ChiaKey-1.2.7.pkg", browser_download_url = UpdateService.AppRepository + "v1.2.7/ChiaKey-1.2.7.pkg" },
-                new { name = "SHA256SUMS.txt", browser_download_url = UpdateService.AppRepository + "v1.2.7/SHA256SUMS.txt" }
+                new { name = "SHA256SUMS.txt", browser_download_url = UpdateService.AppRepository + "v1.2.7/SHA256SUMS.txt" },
+                new { name = UpdateService.NotesFilename, browser_download_url = UpdateService.AppRepository + "v1.2.7/" + UpdateService.NotesFilename }
             };
             releases = new JavaScriptSerializer().Serialize(new[] {
                 new { tag_name = "v1.2.7", draft = false, prerelease = false, published_at = "2020-01-01T00:00:00Z", assets = jointAssets },
@@ -291,7 +292,8 @@ namespace ChiaKey.Settings
                 } }
             });
             string jointList = appHash + "  " + jointName + "\n";
-            int apiRequests = 0;
+            string notesMarkdown = "- 新增 **更新內容**\n- 修正 `Enter`\n\n<details>\n<summary>完整變更</summary>\n\n- fix: raw\n\n</details>\n\n未簽章提醒";
+            int apiRequests = 0, notesRequests = 0;
             string appFeed = null;
             service.Fetch = delegate(string url, long limit)
             {
@@ -301,18 +303,47 @@ namespace ChiaKey.Settings
                 }
                 if (url.StartsWith("https://api.github.com/")) { ++apiRequests; return Encoding.UTF8.GetBytes(releases); }
                 if (url.EndsWith("SHA256SUMS.txt")) return Encoding.UTF8.GetBytes(jointList);
+                if (url.EndsWith(UpdateService.NotesFilename))
+                {
+                    ++notesRequests;
+                    if (notesMarkdown == null) throw new WebException("fixture notes unavailable");
+                    return Encoding.UTF8.GetBytes(notesMarkdown);
+                }
                 throw new Exception("Unexpected joint release URL: " + url);
             };
-            Check(service.CheckApp(false).Version == "1.2.7", "joint stable selected; Mac-only release ignored");
+            UpdateOffer githubOffer = service.CheckApp(false);
+            Check(githubOffer.Version == "1.2.7", "joint stable selected; Mac-only release ignored");
+            Check(githubOffer.NotesUrl == UpdateService.AppRepository + "v1.2.7/" + UpdateService.NotesFilename,
+                "GitHub fallback reads the Windows notes asset");
+            Check(notesRequests == 0, "checking for an update does not download its notes");
+            string notesUrl = UpdateService.AppCdn + "releases/v1.2.7/" + UpdateService.NotesFilename;
             var jointEntry = new { tag = "v1.2.7", prerelease = false, package_name = jointName,
                 package_url = UpdateService.AppCdn + "releases/v1.2.7/" + jointName,
-                sha256 = appHash, published_at = "2020-01-01T00:00:00Z" };
+                sha256 = appHash, published_at = "2020-01-01T00:00:00Z",
+                notes_url = notesUrl, release_url = UpdateService.AppReleasePage + "v1.2.7" };
             appFeed = new JavaScriptSerializer().Serialize(new { schema = 1, platform = "windows", stable = jointEntry, beta = jointEntry });
             apiRequests = 0;
             Check(service.CheckApp(false).Url.StartsWith(UpdateService.AppCdn), "platform CDN selected");
             Check(apiRequests == 0, "healthy CDN does not query GitHub release list");
             Check(service.CheckApp(true).Version == "1.2.7", "Beta followers also receive newer stable");
+            UpdateOffer cdnOffer = service.CheckApp(false);
+            Check(cdnOffer.NotesUrl == notesUrl && cdnOffer.ReleaseUrl == UpdateService.AppReleasePage + "v1.2.7",
+                "CDN entry carries the notes and release page links");
+            string shown = service.FetchReleaseNotes(cdnOffer);
+            Check(shown == "• 新增 更新內容\n• 修正 Enter\n\n未簽章提醒",
+                "notes drop the raw commit block and Markdown but keep text after it: " + shown);
+            notesMarkdown = null;
+            Check(service.FetchReleaseNotes(cdnOffer) == null, "unreachable notes leave the prompt without notes");
+            Check(UpdateService.ReleaseNotesText("- a<br>b\n\n* * *\n- c\n<details>\n- unclosed raw") == "• a\nb\n\n• c",
+                "line breaks, rules and an unclosed raw block are cleaned up");
+            Check(UpdateService.ReleasePage(UpdateService.AppReleasePage + "v1.2.70", "v1.2.7") == null &&
+                UpdateService.ReleasePage(UpdateService.AppReleasePage + "v1.2.7", "v1.2.7") != null,
+                "the release page link must name exactly this release");
             string validAppFeed = appFeed;
+            appFeed = validAppFeed.Replace(notesUrl, "https://evil.example/notes.md");
+            cdnOffer = service.CheckApp(false);
+            Check(cdnOffer != null && cdnOffer.Url.StartsWith(UpdateService.AppCdn) && cdnOffer.NotesUrl == null,
+                "a foreign notes link is dropped without rejecting the update");
             appFeed = validAppFeed.Replace("\"windows\"", "\"macos\"");
             Check(service.CheckApp(false).Version == "1.2.7" && apiRequests > 0, "wrong platform falls back to filtered GitHub");
             appFeed = validAppFeed.Replace(appHash, new string('0', 64));
