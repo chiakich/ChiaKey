@@ -54,6 +54,80 @@ static NSString *const ChiaKeyIMEBundleIdentifierString =
 
 @end
 
+static const NSUInteger kChiaKeyReleaseNotesMaxBytes = 64 * 1024;
+
+// Enforces the size cap while bytes arrive, so an oversized body is never buffered.
+@interface ChiaKeyReleaseNotesLoader : NSObject <NSURLSessionDataDelegate> {
+  NSMutableData *_data;
+  void (^_completion)(NSString *notes);
+}
+- (instancetype)initWithCompletion:(void (^)(NSString *notes))completion;
+@end
+
+@implementation ChiaKeyReleaseNotesLoader
+
+- (instancetype)initWithCompletion:(void (^)(NSString *notes))completion {
+  self = [super init];
+  if (self) {
+    _data = [[NSMutableData alloc] init];
+    _completion = [completion copy];
+  }
+  return self;
+}
+
+- (void)dealloc {
+  [_data release];
+  [_completion release];
+  [super dealloc];
+}
+
+- (void)URLSession:(NSURLSession *)session
+              dataTask:(NSURLSessionDataTask *)dataTask
+    didReceiveResponse:(NSURLResponse *)response
+     completionHandler:
+         (void (^)(NSURLSessionResponseDisposition disposition))
+             completionHandler {
+  NSInteger statusCode =
+      [response isKindOfClass:[NSHTTPURLResponse class]]
+          ? [(NSHTTPURLResponse *)response statusCode]
+          : 0;
+  long long expected = [response expectedContentLength];
+  BOOL acceptable =
+      statusCode == 200 &&
+      (expected == NSURLResponseUnknownLength ||
+       (expected >= 0 && expected <= (long long)kChiaKeyReleaseNotesMaxBytes));
+  completionHandler(acceptable ? NSURLSessionResponseAllow
+                               : NSURLSessionResponseCancel);
+}
+
+- (void)URLSession:(NSURLSession *)session
+          dataTask:(NSURLSessionDataTask *)dataTask
+    didReceiveData:(NSData *)data {
+  if ([_data length] + [data length] > kChiaKeyReleaseNotesMaxBytes) {
+    [_data setLength:0];
+    [dataTask cancel];
+    return;
+  }
+  [_data appendData:data];
+}
+
+- (void)URLSession:(NSURLSession *)session
+                    task:(NSURLSessionTask *)task
+    didCompleteWithError:(NSError *)error {
+  NSString *notes = nil;
+  if (!error && [_data length]) {
+    NSString *markdown =
+        [[[NSString alloc] initWithData:_data encoding:NSUTF8StringEncoding]
+            autorelease];
+    notes = [ChiaKeyUpdateService displayTextForReleaseNotes:markdown];
+  }
+  if (_completion) _completion(notes);
+  [_completion release];
+  _completion = nil;
+}
+
+@end
+
 @interface ChiaKeyUpdateService () <NSURLSessionDownloadDelegate>
 @end
 
@@ -623,7 +697,6 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
 
 #pragma mark Release notes
 
-static const NSUInteger kChiaKeyReleaseNotesMaxBytes = 64 * 1024;
 
 + (NSString *)displayTextForReleaseNotes:(NSString *)markdown {
   if (![markdown isKindOfClass:[NSString class]]) return nil;
@@ -677,29 +750,15 @@ static const NSUInteger kChiaKeyReleaseNotesMaxBytes = 64 * 1024;
   [configuration setHTTPAdditionalHeaders:
                      [NSDictionary dictionaryWithObject:@"ChiaKey Updater"
                                                  forKey:@"User-Agent"]];
+  ChiaKeyReleaseNotesLoader *loader =
+      [[[ChiaKeyReleaseNotesLoader alloc] initWithCompletion:completion]
+          autorelease];
+  // The session retains its delegate until it is invalidated.
   NSURLSession *session =
-      [NSURLSession sessionWithConfiguration:configuration];
-
-  NSURLSessionDataTask *task = [session
-        dataTaskWithURL:[NSURL URLWithString:notesURL]
-      completionHandler:^(NSData *data, NSURLResponse *response,
-                          NSError *requestError) {
-        NSInteger statusCode =
-            [response isKindOfClass:[NSHTTPURLResponse class]]
-                ? [(NSHTTPURLResponse *)response statusCode]
-                : 0;
-        NSString *notes = nil;
-        if (!requestError && statusCode == 200 && [data length] &&
-            [data length] <= kChiaKeyReleaseNotesMaxBytes) {
-          NSString *markdown =
-              [[[NSString alloc] initWithData:data
-                                     encoding:NSUTF8StringEncoding]
-                  autorelease];
-          notes = [[self class] displayTextForReleaseNotes:markdown];
-        }
-        if (completion) completion(notes);
-      }];
-  [task resume];
+      [NSURLSession sessionWithConfiguration:configuration
+                                    delegate:loader
+                               delegateQueue:nil];
+  [[session dataTaskWithURL:[NSURL URLWithString:notesURL]] resume];
   [session finishTasksAndInvalidate];
 }
 

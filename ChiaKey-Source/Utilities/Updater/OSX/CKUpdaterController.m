@@ -475,6 +475,11 @@ static void CKPinSize(NSView *view, CGFloat width, CGFloat height) {
       [_service fetchReleaseNotesForRelease:release
                                  completion:^(NSString *notes) {
         dispatch_async(dispatch_get_main_queue(), ^{
+          // The notes fetch can take seconds; a presentation may have started meanwhile.
+          if (!_userRequested && CKFrontmostApplicationIsFullScreen()) {
+            [self _quit];
+            return;
+          }
           [self _promptForReleaseWithNotes:notes];
         });
       }];

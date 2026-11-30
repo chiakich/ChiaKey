@@ -227,8 +227,7 @@ namespace ChiaKey.Settings
         private readonly Label notesTitle = new Label { AutoSize = true, Margin = new Padding(0, 0, 0, 4),
             Font = new Font("Microsoft JhengHei UI", 9F, FontStyle.Bold) };
         private readonly TextBox notes = new TextBox { Multiline = true, ReadOnly = true, WordWrap = true,
-            ScrollBars = ScrollBars.Vertical, Size = new Size(400, 160), Margin = new Padding(0, 0, 0, 14),
-            TabStop = false };
+            ScrollBars = ScrollBars.Vertical, Size = new Size(400, 160), Margin = new Padding(0, 0, 0, 14) };
         private readonly LinkLabel notesLink = new LinkLabel { AutoSize = true, Margin = new Padding(0, 0, 0, 14) };
         private readonly ProgressBar progress = new ProgressBar { Style = ProgressBarStyle.Marquee,
             Size = new Size(400, 16), Margin = new Padding(0, 0, 0, 14), Visible = false };
@@ -302,6 +301,8 @@ namespace ChiaKey.Settings
             Shown += async delegate { await LoadNotes(); };
             AcceptButton = install;
             CancelButton = later;
+            // The notes box is tabbable for keyboard reading, but focus still starts on the default action.
+            ActiveControl = install;
             ResumeLayout(true);
         }
 
