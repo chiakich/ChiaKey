@@ -12,4 +12,6 @@
 "Update" = "Update";
 "Update cancelled." = "Update cancelled.";
 "Update failed" = "Update failed";
+"View release notes" = "View release notes";
+"What's New" = "What's New";
 "You are using %@. Updating restarts the input method, so finish what you are typing first." = "You are using %@. Updating restarts the input method, so finish what you are typing first.";

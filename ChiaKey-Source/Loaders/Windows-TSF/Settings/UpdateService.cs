@@ -24,6 +24,8 @@ namespace ChiaKey.Settings
     internal sealed class UpdateOffer
     {
         public string Version, Url, Filename, Sha256, Manifest;
+        // Optional: a bad or missing notes link must never block the update itself.
+        public string NotesUrl, ReleaseUrl;
         public DateTime Published;
     }
 
@@ -31,6 +33,9 @@ namespace ChiaKey.Settings
     {
         internal const string AppRepository = "https://github.com/chiakich/ChiaKey/releases/download/";
         internal const string AppCdn = "https://cdn.chiaki.ch/chiakey/updates/windows/";
+        internal const string AppReleasePage = "https://github.com/chiakich/ChiaKey/releases/tag/";
+        internal const string NotesFilename = "release-notes-windows.md";
+        internal const long NotesLimit = 64 * 1024;
         internal const string LexiconRepository = "https://github.com/chiakich/ChiaKey-Lexicon/releases/download/";
         internal const string LexiconCdn = "https://cdn.chiaki.ch/chiakey/lexicon/";
         internal readonly string Root, Executable;
@@ -94,6 +99,44 @@ namespace ChiaKey.Settings
             foreach (string prefix in prefixes)
                 if (value.StartsWith(prefix, StringComparison.Ordinal)) return value;
             throw new InvalidDataException("更新來源不在允許的發布位置。");
+        }
+
+        internal static string ReleasePage(string value, string tag)
+        {
+            return value == AppReleasePage + tag ? value : null;
+        }
+
+        internal static string OptionalUrl(string value, params string[] prefixes)
+        {
+            if (string.IsNullOrEmpty(value)) return null;
+            try { return AllowedUrl(value, prefixes); }
+            catch (InvalidDataException) { return null; }
+        }
+
+        // Drops the raw-commit <details> block meant for GitHub readers.
+        internal static string ReleaseNotesText(string markdown)
+        {
+            if (markdown == null) return null;
+            string text = markdown.Replace("\r\n", "\n");
+            text = Regex.Replace(text, @"<details>[\s\S]*?(</details>|$)", "");
+            text = Regex.Replace(text, @"(?i)<br\s*/?>", "\n");
+            text = Regex.Replace(text, @"(?m)^[ \t]*([-*_])([ \t]*\1){2,}[ \t]*$", "");
+            text = Regex.Replace(text, @"(?m)^[ \t]*[-*+][ \t]+", "• ");
+            text = Regex.Replace(text, @"(?m)^#{1,6}[ \t]+", "");
+            text = Regex.Replace(text, @"(?m)^>[ \t]?", "");
+            text = Regex.Replace(text, @"\[([^\]]+)\]\([^)]*\)", "$1");
+            text = Regex.Replace(text, @"\*\*([^*]+)\*\*", "$1");
+            text = Regex.Replace(text, @"`([^`]+)`", "$1");
+            text = Regex.Replace(text, @"\n{3,}", "\n\n").Trim();
+            return text.Length > 0 ? text : null;
+        }
+
+        internal string FetchReleaseNotes(UpdateOffer offer)
+        {
+            if (offer == null || offer.NotesUrl == null) return null;
+            // Notes are optional; any failure just leaves the prompt without them.
+            try { return ReleaseNotesText(Utf8.GetString(Fetch(offer.NotesUrl, NotesLimit))); }
+            catch (Exception) { return null; }
         }
 
         internal static string Digest(string value)
@@ -309,18 +352,21 @@ namespace ChiaKey.Settings
                     if ((onlyNewer && CompareAppVersions(version, AppUpdateVersion) <= 0) ||
                         (newest != null && CompareAppVersions(version, newest.Version) <= 0)) continue;
                     string name = "ChiaKey-Windows-" + version + "-Setup.exe";
-                    string url = null, checksum = null;
+                    string url = null, checksum = null, notes = null;
                     foreach (var asset in Items(release["assets"]))
                     {
                         if (Text(asset, "name") == name) url = Text(asset, "browser_download_url");
                         if (Text(asset, "name") == "SHA256SUMS.txt") checksum = Text(asset, "browser_download_url");
+                        if (Text(asset, "name") == NotesFilename) notes = Text(asset, "browser_download_url");
                     }
                     if (url == null || checksum == null) continue;
                     url = AllowedUrl(url, AppRepository + tag + "/");
                     checksum = AllowedUrl(checksum, AppRepository + tag + "/");
                     newest = new UpdateOffer { Version = version, Filename = name, Url = url,
                         Sha256 = ListedDigest(Utf8.GetString(Fetch(checksum, 1024 * 1024)), name),
-                        Published = Date(Text(release, "published_at")) };
+                        Published = Date(Text(release, "published_at")),
+                        NotesUrl = OptionalUrl(notes, AppRepository + tag + "/"),
+                        ReleaseUrl = ReleasePage(OptionalText(release, "html_url"), tag) };
                 }
                 if (count < 100) break;
             }
@@ -357,7 +403,10 @@ namespace ChiaKey.Settings
                     if ((onlyNewer && CompareAppVersions(version, AppUpdateVersion) <= 0) ||
                         (offer != null && CompareAppVersions(version, offer.Version) <= 0)) continue;
                     offer = new UpdateOffer { Version = version, Filename = name, Url = url,
-                        Sha256 = digest, Published = Date(Text(entry, "published_at")) };
+                        Sha256 = digest, Published = Date(Text(entry, "published_at")),
+                        NotesUrl = OptionalUrl(OptionalText(entry, "notes_url"), AppCdn + "releases/" + tag + "/",
+                            AppRepository + tag + "/"),
+                        ReleaseUrl = ReleasePage(OptionalText(entry, "release_url"), tag) };
                     chosenTag = tag;
                 }
                 if (offer != null)
