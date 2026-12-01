@@ -42,6 +42,7 @@
 #include "Mandarin.h"
 #include "Manjusri.h"
 #include "OVAFAssociatedPhrase.h"
+#include "OVIMMandarinTypingRepair.h"
 
 namespace OpenVanilla {
 using namespace std;
@@ -564,8 +565,10 @@ class OVIMSmartMandarinContext : public OVEventHandlingContext {
   void refreshPhraseCompletion(OVTextBuffer* composingText,
                                OVCandidateService* candidateService,
                                OVLoaderService* loaderService);
+  bool updateTypingRepairSink(OVLoaderService* loaderService);
 
   OVIMSmartMandarin* m_module;
+  TypingRepairTracker m_typingRepairTracker;
 
   BopomofoReadingBuffer m_BPMFReading;
   ManjusriComposer m_manjusri;
@@ -608,8 +611,14 @@ class OVIMSmartMandarin : public OVInputMethod {
  protected:
   friend class OVIMSmartMandarinContext;
 
+  void flushTypingRepairs(bool onlyIfDue);
+
  protected:
   LanguageModel* m_LM;
+
+  TypingRepairStore* m_typingRepairStore = 0;
+  TypingRepairCounts m_typingRepairCounts;
+  size_t m_typingRepairSyllablesSinceFlush = 0;
   // OVSQLiteConnection* m_BPMFDB;
 
   size_t m_cacheFlushKeyCounter;
@@ -624,6 +633,7 @@ class OVIMSmartMandarin : public OVInputMethod {
   bool m_cfgShiftKeyAlwaysCommitUppercaseCharacters;
   bool m_cfgBacktickPunctuationPrefix = false;
   bool m_cfgLearningPaused = false;
+  bool m_cfgTypingRepairLog = false;
 
   size_t m_cfgComposingTextBufferSize;
 };

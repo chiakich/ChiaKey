@@ -38,5 +38,6 @@ build_and_run TestLearnedPickSurvivesWalk
 build_and_run TestLearningReversal
 build_and_run TestRevisedWordCorrectionSticks
 build_and_run TestPhraseCompletion
+build_and_run TestTypingRepair
 
 echo "Learning store tests passed."

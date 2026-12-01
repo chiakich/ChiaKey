@@ -105,11 +105,16 @@ void OVIMSmartMandarinContext::startSession(OVLoaderService* loaderService) {
   m_completionShiftCyclePending = false;
   m_completionDismissedText.clear();
   m_backtickPending = false;
+  m_typingRepairTracker.setLayout(currentKeyboardLayout());
+  m_typingRepairTracker.interrupt();
 }
 
 void OVIMSmartMandarinContext::stopSession(OVLoaderService* loaderService) {
   OVBenchmark bench;
   bench.start();
+
+  m_typingRepairTracker.interrupt();
+  m_module->flushTypingRepairs(false);
 
   //    loaderService->logger(OVIMMANDARIN_IDENTIFIER) << "Saves user
   //    bigram/candidate override caches" << endl;
@@ -141,6 +146,16 @@ void OVIMSmartMandarinContext::clear(OVLoaderService* loaderService) {
   m_completionShiftCyclePending = false;
   m_completionDismissedText.clear();
   m_backtickPending = false;
+  m_typingRepairTracker.setLayout(currentKeyboardLayout());
+  m_typingRepairTracker.interrupt();
+}
+
+bool OVIMSmartMandarinContext::updateTypingRepairSink(
+    OVLoaderService* loaderService) {
+  const bool track =
+      m_module->m_cfgTypingRepairLog && !loaderService->secureInputMode();
+  m_typingRepairTracker.setSink(track ? &m_module->m_typingRepairCounts : 0);
+  return track;
 }
 
 void OVIMSmartMandarinContext::refreshPhraseCompletion(
@@ -454,6 +469,24 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
   // loaderService->logger(OVIMMANDARIN_IDENTIFIER) << "cursor before: " <<
   // m_cursor << endl;
 
+  const bool isReadingKey =
+      backtickQuery.empty() &&
+      m_BPMFReading.isValidKey(key->keyCode()) && !key->isCapsLockOn() &&
+      !key->isNumLockOn() && !key->isDirectTextKey() &&
+      !OVIMSmartMandarinShouldCommitShiftedLetter(key) &&
+      !(ctrlOptX || ctrl0or1 || ctrlX);
+
+  const bool trackTypingRepairs = updateTypingRepairSink(loaderService);
+  // Keys that can still finish a repair; the rest end it.
+  const bool composesReading =
+      !m_BPMFReading.isEmpty() && (key->keyCode() == OVKeyCode::Space ||
+                                   key->keyCode() == OVKeyCode::Return ||
+                                   key->keyCode() == OVKeyCode::Down);
+  if (!isReadingKey && !composesReading &&
+      key->keyCode() != OVKeyCode::Backspace &&
+      key->keyCode() != OVKeyCode::Esc)
+    m_typingRepairTracker.interrupt();
+
   if (backtickQuery.size()) {
     bool composingBufferEmpty = composingText->isEmpty();
     if (m_manjusri.insertAt(m_cursor, backtickQuery, &filter)) {
@@ -465,11 +498,11 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
     } else {
       loaderService->beep();
     }
-  } else if (m_BPMFReading.isValidKey(key->keyCode()) && !key->isCapsLockOn() &&
-      !key->isNumLockOn() && !key->isDirectTextKey() &&
-      !OVIMSmartMandarinShouldCommitShiftedLetter(key) &&
-      !(ctrlOptX || ctrl0or1 || ctrlX)) {
+  } else if (isReadingKey) {
+    const BPMF readingBefore = m_BPMFReading.syllable();
     m_BPMFReading.combineKey(key->keyCode());
+    m_typingRepairTracker.readingKey(key->keyCode(), readingBefore,
+                                     m_BPMFReading.syllable());
     if (m_BPMFReading.hasToneMarker())
       shouldCompose = true;
     else
@@ -752,8 +785,10 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
 
       case OVKeyCode::Esc:
         if (!m_BPMFReading.isEmpty()) {
+          m_typingRepairTracker.readingDiscarded();
           m_BPMFReading.clear();
         } else {
+          m_typingRepairTracker.interrupt();
           if (!composingText->isEmpty()) {
             if (!m_module->m_cfgClearComposingTextWithEsc) {
               loaderService->beep();
@@ -769,16 +804,20 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
 
       case OVKeyCode::Backspace:
         if (!m_BPMFReading.isEmpty()) {
+          m_typingRepairTracker.readingBackspace();
           m_BPMFReading.backspace();
         } else {
           if (!composingText->isEmpty()) {
             if (m_cursor > m_manjusri.cursorLeftBound()) {
               m_manjusri.backspaceAt(m_cursor, &filter);
               m_cursor--;
+              m_typingRepairTracker.composedBackspace(true);
             } else {
+              m_typingRepairTracker.composedBackspace(false);
               loaderService->beep();
             }
           } else {
+            m_typingRepairTracker.interrupt();
             return false;
           }
         }
@@ -983,6 +1022,14 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
 
     if (m_manjusri.insertAt(m_cursor, BPMFQueryString, &filter)) {
       m_cursor++;
+      if (trackTypingRepairs) {
+        const BPMF syllable = m_BPMFReading.syllable();
+        m_typingRepairTracker.syllableComposed(
+            syllable, key->keyCode() == OVKeyCode::Space,
+            m_module->m_LM->isInDictionary(syllable.absoluteOrderString(),
+                                           true, &filter));
+        m_module->flushTypingRepairs(true);
+      }
       m_BPMFReading.clear();
     }
     // @pinyin
@@ -1110,8 +1157,11 @@ bool OVIMSmartMandarinContext::candidateSelected(
     }
     m_completions.clear();
     m_completionShiftCyclePending = false;
+    m_typingRepairTracker.interrupt();
     return true;
   }
+  if (updateTypingRepairSink(loaderService))
+    m_typingRepairTracker.candidatePicked(index);
   size_t newCursorPosition =
       m_manjusri.chooseCandidate(index, true, !loaderService->secureInputMode());
   composingText->setText(m_manjusri.composedString());
@@ -1220,6 +1270,9 @@ OVIMSmartMandarin::OVIMSmartMandarin()
 }
 
 OVIMSmartMandarin::~OVIMSmartMandarin() {
+  flushTypingRepairs(false);
+  delete m_typingRepairStore;
+
   if (m_LM) {
     // A loader reload deletes contexts without stopSession(), so this is the
     // only save for anything learned since the last one. Both hosts destroy
@@ -1343,6 +1396,10 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
   bool useUserTable = false;
 
   OVDirectoryHelper::CheckDirectory(pathInfo->writablePath);
+
+  // Opened on the first flush, so nothing is created unless logging is on.
+  m_typingRepairStore = new TypingRepairStore(
+      OVPathHelper::PathCat(pathInfo->writablePath, "TypingRepairLog.db"));
 
   string dbPath;
   dbPath =
@@ -1576,6 +1633,13 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
 
 void OVIMSmartMandarin::finalize() {}
 
+void OVIMSmartMandarin::flushTypingRepairs(bool onlyIfDue) {
+  if (onlyIfDue && ++m_typingRepairSyllablesSinceFlush < 200) return;
+  if (!m_typingRepairStore) return;
+  if (m_typingRepairStore->flush(&m_typingRepairCounts))
+    m_typingRepairSyllablesSinceFlush = 0;
+}
+
 void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
                                    OVLoaderService* loaderService) {
   // loaderService->logger(OVIMMANDARIN_IDENTIFIER) << "loading config" << endl;
@@ -1636,6 +1700,10 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
                         moduleConfig->isKeyTrue("LearningPaused");
   m_LM->setLearningPaused(m_cfgLearningPaused);
 
+  m_cfgTypingRepairLog = moduleConfig->hasKey("TypingRepairLog") &&
+                         moduleConfig->isKeyTrue("TypingRepairLog");
+  if (!m_cfgTypingRepairLog) m_typingRepairCounts.clear();
+
   if (m_cfgUseCharactersSupportedByEncoding.length())
     if (!loaderService->encodingService()->isEncodingSupported(
             m_cfgUseCharactersSupportedByEncoding))
@@ -1667,6 +1735,7 @@ void OVIMSmartMandarin::saveConfig(OVKeyValueMap* moduleConfig,
   moduleConfig->setKeyBoolValue("BacktickPunctuationPrefix",
                                 m_cfgBacktickPunctuationPrefix);
   moduleConfig->setKeyBoolValue("LearningPaused", m_cfgLearningPaused);
+  moduleConfig->setKeyBoolValue("TypingRepairLog", m_cfgTypingRepairLog);
 
   moduleConfig->setKeyIntValue("ComposingTextBufferSize",
                                (int)m_cfgComposingTextBufferSize);
