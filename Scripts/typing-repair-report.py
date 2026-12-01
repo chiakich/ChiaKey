@@ -25,19 +25,31 @@ def connect(path):
     return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
 
 
-def load(path):
+def fetch(path):
     db = connect(path)
     rows = db.execute(
         "SELECT layout, kind, typed, intended, typed_label, intended_label, count "
         "FROM typing_repair_stats"
     ).fetchall()
     db.close()
+    return rows
+
+
+# The log keeps running totals only, so a period is the log minus a copy taken
+# when it began.
+def load(path, baseline=None):
+    before = {}
+    if baseline:
+        before = {row[:4]: int(row[6]) for row in fetch(baseline)}
     layouts = defaultdict(list)
-    for layout, kind, typed, intended, typed_label, intended_label, count in rows:
+    for layout, kind, typed, intended, typed_label, intended_label, count in fetch(path):
+        count = int(count) - before.get((layout, kind, typed, intended), 0)
+        if count <= 0:
+            continue
         layouts[layout].append({
             "kind": kind, "typed": typed, "intended": intended,
             "typed_label": typed_label or typed, "intended_label": intended_label or intended,
-            "count": int(count),
+            "count": count,
         })
     return layouts
 
@@ -235,6 +247,8 @@ def main(argv=None):
     parser.add_argument("--user-db", type=Path, default=DEFAULT_USER_DB)
     parser.add_argument("--lexicon-db", type=Path, default=DEFAULT_LEXICON)
     parser.add_argument("--min-picks", type=int, default=3)
+    parser.add_argument("--baseline", type=Path,
+                        help="a copy of the log; report only what was added since")
     args = parser.parse_args(argv)
     if not args.db.exists():
         # The loader parses the plist file itself, so edit it in place rather
@@ -244,7 +258,10 @@ def main(argv=None):
               "~/Library/Preferences/com.chiakey.ChiaKey.SmartMandarin.plist",
               file=sys.stderr)
         return 1
-    layouts = load(args.db)
+    if args.baseline and not args.baseline.exists():
+        print(f"{args.baseline} not found.", file=sys.stderr)
+        return 1
+    layouts = load(args.db, args.baseline)
     if not layouts:
         print("No typing repairs recorded yet.")
     for layout in sorted(layouts):

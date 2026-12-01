@@ -99,6 +99,25 @@ class TypingRepairReportTests(unittest.TestCase):
         self.assertNotIn("罕見", result.stdout)
         self.assertNotIn("托", result.stdout)
 
+    def test_baseline_reports_only_what_was_added_since(self):
+        baseline = Path(self.temp.name) / "baseline.db"
+        db = sqlite3.connect(baseline)
+        db.execute("CREATE TABLE typing_repair_stats (layout, kind, typed, intended, "
+                   "typed_label, intended_label, count, last_seen)")
+        db.executemany("INSERT INTO typing_repair_stats VALUES (?, ?, ?, ?, ?, ?, ?, 0)", [
+            ("Standard", "syllable", "", "", "", "", 100),
+            ("Standard", "candidate.pick", "0", "", "", "", 4),
+            ("Standard", "no_candidate", "x", "", "ㄌ", "", 1),
+        ])
+        db.commit()
+        db.close()
+
+        result = self.run_report(str(self.db), "--baseline", str(baseline))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("== Standard: 100 syllables ==", result.stdout)
+        self.assertIn("no candidate: ㄌ 1", result.stdout)
+        self.assertIn("candidate picks 0 (0.0/1000)\n", result.stdout)
+
     def test_missing_log_explains_how_to_enable(self):
         result = self.run_report(str(Path(self.temp.name) / "absent.db"))
         self.assertEqual(result.returncode, 1)
