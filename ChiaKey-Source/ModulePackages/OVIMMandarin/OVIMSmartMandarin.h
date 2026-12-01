@@ -42,6 +42,7 @@
 #include "Mandarin.h"
 #include "Manjusri.h"
 #include "OVAFAssociatedPhrase.h"
+#include "OVIMMandarinSentenceLog.h"
 #include "OVIMMandarinTypingRepair.h"
 
 namespace OpenVanilla {
@@ -220,6 +221,23 @@ class ManjusriComposer {
       }
     }
     return false;
+  }
+
+  const SentenceWords onScreenWords() {
+    SentenceWords results;
+    if (m_latestFastPath.size() < 3) return results;
+    const StringVector blocks = m_graph.queryBlocks();
+    for (FastPath::const_iterator iter = m_latestFastPath.begin() + 1;
+         iter != (m_latestFastPath.end() - 2); ++iter) {
+      const Location loc = (*(*iter).nodePointer).location();
+      SentenceWord word;
+      for (size_t i = loc.first; i < loc.first + loc.second && i < blocks.size();
+           ++i)
+        word.readings.push_back(blocks[i]);
+      word.text = (*iter).text;
+      results.push_back(word);
+    }
+    return results;
   }
 
   const vector<string> composedStringAsTextSegments() {
@@ -566,9 +584,11 @@ class OVIMSmartMandarinContext : public OVEventHandlingContext {
                                OVCandidateService* candidateService,
                                OVLoaderService* loaderService);
   bool updateTypingRepairSink(OVLoaderService* loaderService);
+  void updateSentenceLogSink(OVLoaderService* loaderService);
 
   OVIMSmartMandarin* m_module;
   TypingRepairTracker m_typingRepairTracker;
+  SentenceLogTracker m_sentenceLogTracker;
 
   BopomofoReadingBuffer m_BPMFReading;
   ManjusriComposer m_manjusri;
@@ -612,6 +632,7 @@ class OVIMSmartMandarin : public OVInputMethod {
   friend class OVIMSmartMandarinContext;
 
   void flushTypingRepairs(bool onlyIfDue);
+  void flushSentenceLog(bool onlyIfDue);
 
  protected:
   LanguageModel* m_LM;
@@ -619,6 +640,8 @@ class OVIMSmartMandarin : public OVInputMethod {
   TypingRepairStore* m_typingRepairStore = 0;
   TypingRepairCounts m_typingRepairCounts;
   size_t m_typingRepairSyllablesSinceFlush = 0;
+  SentenceLogStore* m_sentenceLogStore = 0;
+  vector<SentenceRecord> m_sentenceRecords;
   // OVSQLiteConnection* m_BPMFDB;
 
   size_t m_cacheFlushKeyCounter;
@@ -634,6 +657,7 @@ class OVIMSmartMandarin : public OVInputMethod {
   bool m_cfgBacktickPunctuationPrefix = false;
   bool m_cfgLearningPaused = false;
   bool m_cfgTypingRepairLog = false;
+  bool m_cfgTypingSentenceLog = false;
 
   size_t m_cfgComposingTextBufferSize;
 };

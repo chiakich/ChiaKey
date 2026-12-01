@@ -30,6 +30,11 @@ LEGACY_PROCESS_NAME="千秋輸入法"
 DEV_APP_NAME="ChiaKeyDev.app"
 DEV_BUNDLE_ID="com.chiakey.inputmethod.ChiaKeyDev"
 DEV_CONNECTION_NAME="ChiaKeyDev_1_Connection"
+# Stamped into the sentence log so each row says which engine produced it.
+BUILD_COMMIT="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+if [[ -n "$(git -C "${ROOT_DIR}" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
+  BUILD_COMMIT="${BUILD_COMMIT}-dirty"
+fi
 DEV_DISPLAY_NAME="千秋輸入法 (Dev)"
 
 CONFIGURATION="${CONFIGURATION:-Debug}"
@@ -367,7 +372,7 @@ if [[ "${SKIP_BUILD}" != "1" ]]; then
     -derivedDataPath "${DERIVED_DATA_PATH}" \
     CODE_SIGNING_ALLOWED=NO \
     ONLY_ACTIVE_ARCH=YES \
-    GCC_PREPROCESSOR_DEFINITIONS="\$(inherited) OPENVANILLA_CONNECTION_NAME=@\\\"${DEV_CONNECTION_NAME}\\\" CHIAKEY_DEV_LOGGING=1" \
+    GCC_PREPROCESSOR_DEFINITIONS="\$(inherited) OPENVANILLA_CONNECTION_NAME=@\\\"${DEV_CONNECTION_NAME}\\\" CHIAKEY_DEV_LOGGING=1 CHIAKEY_BUILD_COMMIT=\\\"${BUILD_COMMIT}\\\"" \
     build
 fi
 

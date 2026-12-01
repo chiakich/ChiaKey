@@ -17,6 +17,9 @@ runs:
     - name: Check typing repair report
       shell: bash
       run: python3 Scripts/tests/test_typing_repair_report.py
+    - name: Check sentence log report
+      shell: bash
+      run: python3 Scripts/tests/test_sentence_log_report.py
     - name: Check installer postinstall placement and lexicon install
       shell: bash
       run: Scripts/test-postinstall-placement.sh

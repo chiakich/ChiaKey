@@ -39,5 +39,6 @@ build_and_run TestLearningReversal
 build_and_run TestRevisedWordCorrectionSticks
 build_and_run TestPhraseCompletion
 build_and_run TestTypingRepair
+build_and_run TestSentenceLog
 
 echo "Learning store tests passed."

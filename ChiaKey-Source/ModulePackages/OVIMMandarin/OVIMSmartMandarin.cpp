@@ -107,6 +107,7 @@ void OVIMSmartMandarinContext::startSession(OVLoaderService* loaderService) {
   m_backtickPending = false;
   m_typingRepairTracker.setLayout(currentKeyboardLayout());
   m_typingRepairTracker.interrupt();
+  m_sentenceLogTracker.discarded();
 }
 
 void OVIMSmartMandarinContext::stopSession(OVLoaderService* loaderService) {
@@ -115,6 +116,8 @@ void OVIMSmartMandarinContext::stopSession(OVLoaderService* loaderService) {
 
   m_typingRepairTracker.interrupt();
   m_module->flushTypingRepairs(false);
+  m_sentenceLogTracker.discarded();
+  m_module->flushSentenceLog(false);
 
   //    loaderService->logger(OVIMMANDARIN_IDENTIFIER) << "Saves user
   //    bigram/candidate override caches" << endl;
@@ -148,6 +151,14 @@ void OVIMSmartMandarinContext::clear(OVLoaderService* loaderService) {
   m_backtickPending = false;
   m_typingRepairTracker.setLayout(currentKeyboardLayout());
   m_typingRepairTracker.interrupt();
+  m_sentenceLogTracker.discarded();
+}
+
+void OVIMSmartMandarinContext::updateSentenceLogSink(
+    OVLoaderService* loaderService) {
+  const bool track =
+      m_module->m_cfgTypingSentenceLog && !loaderService->secureInputMode();
+  m_sentenceLogTracker.setSink(track ? &m_module->m_sentenceRecords : 0);
 }
 
 bool OVIMSmartMandarinContext::updateTypingRepairSink(
@@ -477,6 +488,7 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
       !(ctrlOptX || ctrl0or1 || ctrlX);
 
   const bool trackTypingRepairs = updateTypingRepairSink(loaderService);
+  updateSentenceLogSink(loaderService);
   // Keys that can still finish a repair; the rest end it.
   const bool composesReading =
       !m_BPMFReading.isEmpty() && (key->keyCode() == OVKeyCode::Space ||
@@ -794,6 +806,7 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
               loaderService->beep();
               return true;
             } else {
+              m_sentenceLogTracker.discarded();
               m_manjusri.clear();
             }
           } else {
@@ -997,6 +1010,8 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
   }
 
   if (shouldCommit) {
+    m_sentenceLogTracker.committed(m_manjusri.onScreenWords());
+    m_module->flushSentenceLog(true);
     vector<string> textSegments = m_manjusri.composedStringAsTextSegments();
     for (vector<string>::const_iterator tsiter = textSegments.begin();
          tsiter != textSegments.end(); ++tsiter) {
@@ -1053,6 +1068,10 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
 
     if (m_cursor > m_manjusri.cursorRightBound())
       m_cursor = m_manjusri.cursorRightBound();
+
+    // deleted down to nothing: whatever comes next is another sentence
+    if (m_manjusri.cursorRightBound() <= m_manjusri.cursorLeftBound())
+      m_sentenceLogTracker.discarded();
   }
 
   // comment out the two lines below for Pinyin
@@ -1077,9 +1096,15 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
     // quirks (e.g. repeated commit of present composing buffer)
     do {
       continuePop = false;
+      const SentenceWords before = m_manjusri.onScreenWords();
       pair<bool, string> shifted = m_manjusri.shift();
       if (!shifted.first) break;
       popped += shifted.second;
+      if (before.size()) {
+        SentenceWord head = before[0];
+        head.text = shifted.second;
+        m_sentenceLogTracker.shifted(head);
+      }
       if (m_cursor != m_manjusri.cursorLeftBound()) {
         const size_t shiftedLength =
             OVUTF8Helper::SplitStringByCodePoint(shifted.second).size();
@@ -1145,8 +1170,14 @@ bool OVIMSmartMandarinContext::candidateSelected(
     OVIMSmartMandarinStringFilter filter(
         m_module->m_cfgUseCharactersSupportedByEncoding,
         loaderService->encodingService());
+    updateSentenceLogSink(loaderService);
+    m_sentenceLogTracker.beforePick(m_manjusri.onScreenWords());
     if (index < m_completions.size() &&
         m_manjusri.acceptPhraseCompletion(m_completions[index], &filter)) {
+      m_sentenceLogTracker.picked(
+          "completion", m_manjusri.cursorRightBound() -
+                            m_manjusri.cursorLeftBound(),
+          index, m_completions[index].phrase.current);
       m_BPMFReading.clear();
       readingText->clear();
       readingText->updateDisplay();
@@ -1162,6 +1193,11 @@ bool OVIMSmartMandarinContext::candidateSelected(
   }
   if (updateTypingRepairSink(loaderService))
     m_typingRepairTracker.candidatePicked(index);
+  updateSentenceLogSink(loaderService);
+  m_sentenceLogTracker.beforePick(m_manjusri.onScreenWords());
+  m_sentenceLogTracker.picked("candidate",
+                              m_cursor - m_manjusri.cursorLeftBound(), index,
+                              text);
   size_t newCursorPosition =
       m_manjusri.chooseCandidate(index, true, !loaderService->secureInputMode());
   composingText->setText(m_manjusri.composedString());
@@ -1210,10 +1246,16 @@ bool OVIMSmartMandarinContext::candidateNonPanelKeyReceived(
     OVIMSmartMandarinStringFilter filter(
         m_module->m_cfgUseCharactersSupportedByEncoding,
         loaderService->encodingService());
+    updateSentenceLogSink(loaderService);
+    m_sentenceLogTracker.beforePick(m_manjusri.onScreenWords());
     if (!m_manjusri.acceptPhraseCompletion(completion, &filter)) {
       loaderService->beep();
       return true;
     }
+    m_sentenceLogTracker.picked(
+        "completion",
+        m_manjusri.cursorRightBound() - m_manjusri.cursorLeftBound(), index,
+        completion.phrase.current);
     m_BPMFReading.clear();
     readingText->clear();
     readingText->updateDisplay();
@@ -1272,6 +1314,8 @@ OVIMSmartMandarin::OVIMSmartMandarin()
 OVIMSmartMandarin::~OVIMSmartMandarin() {
   flushTypingRepairs(false);
   delete m_typingRepairStore;
+  flushSentenceLog(false);
+  delete m_sentenceLogStore;
 
   if (m_LM) {
     // A loader reload deletes contexts without stopSession(), so this is the
@@ -1400,6 +1444,9 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
   // Opened on the first flush, so nothing is created unless logging is on.
   m_typingRepairStore = new TypingRepairStore(
       OVPathHelper::PathCat(pathInfo->writablePath, "TypingRepairLog.db"));
+  m_sentenceLogStore = new SentenceLogStore(
+      OVPathHelper::PathCat(pathInfo->writablePath, "TypingSentenceLog.db"),
+      CHIAKEY_BUILD_COMMIT);
 
   string dbPath;
   dbPath =
@@ -1633,6 +1680,11 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
 
 void OVIMSmartMandarin::finalize() {}
 
+void OVIMSmartMandarin::flushSentenceLog(bool onlyIfDue) {
+  if (onlyIfDue && m_sentenceRecords.size() < 10) return;
+  if (m_sentenceLogStore) m_sentenceLogStore->flush(&m_sentenceRecords);
+}
+
 void OVIMSmartMandarin::flushTypingRepairs(bool onlyIfDue) {
   if (onlyIfDue && ++m_typingRepairSyllablesSinceFlush < 200) return;
   if (!m_typingRepairStore) return;
@@ -1704,6 +1756,10 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
                          moduleConfig->isKeyTrue("TypingRepairLog");
   if (!m_cfgTypingRepairLog) m_typingRepairCounts.clear();
 
+  m_cfgTypingSentenceLog = moduleConfig->hasKey("TypingSentenceLog") &&
+                           moduleConfig->isKeyTrue("TypingSentenceLog");
+  if (!m_cfgTypingSentenceLog) m_sentenceRecords.clear();
+
   if (m_cfgUseCharactersSupportedByEncoding.length())
     if (!loaderService->encodingService()->isEncodingSupported(
             m_cfgUseCharactersSupportedByEncoding))
@@ -1736,6 +1792,7 @@ void OVIMSmartMandarin::saveConfig(OVKeyValueMap* moduleConfig,
                                 m_cfgBacktickPunctuationPrefix);
   moduleConfig->setKeyBoolValue("LearningPaused", m_cfgLearningPaused);
   moduleConfig->setKeyBoolValue("TypingRepairLog", m_cfgTypingRepairLog);
+  moduleConfig->setKeyBoolValue("TypingSentenceLog", m_cfgTypingSentenceLog);
 
   moduleConfig->setKeyIntValue("ComposingTextBufferSize",
                                (int)m_cfgComposingTextBufferSize);
