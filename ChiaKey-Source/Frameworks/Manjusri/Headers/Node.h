@@ -55,6 +55,7 @@ class Node {
   bool isEmpty() const;
   void clear();
   bool isOverridden() const;
+  bool carriesCorrection() const;
   bool isBypassableOverridden() const;
   void relocate(const Location& newLocation);
 
@@ -83,6 +84,9 @@ class Node {
   const vector<pair<string, bool> > candidatesForContext(
       const string& previous) const;
   const StringScorePair findHighestScorePair(const string& previous = "") const;
+  // findHighestScorePair() first, then up to limit more texts for the walk
+  const StringScorePairVector scoredCandidates(const string& previous,
+                                               size_t limit) const;
 
   // Length prior credit per extra syllable (0 for single-syllable/overridden); lets a phrase outscore a char-split.
   Score lengthPrior() const;
@@ -122,6 +126,8 @@ class Node {
   // adjustScoreWithSelection() gets a chance to reorder m_unigramCurrents.
   // See isTextLexiconFirstCandidate().
   string m_lexiconFirstCurrent;
+
+  bool m_hasLearnedSelection;
 };
 
 typedef set<Node> NodeSet;
@@ -191,7 +197,8 @@ inline Node::Node(const Location& location, const string& queryStirng)
       m_queryString(queryStirng),
       m_overridden(false),
       m_overriddenSelection(0),
-      m_hasOverriddenText(false) {}
+      m_hasOverriddenText(false),
+      m_hasLearnedSelection(false) {}
 
 inline const Location Node::location() const { return m_location; }
 
@@ -214,6 +221,7 @@ inline void Node::clear() {
   m_unigramCurrents.clear();
   m_unigramPreviousBackoffs.clear();
   m_lexiconFirstCurrent.clear();
+  m_hasLearnedSelection = false;
 }
 
 inline void Node::relocate(const Location& newLocation) {
@@ -221,6 +229,10 @@ inline void Node::relocate(const Location& newLocation) {
 }
 
 inline bool Node::isOverridden() const { return m_overridden; }
+
+inline bool Node::carriesCorrection() const {
+  return m_overridden || m_hasLearnedSelection || m_contextPicks.size();
+}
 
 inline bool Node::isBypassableOverridden() const {
   // strlen("_punctuation_") == 13
@@ -288,6 +300,7 @@ inline void Node::adjustScoreWithSelection(const string& currentText) {
 
   if (sspi == m_unigramCurrents.end()) return;
 
+  m_hasLearnedSelection = true;
   StringScorePair ssp = *sspi;
 
   // Moving the pick to the front is not enough. findHighestScorePair() scores
@@ -454,6 +467,45 @@ inline const StringScorePair Node::findHighestScorePair(
   if (piter != m_contextPicks.end()) result.first = (*piter).second;
 
   return result;
+}
+
+inline const StringScorePairVector Node::scoredCandidates(
+    const string& previous, size_t limit) const {
+  StringScorePairVector results;
+  results.push_back(findHighestScorePair(previous));
+
+  // a correction must not compete with the texts it replaced
+  if (m_overridden || m_hasLearnedSelection ||
+      m_contextPicks.find(previous) != m_contextPicks.end())
+    return results;
+
+  Score backoffWeight = Node::c_defaultUNKBackoff;
+  StringScoreMap::const_iterator siter =
+      m_unigramPreviousBackoffs.find(previous);
+  if (siter != m_unigramPreviousBackoffs.end()) backoffWeight = (*siter).second;
+
+  map<string, StringScorePairVector>::const_iterator miter =
+      m_bigramMap.find(previous);
+
+  for (size_t i = 0; i < m_unigramCurrents.size() && i < limit; ++i) {
+    StringScorePair entry = m_unigramCurrents[i];
+    if (entry.first == results[0].first) continue;
+    entry.second += backoffWeight;
+
+    if (miter != m_bigramMap.end()) {
+      const StringScorePairVector& bucket = (*miter).second;
+      for (StringScorePairVector::const_iterator biter = bucket.begin();
+           biter != bucket.end(); ++biter)
+        if ((*biter).first == entry.first) {
+          if ((*biter).second > entry.second) entry.second = (*biter).second;
+          break;
+        }
+    }
+
+    results.push_back(entry);
+  }
+
+  return results;
 }
 
 inline void Node::addSortedBigrams(const BigramVector& bigrams) {

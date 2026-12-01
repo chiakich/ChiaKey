@@ -252,7 +252,8 @@ class ManjusriComposer {
                 const Node& node = *(ssnsip.second);
                 Location loc = node.location(); */
 
-    return m_graph.shiftNodeAndMaintainPathWalk(node, node2);
+    return m_graph.shiftNodeAndMaintainPathWalk(
+        node, node2, m_latestFastPath[1].text, m_latestFastPath[2].text);
   }
 
   void update() {
@@ -330,6 +331,16 @@ class ManjusriComposer {
     BPMF bpmf = BPMF::FromComposedString(candi.first.first);
     if (!bpmf.isEmpty()) shouldCacheSelection = false;
 
+    // picking the lexicon's text over a bigram's revision is a correction too
+    bool keepLexiconFirst = false;
+    for (FastPath::const_iterator fpiter = m_latestFastPath.begin();
+         fpiter + 1 < m_latestFastPath.end(); ++fpiter)
+      if ((*fpiter).nodePointer == candi.second) {
+        const bool shown = (*fpiter).text == candi.first.first;
+        keepLexiconFirst = node.carriesCorrection() ? shown : !shown;
+        break;
+      }
+
     m_graph.overrideNodeCandidate(node /*.location() */, candi.first.first,
                                   shouldCacheSelection);
 
@@ -361,7 +372,8 @@ class ManjusriComposer {
         // pick the lexicon would have made anyway needs no override, and
         // clears any stale one.
         if (shouldCacheSelection) {
-          if (node.isTextLexiconFirstCandidate(candi.first.first))
+          if (node.isTextLexiconFirstCandidate(candi.first.first) &&
+              !keepLexiconFirst)
             m_LM->removeCachedContextSelection(previous, node.queryString());
           else
             m_LM->cacheContextOverrideSelection(previous, node.queryString(),
