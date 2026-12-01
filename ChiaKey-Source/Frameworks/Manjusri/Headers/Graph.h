@@ -290,6 +290,9 @@ class Graph {
   // this is used to "pop" the head node, be sure you pop the one in the path
   // with highest score
   pair<bool, string> shiftNodeAndMaintainPathWalk(const Node& targetNode);
+  // holds the text without recording a correction
+  bool pinNodeText(const Node& queryNode, const string& text);
+
   // shownText/refNextText: what the walk displayed, when the caller has it
   pair<bool, string> shiftNodeAndMaintainPathWalk(
       const Node& targetNode, const Node& refNextNode,
@@ -609,7 +612,7 @@ inline FastPath Graph::fastWalkMemoized(const string& previous,
        cniter != currentNodes.end(); ++cniter) {
     const Node& node = **cniter;
 
-    // more than one text so a bigram can revise the earlier word (再換, not 在換)
+    // more than one text so a later bigram can revise this node's text
     const size_t end = node.location().first + node.location().second;
     // a correction next door still scores with its rejected text's bigram
     const StringScorePairVector texts = node.scoredCandidates(
@@ -847,6 +850,13 @@ inline AnnotatedCandidateVector Graph::annotatedCandidatesAtIndex(
   return results;
 }
 
+inline bool Graph::pinNodeText(const Node& queryNode, const string& text) {
+  NodeSet::iterator niter = FindNodeWithNode(m_nodes, queryNode);
+  if (niter == m_nodes.end()) return false;
+  const_cast<Node&>(*niter).pinWithText(text);
+  return true;
+}
+
 inline bool Graph::overrideNodeCandidate(const Node& queryNode,
                                          const string& currentText,
                                          bool cacheSelection) {
@@ -997,11 +1007,8 @@ inline pair<bool, string> Graph::shiftNodeAndMaintainPathWalk(
       StringScorePair ssp = node.findHighestScorePair(otext);
       if (refNextText.size()) ssp.first = refNextText;
 
-      node.setOverridden();
-      StringScorePair afterOverrideSSP = node.findHighestScorePair(otext);
-      if (ssp.first != afterOverrideSSP.first) {
-        node.overrideWithText(ssp.first);
-      }
+      // the user's own override stays one; anything else is only held
+      if (!node.isOverridden()) node.pinWithText(ssp.first);
 
       break;
     }

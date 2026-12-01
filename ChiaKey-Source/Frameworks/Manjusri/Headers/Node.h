@@ -56,6 +56,9 @@ class Node {
   void clear();
   bool isOverridden() const;
   bool carriesCorrection() const;
+  // pins only hold what was on screen; they teach nothing
+  bool carriesUserCorrection() const;
+  void pinWithText(const string& text);
   bool isBypassableOverridden() const;
   void relocate(const Location& newLocation);
 
@@ -84,7 +87,7 @@ class Node {
   const vector<pair<string, bool> > candidatesForContext(
       const string& previous) const;
   const StringScorePair findHighestScorePair(const string& previous = "") const;
-  // findHighestScorePair() first, then up to limit more texts for the walk
+  // the walk tries these so a later bigram can revise this node's text
   const StringScorePairVector scoredCandidates(const string& previous,
                                                size_t limit) const;
 
@@ -128,6 +131,7 @@ class Node {
   string m_lexiconFirstCurrent;
 
   bool m_hasLearnedSelection;
+  bool m_pinned;
 };
 
 typedef set<Node> NodeSet;
@@ -198,7 +202,8 @@ inline Node::Node(const Location& location, const string& queryStirng)
       m_overridden(false),
       m_overriddenSelection(0),
       m_hasOverriddenText(false),
-      m_hasLearnedSelection(false) {}
+      m_hasLearnedSelection(false),
+      m_pinned(false) {}
 
 inline const Location Node::location() const { return m_location; }
 
@@ -222,6 +227,7 @@ inline void Node::clear() {
   m_unigramPreviousBackoffs.clear();
   m_lexiconFirstCurrent.clear();
   m_hasLearnedSelection = false;
+  m_pinned = false;
 }
 
 inline void Node::relocate(const Location& newLocation) {
@@ -232,6 +238,16 @@ inline bool Node::isOverridden() const { return m_overridden; }
 
 inline bool Node::carriesCorrection() const {
   return m_overridden || m_hasLearnedSelection || m_contextPicks.size();
+}
+
+inline bool Node::carriesUserCorrection() const {
+  return (m_overridden && !m_pinned) || m_hasLearnedSelection ||
+         m_contextPicks.size();
+}
+
+inline void Node::pinWithText(const string& text) {
+  overrideWithText(text);
+  m_pinned = true;
 }
 
 inline bool Node::isBypassableOverridden() const {
@@ -257,12 +273,14 @@ inline void Node::setOverridden() {
 
 inline void Node::overrideWithText(const string& text) {
   m_overridden = true;
+  m_pinned = false;
   m_overriddenText = text;
   m_hasOverriddenText = true;
   m_overriddenSelection = 0;
 }
 
 inline void Node::overrideWithSelection(size_t index) {
+  m_pinned = false;
   if (index < m_unigramCurrents.size()) {
     m_overridden = true;
     m_overriddenSelection = index;
@@ -356,6 +374,7 @@ inline void Node::addContextPick(const string& currentText,
 
 inline void Node::cancelOverride() {
   m_overridden = false;
+  m_pinned = false;
   m_overriddenSelection = 0;
   m_hasOverriddenText = false;
   m_overriddenText = "";
@@ -397,7 +416,7 @@ inline const vector<pair<string, bool> > Node::candidatesForContext(
     for (StringScorePairVector::const_iterator biter = bucket.begin();
          biter != bucket.end(); ++biter) {
       if (!((*biter).second > unigramTop)) continue;
-      // the top entry needs no flag; it is what the walk shows already
+      // the top entry needs no flag; it is the lexicon's own pick
       if (unigrams.size() && (*biter).first == unigrams[0]) continue;
       promoted.insert((*biter).first);
     }

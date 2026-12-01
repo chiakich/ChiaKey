@@ -34,7 +34,7 @@ static OVSQLiteConnection* BuildFixture() {
   db->execute("INSERT INTO unigrams VALUES('!', '!', 0.0, 0.0)");
   db->execute("INSERT INTO unigrams VALUES('$', '$', 0.0, 0.0)");
 
-  // the 在/再 + 換 shape: P narrowly leads Q, but only Q has a bigram into N
+  // P narrowly leads Q, but only Q has a bigram into N
   db->execute("INSERT INTO unigrams VALUES('R1', 'P', -1.0, 0.0)");
   db->execute("INSERT INTO unigrams VALUES('R1', 'Q', -1.1, 0.0)");
   db->execute("INSERT INTO unigrams VALUES('R2', 'N', -1.3, 0.0)");

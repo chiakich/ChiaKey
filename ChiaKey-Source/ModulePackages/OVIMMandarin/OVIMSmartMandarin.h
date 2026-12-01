@@ -337,12 +337,26 @@ class ManjusriComposer {
          fpiter + 1 < m_latestFastPath.end(); ++fpiter)
       if ((*fpiter).nodePointer == candi.second) {
         const bool shown = (*fpiter).text == candi.first.first;
-        keepLexiconFirst = node.carriesCorrection() ? shown : !shown;
+        keepLexiconFirst = node.carriesUserCorrection() ? shown : !shown;
         break;
       }
 
+    // a pick must not change the words to its left
+    vector<pair<NodeSet::const_iterator, string> > left;
+    for (size_t i = 1; i + 1 < m_latestFastPath.size(); i++) {
+      const Node& leftNode = *(m_latestFastPath[i].nodePointer);
+      if (leftNode.location().first + leftNode.location().second <=
+              node.location().first &&
+          !leftNode.isOverridden())
+        left.push_back(pair<NodeSet::const_iterator, string>(
+            m_latestFastPath[i].nodePointer, m_latestFastPath[i].text));
+    }
+
     m_graph.overrideNodeCandidate(node /*.location() */, candi.first.first,
                                   shouldCacheSelection);
+
+    for (size_t i = 0; i < left.size(); i++)
+      m_graph.pinNodeText(*(left[i].first), left[i].second);
 
     if (shouldUpdate) update();
 
