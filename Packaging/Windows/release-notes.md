@@ -1,4 +1,4 @@
-千秋輸入法的 Windows 預覽版。下載 `ChiaKey-Windows-@VERSION@-Setup.exe` 執行即可安裝。
+千秋輸入法的 Windows 版。下載 `ChiaKey-Windows-@VERSION@-Setup.exe` 執行即可安裝。
 
 - 支援 Windows 10 / 11 的 x64 版，64 位元與 32 位元程式都能打字；ARM64 版尚未支援。
 - 包含好打注音、傳統注音、倉頡、簡易與自訂 .cin 字表，以及符號表（Ctrl+Alt+.）、聯想詞與詞彙編輯器。

@@ -25,7 +25,7 @@ def assemble(directory, tag):
     sections = []
     if "-beta." in version:
         sections.append("> 此版本為 Beta 預覽版。\n")
-    for platform, label in [("macos", "macOS"), ("windows", "Windows（預覽版）")]:
+    for platform, label in [("macos", "macOS"), ("windows", "Windows")]:
         raw = (root / f"notes-{platform}.md").read_text(encoding="utf-8").strip()
         summary_path = root / f"summary-{platform}.md"
         summary = summary_path.read_text(encoding="utf-8").strip() if summary_path.exists() else ""
@@ -37,7 +37,7 @@ def assemble(directory, tag):
         if extra:
             notes += "\n\n" + extra
         if platform == "windows":
-            notes += "\n\nWindows 安裝檔目前尚未簽章；ARM64 尚未支援。同名重發的 win-v0.1.0-beta.1 測試預覽可直接追蹤 v* 更新；重發前的原建置需手動安裝一次新版。"
+            notes += "\n\nWindows 安裝檔目前尚未簽章；ARM64 尚未支援。早期同名重發的 win-v0.1.0-beta.1 測試版可直接追蹤 v* 更新；重發前的原建置需手動安裝一次新版。"
         (root / f"release-notes-{platform}.md").write_text(notes + "\n", encoding="utf-8")
         sections.append(f"## {label}\n\n{notes}\n")
     sections.append("macOS 請下載 `.pkg`；Windows 請下載 `ChiaKey-Windows-" + version + "-Setup.exe`。\n")

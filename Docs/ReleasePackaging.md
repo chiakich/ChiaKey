@@ -146,8 +146,7 @@ Scripts/build-release-package.sh --local-lexicon /path/to/ChiaKeySource.db
 5. 合併兩平台 SHA256SUMS.txt 與 notes，確認產物版號；dry_run 在此上傳完整
    artifacts 與 notes 預覽，不推送版號提交、tag，不建立 release，也不寫入 CDN。
 6. 實際發布時推送兩平台確實建置的提交與共同 tag。原分支若已移動則中止，不 rebase。
-7. 完整產物先上傳 GitHub draft，完成後才公開為共同 release。只有 stable 設為 Latest；
-   Windows 目前仍是預覽版，在該平台說明中標示，並不把整個 macOS 正式版標為預覽。
+7. 完整產物先上傳 GitHub draft，完成後才公開為共同 release。只有 stable 設為 Latest。
 8. 發布兩個平台 CDN feed 與專屬 notes，並維持既有 macOS `/chiakey/appcast.json`
    schema 1 的頂層 stable／beta 與 `/chiakey/ChiaKey.pkg` 人工下載連結。
 
