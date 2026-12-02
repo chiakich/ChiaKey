@@ -966,8 +966,10 @@ void TextService::followSharedInputMode(InitialInputMode mode) {
 
 void TextService::toggleChineseMode() {
     ReloadActivity activity(reloadActivity_);
-    setChineseMode(!chineseMode_);
-    publishInputMode();
+    const bool chinese = !chineseMode_;
+    setChineseMode(chinese);
+    // a switch refused because the composition could not commit keeps the other apps' mode
+    if (chineseMode_ == chinese) publishInputMode();
 }
 
 void TextService::setFullWidthMode(bool enabled) {
@@ -2143,7 +2145,11 @@ STDMETHODIMP TextService::OnChange(REFGUID guid) {
             const bool width = (value.lVal & static_cast<LONG>(TF_CONVERSIONMODE_FULLSHAPE)) != 0;
             if (fullWidthMode_ != width) setFullWidthMode(width);
         } else if (chineseMode_ != (value.lVal != 0)) {
-            setChineseMode(value.lVal != 0);
+            // switched outside the text service, such as the taskbar input indicator; our own
+            // writes already match chineseMode_ and never get here
+            const bool chinese = value.lVal != 0;
+            setChineseMode(chinese);
+            if (chineseMode_ == chinese) publishInputMode();
         }
     }
     VariantClear(&value);

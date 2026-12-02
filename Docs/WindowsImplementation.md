@@ -72,9 +72,11 @@ TIP profile 的 `badge.ico` 則由 `qian.svg` 產生，
 
 「一般設定」的「開啟輸入法時使用」決定每個程式第一次啟用千秋時的中英模式，保存於
 `Windows.plist` 的 `InitialInputMode`（`Chinese` 預設、`English`、`LastUsed`）。
-`LastUsed` 把使用者自己的切換（單擊 Shift 等切換鍵、語言列、選用輸入法）寫進
+`LastUsed` 把使用者自己的切換（單擊 Shift 等切換鍵、語言列、選用輸入法，以及工作列
+輸入指示器等從外部改 `GUID_COMPARTMENT_KEYBOARD_OPENCLOSE` 的切換）寫進
 TSF global compartment，新程式啟用時與 `OnSetThreadFocus` 讀回並安靜套用；
-熱重載還原、組字失敗的退回與安全桌面不寫入，有組字的程式等使用者自己切換。
+熱重載還原、組字無法送出而被拒絕的切換與安全桌面不寫入，有組字的程式等使用者自己切換。
+宿主自己呼叫 `ImmSetOpenStatus` 也會走外部切換這條路，同樣會同步到其他程式。
 global compartment 只活在這次登入，登出後回到中文。Caps Lock 英文模式本來就跟著系統鍵盤狀態，
 不另外同步。
 

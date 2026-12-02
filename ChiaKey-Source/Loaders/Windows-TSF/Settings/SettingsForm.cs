@@ -965,6 +965,12 @@ namespace ChiaKey.Settings
             box.SelectedIndex = box.Items.Add(new Choice(value, value + Ui.Text("（自訂）")));
         }
 
+        // same exact match as ParseInitialInputMode in the text service; anything else starts in Chinese
+        private static string InitialInputModeValue(string value)
+        {
+            return value == "English" || value == "LastUsed" ? value : "Chinese";
+        }
+
         // other spellings BopomofoKeyboardLayout::LayoutForName accepts; the mac preferences write some
         private static string CanonicalLayout(string layout)
         {
@@ -996,7 +1002,7 @@ namespace ChiaKey.Settings
             controlBackslash.Checked = frontend.GetBool("ToggleInputMethodWithControlBackslash", true);
             shiftTogglesEnglish.Checked = frontend.GetBool("ShiftTogglesTemporaryEnglish", true);
             capsLockTogglesEnglish.Checked = frontend.GetBool("EnablesCapsLockAsAlphanumericModeToggle", false);
-            Select(initialInputMode, new Choice[0], frontend.GetString("InitialInputMode", "Chinese"));
+            Select(initialInputMode, new Choice[0], InitialInputModeValue(frontend.GetString("InitialInputMode", "")));
             shiftSpaceTogglesFullWidth.Checked = frontend.GetBool("ShiftSpaceTogglesFullWidth", true);
             Select(converterShortcut, new Choice[0], frontend.GetString("ChineseConverterToggleKey", "s"));
             Select(repeatShortcut, new Choice[0], frontend.GetString("RepeatLastCommitTextKey", "g"));
