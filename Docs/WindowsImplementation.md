@@ -70,6 +70,14 @@ TIP profile 的 `badge.ico` 則由 `qian.svg` 產生，
 英文、符號、emoji 與 UTF-16 surrogate pair 原樣保留；切換中英、焦點移動
 和宿主結束組字時也會套用輸出轉換。
 
+「一般設定」的「開啟輸入法時使用」決定每個程式第一次啟用千秋時的中英模式，保存於
+`Windows.plist` 的 `InitialInputMode`（`Chinese` 預設、`English`、`LastUsed`）。
+`LastUsed` 把使用者自己的切換（單擊 Shift 等切換鍵、語言列、選用輸入法）寫進
+TSF global compartment，新程式啟用時與 `OnSetThreadFocus` 讀回並安靜套用；
+熱重載還原、組字失敗的退回與安全桌面不寫入，有組字的程式等使用者自己切換。
+global compartment 只活在這次登入，登出後回到中文。Caps Lock 英文模式本來就跟著系統鍵盤狀態，
+不另外同步。
+
 AppContainer（開始選單搜尋、Store app）與桌面程式共用 `%APPDATA%\ChiaKey`：桌面程式
 第一次建立它時會開放給 `ALL APPLICATION PACKAGES` 並標成 Low integrity。這代表任何
 Store app 都讀得到學習資料庫，是刻意接受的取捨。共用目錄出現之前，AppContainer

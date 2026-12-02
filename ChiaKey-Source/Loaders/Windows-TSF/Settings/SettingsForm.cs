@@ -177,6 +177,7 @@ namespace ChiaKey.Settings
         private CheckBox controlBackslash;
         private CheckBox shiftTogglesEnglish;
         private CheckBox capsLockTogglesEnglish;
+        private ComboBox initialInputMode;
         private CheckBox shiftSpaceTogglesFullWidth;
         private ComboBox converterShortcut;
         private ComboBox repeatShortcut;
@@ -447,6 +448,9 @@ namespace ChiaKey.Settings
             associatedPhrases = Check(basic, "輸入後顯示聯想詞");
             simplifiedOutput = Check(basic, "簡體輸出");
             notifications = Check(basic, "使用提示視窗");
+            initialInputMode = Combo(basic, "開啟輸入法時使用：", new Choice[] {
+                new Choice("Chinese", Ui.Text("中文模式")), new Choice("English", Ui.Text("英文模式")),
+                new Choice("LastUsed", Ui.Text("上次使用的模式（各應用程式同步）")) });
             Choice[] shortcuts = new Choice[27];
             shortcuts[0] = new Choice("", Ui.Text("無"));
             for (int i = 0; i < 26; ++i)
@@ -992,6 +996,7 @@ namespace ChiaKey.Settings
             controlBackslash.Checked = frontend.GetBool("ToggleInputMethodWithControlBackslash", true);
             shiftTogglesEnglish.Checked = frontend.GetBool("ShiftTogglesTemporaryEnglish", true);
             capsLockTogglesEnglish.Checked = frontend.GetBool("EnablesCapsLockAsAlphanumericModeToggle", false);
+            Select(initialInputMode, new Choice[0], frontend.GetString("InitialInputMode", "Chinese"));
             shiftSpaceTogglesFullWidth.Checked = frontend.GetBool("ShiftSpaceTogglesFullWidth", true);
             Select(converterShortcut, new Choice[0], frontend.GetString("ChineseConverterToggleKey", "s"));
             Select(repeatShortcut, new Choice[0], frontend.GetString("RepeatLastCommitTextKey", "g"));
@@ -1075,6 +1080,7 @@ namespace ChiaKey.Settings
             frontend.SetBool("ToggleInputMethodWithControlBackslash", controlBackslash.Checked);
             frontend.SetBool("ShiftTogglesTemporaryEnglish", shiftTogglesEnglish.Checked);
             frontend.SetBool("EnablesCapsLockAsAlphanumericModeToggle", capsLockTogglesEnglish.Checked);
+            frontend.SetString("InitialInputMode", Selected(initialInputMode));
             frontend.SetBool("ShiftSpaceTogglesFullWidth", shiftSpaceTogglesFullWidth.Checked);
             frontend.SetString("ChineseConverterToggleKey", Selected(converterShortcut));
             frontend.SetString("RepeatLastCommitTextKey", Selected(repeatShortcut));

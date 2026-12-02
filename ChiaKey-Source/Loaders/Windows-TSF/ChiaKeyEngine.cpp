@@ -742,6 +742,12 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
     return config;
 }
 
+InitialInputMode ParseInitialInputMode(const std::string& value) {
+    if (value == "English") return InitialInputMode::English;
+    if (value == "LastUsed") return InitialInputMode::LastUsed;
+    return InitialInputMode::Chinese;
+}
+
 FrontendSettings ReadFrontendSettings(const std::string& preferencesPath) {
     FrontendSettings settings;
     const std::string path = OVPathHelper::PathCat(preferencesPath, kFrontendPlist);
@@ -762,6 +768,7 @@ FrontendSettings ReadFrontendSettings(const std::string& preferencesPath) {
         map, "EnablesCapsLockAsAlphanumericModeToggle", settings.capsLockTogglesEnglish);
     settings.shiftSpaceTogglesFullWidth =
         BoolValue(map, "ShiftSpaceTogglesFullWidth", settings.shiftSpaceTogglesFullWidth);
+    settings.initialInputMode = ParseInitialInputMode(StringValue(map, "InitialInputMode", ""));
     settings.chineseConverterToggleKey =
         StringValue(map, "ChineseConverterToggleKey", settings.chineseConverterToggleKey);
     settings.repeatLastCommitTextKey =

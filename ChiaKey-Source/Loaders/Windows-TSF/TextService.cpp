@@ -489,7 +489,8 @@ STDMETHODIMP TextService::GetReloadState(DWORD* state) {
 STDMETHODIMP TextService::RestoreReloadState(DWORD state) {
     ReloadActivity activity(reloadActivity_);
     if (!engine_ || !engine_->ready()) return E_FAIL;
-    setChineseMode((state & kReloadChinese) != 0);
+    // follows ActivateEx, which may have started in English; not a switch to announce
+    setChineseMode((state & kReloadChinese) != 0, false);
     setFullWidthMode((state & kReloadFullWidth) != 0);
     return S_OK;
 }
@@ -539,7 +540,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadManager, TfClientId cli
         if (FAILED(providerResult)) {
             Trace("AdviseFunctionProvider hr=0x%08lX", static_cast<unsigned long>(providerResult));
         }
-        setChineseMode(true);
+        setChineseMode(startupChineseMode(CurrentFrontendSettings().initialInputMode), false);
         setFullWidthMode(false);
         BOOL threadFocused = FALSE;
         if (SUCCEEDED(threadManager_->IsThreadFocus(&threadFocused)) && threadFocused &&
@@ -878,12 +879,12 @@ void TextService::notifyMode(const std::wstring& text) {
         showNotification(text);
 }
 
-void TextService::setChineseMode(bool enabled) {
+void TextService::setChineseMode(bool enabled, bool notify) {
     ReloadActivity activity(reloadActivity_);
     // ending a composition without clearing its range commits the visible text
     if (!enabled && !requestCommitComposition()) {
         Trace("InputMode switch deferred: composition commit unavailable");
-        setChineseMode(true);
+        setChineseMode(true, notify);
         return;
     }
     const bool changed = chineseMode_ != enabled;
@@ -903,12 +904,70 @@ void TextService::setChineseMode(bool enabled) {
         compartment->SetValue(clientId_, &value);
     }
     refreshLangBar();
-    if (changed) notifyMode(UiText(enabled ? L"中文模式" : L"英文模式"));
+    if (changed && notify) notifyMode(UiText(enabled ? L"中文模式" : L"英文模式"));
+}
+
+namespace {
+constexpr LONG kSharedChinese = 1;
+constexpr LONG kSharedEnglish = 2;
+
+// TSF global compartments are meant to be shared by every thread manager in the session
+ComPtr<ITfCompartment> SharedInputModeCompartment(ITfThreadMgr* threadManager) {
+    ComPtr<ITfCompartmentMgr> global;
+    ComPtr<ITfCompartment> compartment;
+    if (threadManager && SUCCEEDED(threadManager->GetGlobalCompartment(&global)) && global)
+        global->GetCompartment(kSharedInputModeCompartmentGuid, &compartment);
+    return compartment;
+}
+} // namespace
+
+bool TextService::readSharedInputMode(bool* chinese) const {
+    if (secureMode_) return false;
+    const ComPtr<ITfCompartment> compartment = SharedInputModeCompartment(threadManager_.Get());
+    VARIANT value;
+    VariantInit(&value);
+    bool found = false;
+    if (compartment && SUCCEEDED(compartment->GetValue(&value)) && value.vt == VT_I4 &&
+        (value.lVal == kSharedChinese || value.lVal == kSharedEnglish)) {
+        *chinese = value.lVal == kSharedChinese;
+        found = true;
+    }
+    VariantClear(&value);
+    return found;
+}
+
+// only the user's own switches publish; reload restores and fallbacks stay per thread
+void TextService::publishInputMode() const {
+    if (secureMode_) return;
+    const ComPtr<ITfCompartment> compartment = SharedInputModeCompartment(threadManager_.Get());
+    if (!compartment) return;
+    VARIANT value;
+    VariantInit(&value);
+    value.vt = VT_I4;
+    value.lVal = chineseMode_ ? kSharedChinese : kSharedEnglish;
+    compartment->SetValue(clientId_, &value);
+}
+
+bool TextService::startupChineseMode(InitialInputMode mode) const {
+    if (mode == InitialInputMode::English) return false;
+    bool chinese = true;
+    if (mode == InitialInputMode::LastUsed) readSharedInputMode(&chinese);
+    return chinese;
+}
+
+void TextService::followSharedInputMode(InitialInputMode mode) {
+    ReloadActivity activity(reloadActivity_);
+    if (mode != InitialInputMode::LastUsed) return;
+    // a composition left in this app is committed only by the user's own switch
+    if (composition_ || pendingModeCommit_ || (engine_ && engine_->hasComposition())) return;
+    bool chinese = chineseMode_;
+    if (readSharedInputMode(&chinese) && chinese != chineseMode_) setChineseMode(chinese, false);
 }
 
 void TextService::toggleChineseMode() {
     ReloadActivity activity(reloadActivity_);
     setChineseMode(!chineseMode_);
+    publishInputMode();
 }
 
 void TextService::setFullWidthMode(bool enabled) {
@@ -966,7 +1025,10 @@ bool TextService::selectInputMethod(const std::string& identifier) {
         if (!requestCommitComposition()) return false;
         if (!SelectInputMethod(identifier)) return false;
     }
-    if (!chineseMode_) setChineseMode(true);
+    if (!chineseMode_) {
+        setChineseMode(true);
+        publishInputMode();
+    }
     refreshLangBar();
     if (changed) notifyMode(UiText(L"選用") + InputMethodName(identifier) + UiText(L"輸入法"));
     return true;
@@ -2045,6 +2107,7 @@ STDMETHODIMP TextService::OnPopContext(ITfContext* context) {
 STDMETHODIMP TextService::OnSetThreadFocus() {
     ReloadActivity activity(reloadActivity_);
     RefreshSettings();
+    followSharedInputMode(CurrentFrontendSettings().initialInputMode);
     if (!symbolWindow_.isVisible() && ReadSymbolWindowState().visible) showSymbolWindow();
     return S_OK;
 }

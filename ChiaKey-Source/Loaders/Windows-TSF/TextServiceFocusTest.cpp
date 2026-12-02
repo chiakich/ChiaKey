@@ -1,4 +1,5 @@
 #include "TextService.h"
+#include "Guids.h"
 #include "ModuleState.h"
 #include <array>
 #include <iostream>
@@ -118,7 +119,41 @@ public:
     STDMETHODIMP IsThreadFocus(BOOL*) override { return E_NOTIMPL; }
     STDMETHODIMP GetFunctionProvider(REFCLSID, ITfFunctionProvider**) override { return E_NOTIMPL; }
     STDMETHODIMP EnumFunctionProviders(IEnumTfFunctionProviders**) override { return E_NOTIMPL; }
-    STDMETHODIMP GetGlobalCompartment(ITfCompartmentMgr**) override { return E_NOTIMPL; }
+    ComPtr<ITfCompartmentMgr> global;
+    STDMETHODIMP GetGlobalCompartment(ITfCompartmentMgr** p) override {
+        return global ? global.CopyTo(p) : E_NOTIMPL;
+    }
+};
+// stands in for the desktop-wide compartment every app's TSF thread sees
+class GlobalCompartments final : public ITfCompartmentMgr, public ITfCompartment {
+    ULONG refs_ = 1;
+public:
+    LONG value = 0;
+    unsigned writes = 0;
+    STDMETHODIMP QueryInterface(REFIID iid, void** p) override {
+        *p = nullptr;
+        if (iid == IID_IUnknown || iid == IID_ITfCompartmentMgr) *p = static_cast<ITfCompartmentMgr*>(this);
+        else if (iid == IID_ITfCompartment) *p = static_cast<ITfCompartment*>(this);
+        else return E_NOINTERFACE;
+        AddRef(); return S_OK;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return ++refs_; }
+    STDMETHODIMP_(ULONG) Release() override { ULONG n = --refs_; if (!n) delete this; return n; }
+    STDMETHODIMP GetCompartment(REFGUID guid, ITfCompartment** p) override {
+        if (guid != kSharedInputModeCompartmentGuid) return E_INVALIDARG;
+        *p = static_cast<ITfCompartment*>(this); AddRef(); return S_OK;
+    }
+    STDMETHODIMP ClearCompartment(TfClientId, REFGUID) override { return E_NOTIMPL; }
+    STDMETHODIMP EnumCompartments(IEnumGUID**) override { return E_NOTIMPL; }
+    STDMETHODIMP SetValue(TfClientId, const VARIANT* v) override {
+        if (v->vt != VT_I4) return E_INVALIDARG;
+        value = v->lVal; ++writes; return S_OK;
+    }
+    STDMETHODIMP GetValue(VARIANT* v) override {
+        VariantInit(v);
+        if (value) { v->vt = VT_I4; v->lVal = value; }
+        return value ? S_OK : S_FALSE;
+    }
 };
 class Composition final : public ITfComposition {
     ULONG refs_ = 1;
@@ -305,12 +340,65 @@ struct TextServiceFocusTest {
         service->composition_.Reset(); service->compositionContext_.Reset();
         service->threadManager_.Reset();
     }
+
+    // two apps' TSF threads sharing one desktop-wide compartment
+    static void RunSharedInputMode() {
+        ComPtr<GlobalCompartments> global; global.Attach(new GlobalCompartments);
+        ComPtr<Manager> firstManager, secondManager;
+        firstManager.Attach(new Manager); secondManager.Attach(new Manager);
+        firstManager->global = global; secondManager->global = global;
+        ComPtr<TextService> first, second;
+        first.Attach(new TextService); second.Attach(new TextService);
+        first->threadManager_ = firstManager; first->clientId_ = 1;
+        second->threadManager_ = secondManager; second->clientId_ = 1;
+
+        Check(first->startupChineseMode(InitialInputMode::LastUsed) &&
+                  !first->startupChineseMode(InitialInputMode::English) &&
+                  first->startupChineseMode(InitialInputMode::Chinese),
+              "an unset shared mode starts in Chinese; the English setting starts in English");
+        first->toggleChineseMode();
+        Check(!first->chineseMode_ && global->value == 2 && global->writes == 1,
+              "the user's switch publishes the shared mode");
+        Check(!second->startupChineseMode(InitialInputMode::LastUsed) &&
+                  second->startupChineseMode(InitialInputMode::Chinese),
+              "a newly opened app starts in the last mode only when that is chosen");
+        second->followSharedInputMode(InitialInputMode::Chinese);
+        Check(second->chineseMode_, "each app keeps its own mode unless the last mode is chosen");
+        second->followSharedInputMode(InitialInputMode::LastUsed);
+        Check(!second->chineseMode_ && global->writes == 1,
+              "focusing another app follows the shared mode without publishing it again");
+
+        first->toggleChineseMode();
+        Check(first->chineseMode_ && global->value == 1, "switching back publishes Chinese");
+        second->composition_.Attach(new Composition);
+        second->followSharedInputMode(InitialInputMode::LastUsed);
+        Check(!second->chineseMode_, "an app with a composition keeps its mode until the user switches");
+        second->composition_.Reset();
+        second->secureMode_ = true;
+        second->followSharedInputMode(InitialInputMode::LastUsed);
+        Check(!second->chineseMode_, "the secure desktop ignores the shared mode");
+        second->toggleChineseMode();
+        Check(second->chineseMode_ && global->writes == 2, "the secure desktop does not publish");
+        second->secureMode_ = false;
+        second->setChineseMode(false, false);
+        Check(!second->chineseMode_ && global->value == 1 && global->writes == 2,
+              "restoring a thread's own mode does not publish it");
+
+        firstManager->global.Reset();
+        first->toggleChineseMode();
+        Check(!first->chineseMode_ && first->startupChineseMode(InitialInputMode::LastUsed),
+              "hosts without a global compartment fall back to per-app modes");
+        first->threadManager_.Reset(); second->threadManager_.Reset();
+    }
 };
 }
 int main() {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     int result = 0;
-    try { ChiaKey::WindowsTsf::TextServiceFocusTest::Run(); }
+    try {
+        ChiaKey::WindowsTsf::TextServiceFocusTest::Run();
+        ChiaKey::WindowsTsf::TextServiceFocusTest::RunSharedInputMode();
+    }
     catch (const std::exception& error) { std::cerr << "FAIL: " << error.what() << '\n'; result = 1; }
     CoUninitialize(); return result;
 }
