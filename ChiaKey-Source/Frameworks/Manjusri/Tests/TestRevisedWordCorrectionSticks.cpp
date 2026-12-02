@@ -50,8 +50,7 @@ static OVSQLiteConnection* BuildFixture(const string& path) {
   db->execute("INSERT INTO unigrams VALUES('!', '', 0.0, 0.0)");
   db->execute("INSERT INTO unigrams VALUES('$', '', 0.0, 0.0)");
 
-  // P is the lexicon's answer for R1, but the bigram Q -> N makes the walk
-  // show Q at the start of the sentence
+  // the lexicon picks P for R1; the bigram Q -> N makes the walk show Q
   db->execute("INSERT INTO unigrams VALUES('R1', 'P', -1.0, 0.0)");
   db->execute("INSERT INTO unigrams VALUES('R1', 'Q', -1.1, 0.0)");
   db->execute("INSERT INTO unigrams VALUES('R2', 'N', -1.3, 0.0)");
@@ -67,6 +66,19 @@ static OVSQLiteConnection* BuildFixture(const string& path) {
   db->execute("INSERT INTO unigrams VALUES('S3', 'c', -1.3, 0.0)");
   db->execute("INSERT INTO bigrams VALUES('S1 S2', 'a2', 'b2', -0.2)");
   db->execute("INSERT INTO bigrams VALUES('S2 S3', 'b', 'c', -0.05)");
+
+  // XY outscores x y; W is typed into the middle of it later
+  db->execute("INSERT INTO unigrams VALUES('T1', 'x', -2.0, 0.0)");
+  db->execute("INSERT INTO unigrams VALUES('T2', 'y', -2.0, 0.0)");
+  db->execute("INSERT INTO unigrams VALUES('T1T2', 'XY', -1.0, 0.0)");
+  db->execute("INSERT INTO unigrams VALUES('T3', 'z', -1.0, 0.0)");
+  db->execute("INSERT INTO unigrams VALUES('T4', 'w', -1.0, 0.0)");
+
+  // UV outscores u v, so v's context pick for R1 does not apply after UV
+  db->execute("INSERT INTO unigrams VALUES('U1', 'u', -2.0, 0.0)");
+  db->execute("INSERT INTO unigrams VALUES('U2', 'v', -2.0, 0.0)");
+  db->execute("INSERT INTO unigrams VALUES('U1U2', 'UV', -1.0, 0.0)");
+  db->execute("INSERT INTO bigrams VALUES('U1U2 R1', 'UV', 'Q', -0.5)");
 
   return db;
 }
@@ -89,8 +101,6 @@ static void Start(ManjusriComposer& composer, const vector<string>& readings) {
   composer.update();
 }
 
-// Types R1 R2 and, if want is given, picks it for R1. Returns the walk's text
-// before any pick.
 static const string Type(LanguageModel* lm, const string& want) {
   ManjusriComposer composer(lm);
   Start(composer, vector<string>({"R1", "R2"}));
@@ -130,8 +140,7 @@ int main(int argc, char** argv) {
     delete db;
   }
 
-  // confirming the second word leaves the revised first word alone, and the
-  // bigram it learns is the one that was on screen
+  // confirming N keeps the revised Q and learns the bigram that was on screen
   {
     OVSQLiteConnection* db = BuildFixture(path);
     LanguageModel* lm =
@@ -150,8 +159,7 @@ int main(int argc, char** argv) {
     delete db;
   }
 
-  // a word shift() pinned is not a user correction: picking the lexicon's text
-  // over it must stick
+  // a shift() pin is no user correction, so picking P over it must stick
   {
     OVSQLiteConnection* db = BuildFixture(path);
     LanguageModel* lm =
@@ -186,6 +194,49 @@ int main(int argc, char** argv) {
     CHECK(composer.composedString() == "abc");
     CHECK(!HasUserBigram(*lm, *db, "b2", "c"));
     CHECK(HasUserBigram(*lm, *db, "b", "c"));
+    delete lm;
+    delete db;
+  }
+
+  // a held word split by typing inside it has to give way to the new reading
+  {
+    OVSQLiteConnection* db = BuildFixture(path);
+    LanguageModel* lm =
+        new LanguageModel(db, 0, false, false, false, true, true);
+    Node::SetUNK(lm->UNKUnigram().probability, lm->UNKUnigram().backoff);
+
+    ManjusriComposer composer(lm);
+    Start(composer, vector<string>({"T1", "T2", "T3"}));
+    CHECK(composer.composedString() == "XYz");
+    CHECK(Pick(composer, 2, "z"));
+    CHECK(composer.insertAt(2, "T4"));
+    composer.update();
+    CHECK(composer.composedString() == "xwyz");
+    delete lm;
+    delete db;
+  }
+
+  // a context pick learned after another previous word is no correction here
+  {
+    OVSQLiteConnection* db = BuildFixture(path);
+    LanguageModel* lm =
+        new LanguageModel(db, 0, false, false, false, true, true);
+    Node::SetUNK(lm->UNKUnigram().probability, lm->UNKUnigram().backoff);
+
+    {
+      ManjusriComposer composer(lm);
+      Start(composer, vector<string>({"U2", "R1"}));
+      CHECK(composer.composedString() == "vP");
+      CHECK(Pick(composer, 1, "Q"));
+    }
+
+    ManjusriComposer composer(lm);
+    Start(composer, vector<string>({"U1", "U2", "R1"}));
+    CHECK(composer.composedString() == "UVQ");
+    CHECK(Pick(composer, 2, "P"));
+
+    Start(composer, vector<string>({"U1", "U2", "R1"}));
+    CHECK(composer.composedString() == "UVP");
     delete lm;
     delete db;
   }

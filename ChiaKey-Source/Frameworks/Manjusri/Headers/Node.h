@@ -397,8 +397,9 @@ inline const vector<pair<string, bool> > Node::candidatesForContext(
 
   // an overridden node already shows the user's pick; don't flag under it
   map<string, StringScorePairVector>::const_iterator miter =
-      (previous.size() && !m_overridden) ? m_bigramMap.find(previous)
-                                         : m_bigramMap.end();
+      (previous.size() && !(m_overridden && !m_pinned))
+          ? m_bigramMap.find(previous)
+          : m_bigramMap.end();
 
   set<string> promoted;
   if (miter != m_bigramMap.end()) {

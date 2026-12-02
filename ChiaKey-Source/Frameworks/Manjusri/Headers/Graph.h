@@ -937,9 +937,11 @@ inline bool Graph::insertQueryBlockAndBuild(const string& newBlock,
 
     // cerr << "examing (" << location.first << ", " << location.second << ")"
     // << endl;
+    // a word the new reading splits no longer exists, override or not
+    const bool split = x1 < atIndex && atIndex < x2;
     if (((x1 >= from && x1 <= to) || (x2 >= from && x2 <= to) ||
          (from >= x1 && to <= x2)) &&
-        !(*iter).isOverridden()) {
+        (!(*iter).isOverridden() || split)) {
       // cerr << "removed node at (" << location.first << ", " <<
       // location.second << ")" << endl;
       continue;
