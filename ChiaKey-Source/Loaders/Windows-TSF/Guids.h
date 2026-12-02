@@ -30,6 +30,11 @@ inline constexpr GUID kSymbolWindowKeyGuid = {
 inline constexpr GUID kPunctuationChordKeyGuidBase = {
     0x271b88e0, 0x8f2f, 0x49ff, {0x9f, 0xaf, 0xe7, 0x05, 0x0e, 0x55, 0xd6, 0x00}};
 
+// global compartment with the last Chinese/English mode the user chose, shared by every app
+// {CFA1E880-1FBC-41E4-93C6-5FC89BA59ED9}
+inline constexpr GUID kSharedInputModeCompartmentGuid = {
+    0xcfa1e880, 0x1fbc, 0x41e4, {0x93, 0xc6, 0x5f, 0xc8, 0x9b, 0xa5, 0x9e, 0xd9}};
+
 inline constexpr LANGID kTraditionalChineseLangId = 0x0404;
 inline constexpr wchar_t kTextServiceDescription[] = L"千秋輸入法";
 inline constexpr wchar_t kThreadingModel[] = L"Apartment";

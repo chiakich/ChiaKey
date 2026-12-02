@@ -303,6 +303,7 @@ void TestSettings(const std::string& writableDir) {
                    Entry("ShiftTogglesTemporaryEnglish", "false") +
                    Entry("EnablesCapsLockAsAlphanumericModeToggle", "true") +
                    Entry("ShiftSpaceTogglesFullWidth", "false") +
+                   Entry("InitialInputMode", "English") +
                    Entry("ChineseConverterToggleKey", "k") +
                    Entry("RepeatLastCommitTextKey", "r") +
                    Entry("SoundFilename", "C:/Windows/Media/notify.wav") +
@@ -326,6 +327,11 @@ void TestSettings(const std::string& writableDir) {
     Check(frontend.candidateFontSize == 16, "the candidate font size is read");
     Check(!frontend.shiftTogglesEnglish, "the Shift tap toggle can be turned off");
     Check(!frontend.shiftSpaceTogglesFullWidth, "the Shift+Space width toggle can be turned off");
+    Check(frontend.initialInputMode == InitialInputMode::English, "the startup input mode is read");
+    Check(ParseInitialInputMode("LastUsed") == InitialInputMode::LastUsed &&
+              ParseInitialInputMode("") == InitialInputMode::Chinese &&
+              ParseInitialInputMode("english") == InitialInputMode::Chinese,
+          "unknown startup modes fall back to Chinese, as before the setting existed");
     Check(frontend.capsLockTogglesEnglish && frontend.chineseConverterToggleKey == "k" &&
               frontend.repeatLastCommitTextKey == "r" && !frontend.showNotifications && frontend.keyboardFollowsCursor &&
               frontend.soundFilename == "C:/Windows/Media/notify.wav",

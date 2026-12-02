@@ -69,6 +69,10 @@ bool IsInputMethodControlKey(const KeyEvent& event);
 ChiaKey::KeyEvent MakeCoreKey(const KeyEvent& event);
 EngineResult MakeResult(const ChiaKey::EngineState& state, bool showNotifications = true);
 
+// InitialInputMode in Windows.plist: Chinese, English or LastUsed
+enum class InitialInputMode { Chinese, English, LastUsed };
+InitialInputMode ParseInitialInputMode(const std::string& value);
+
 // Preferences/Windows.plist, with the original KeyKey key names
 struct FrontendSettings {
     std::string highlightColor = "Purple";  // Purple, Green, Yellow, Red
@@ -79,6 +83,7 @@ struct FrontendSettings {
     bool toggleWithControlBackslash = true;
     bool shiftTogglesEnglish = true;
     bool capsLockTogglesEnglish = false;
+    InitialInputMode initialInputMode = InitialInputMode::Chinese;
     bool shiftSpaceTogglesFullWidth = true;
     std::string chineseConverterToggleKey = "s";
     std::string repeatLastCommitTextKey = "g";

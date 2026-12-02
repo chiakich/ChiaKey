@@ -157,7 +157,11 @@ private:
     void uninitializeLangBar();
     void refreshLangBar();
     void notifyMode(const std::wstring& text);
-    void setChineseMode(bool enabled);
+    void setChineseMode(bool enabled, bool notify = true);
+    bool readSharedInputMode(bool* chinese) const;
+    void publishInputMode() const;
+    bool startupChineseMode(InitialInputMode mode) const;
+    void followSharedInputMode(InitialInputMode mode);
     void setFullWidthMode(bool enabled);
     KeyEvent translateKey(WPARAM wparam, LPARAM lparam) const;
     HRESULT adviseSinks();
