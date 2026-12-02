@@ -6,6 +6,7 @@
 #include <sddl.h>
 
 #include <algorithm>
+#include <cstring>
 #include <mutex>
 
 #include "Diagnostics.h"
@@ -45,6 +46,7 @@ bool SameConfig(const ChiaKey::EngineConfig& a, const ChiaKey::EngineConfig& b) 
            a.candidateCursorAtEndOfTargetBlock == b.candidateCursorAtEndOfTargetBlock &&
            a.showCandidateListWithSpace == b.showCandidateListWithSpace &&
            a.expandableCandidatePanel == b.expandableCandidatePanel &&
+           a.horizontalCandidatePanel == b.horizontalCandidatePanel &&
            a.clearComposingTextWithEsc == b.clearComposingTextWithEsc &&
            a.shiftKeyAlwaysCommitUppercaseCharacters ==
                b.shiftKeyAlwaysCommitUppercaseCharacters &&
@@ -378,8 +380,10 @@ void RefreshSettingsLocked(RuntimeHolder& holder, bool force) {
         if (holder.runtime->reverseLookupMethod() != holder.frontend.reverseLookupMethod)
             holder.runtime->setReverseLookupMethod(holder.frontend.reverseLookupMethod);
         ChiaKey::EngineConfig config = holder.runtime->config();
-        if (config.expandableCandidatePanel != holder.frontend.expandableCandidatePanel) {
+        if (config.expandableCandidatePanel != holder.frontend.expandableCandidatePanel ||
+            config.horizontalCandidatePanel != holder.frontend.horizontalCandidatePanel) {
             config.expandableCandidatePanel = holder.frontend.expandableCandidatePanel;
+            config.horizontalCandidatePanel = holder.frontend.horizontalCandidatePanel;
             holder.runtime->setConfig(config);
         }
         holder.frontendStamp = frontendStamp;
@@ -685,6 +689,7 @@ EngineResult MakeResult(const ChiaKey::EngineState& state, bool showNotification
 
     const ChiaKey::CandidateState& panel = state.candidateState;
     result.horizontalCandidates = panel.horizontal;
+    result.phraseCompletion = panel.phraseCompletion;
     if (panel.visible && !panel.selectionKeys.empty()) {
         for (const auto& candidate : panel.candidates)
             result.allCandidates.push_back(Utf8ToWide(candidate));
@@ -718,6 +723,7 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
     const auto frontend = ReadFrontendSettings(preferencesPath);
     config.locale = frontend.uiLanguage == "en" ? "en" : frontend.uiLanguage == "zh-CN" ? "zh_CN" : "zh_TW";
     config.expandableCandidatePanel = frontend.expandableCandidatePanel;
+    config.horizontalCandidatePanel = frontend.horizontalCandidatePanel;
     const std::string path = OVPathHelper::PathCat(preferencesPath, kSmartMandarinPlist);
     if (!OVPathHelper::PathExists(path)) return config;
     // the map points into the plist's own dictionary, so the plist has to outlive it
@@ -782,6 +788,8 @@ FrontendSettings ReadFrontendSettings(const std::string& preferencesPath) {
     settings.simplifiedOutput = BoolValue(map, "SimplifiedOutput", settings.simplifiedOutput);
     settings.expandableCandidatePanel =
         BoolValue(map, "ExpandableCandidatePanel", settings.expandableCandidatePanel);
+    settings.horizontalCandidatePanel =
+        _stricmp(StringValue(map, "OneDimensionalCandidatePanelStyle", "").c_str(), "horizontal") == 0;
     if (map.hasKey("CandidateFontSize")) {
         const int size = map.intValueForKey("CandidateFontSize");
         if (size >= 8 && size <= 48) settings.candidateFontSize = size;

@@ -53,6 +53,8 @@ struct EngineConfig {
   bool showCandidateListWithSpace = true;
   // Right arrow expands a vertical candidate list into columns of pages
   bool expandableCandidatePanel = true;
+  // the candidate list runs in a row instead of a column
+  bool horizontalCandidatePanel = false;
   bool clearComposingTextWithEsc = false;
   bool shiftKeyAlwaysCommitUppercaseCharacters = false;
   std::size_t composingTextBufferSize = 20;
@@ -66,6 +68,8 @@ struct TextRange {
 struct CandidateState {
   bool visible = false;
   bool horizontal = false;
+  // Smart Mandarin's phrase suggestions, which share the horizontal panel
+  bool phraseCompletion = false;
   std::vector<std::string> candidates;
   // aligned with candidates; true = the preceding text promotes this pick
   std::vector<bool> contextPicks;

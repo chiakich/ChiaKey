@@ -10,6 +10,11 @@ PR #18 的好打注音中文詞語補全已接入 Windows：三項橫向建議�
 Shift+Tab 循環與放開送出、滑鼠選取、未完成注音及自動同音字重判，沿用
 「聯想詞提示」開關。行為、限制與驗證見 [中文詞語補全](ChinesePhraseCompletion.md)。
 
+「外觀」的「候選字排列」可改成橫式，存於 `Windows.plist` 的 `OneDimensionalCandidatePanelStyle`
+（`vertical` 預設、`horizontal`，與 Mac loader 同名）。核心依 `EngineConfig::horizontalCandidatePanel`
+讓一般選字改用橫式面板；詞語補全也用同一個面板，`CandidateState::phraseCompletion` 區分兩者，
+補全仍畫在文字上方、帶 TAB 提示，橫式選字畫在下方、帶選字鍵與頁碼。
+
 遊戲的 UILess 候選字介面、診斷工具與實機驗證步驟見
 [Windows 遊戲輸入相容性](WindowsGameCompatibility.md)。
 開發環境、完整建置／測試、本機註冊及 commit message 規則集中在

@@ -287,6 +287,43 @@ int RunPhraseCompletionSmoke(const std::string& repoRoot,
       !engine->snapshot().readingText.empty() || !engine->snapshot().composingText.empty())
     return Fail("Shift release did not commit the partial-reading completion");
 
+  // A horizontal candidate list shares the panel with the suggestions.
+  ChiaKey::EngineConfig config = engine->runtime()->config();
+  config.horizontalCandidatePanel = true;
+  engine->runtime()->setConfig(config);
+  typePrefix();
+  state = engine->snapshot();
+  if (!state.candidateState.visible || !state.candidateState.horizontal ||
+      !state.candidateState.phraseCompletion || state.candidateState.candidates != suffixes)
+    return Fail("horizontal lists should leave completion suggestions unchanged");
+  press(31);  // Down opens ordinary candidates in the same row panel.
+  state = engine->snapshot();
+  if (!state.candidateState.visible || !state.candidateState.horizontal ||
+      state.candidateState.phraseCompletion || state.candidateState.candidates == suffixes ||
+      state.candidateState.selectionKeys.empty() ||
+      state.candidateState.selectionKeys.front() != "1")
+    return Fail("Down should open a keyed horizontal list, not the suggestions");
+  press(29);  // Right moves along the row.
+  state = engine->snapshot();
+  if (!state.candidateState.visible || state.candidateState.highlightedIndex != 1 ||
+      state.candidateState.currentPage != 0)
+    return Fail("Right should move the highlight in a horizontal list");
+  phraseIndex = state.candidateState.candidates.size();
+  for (size_t i = 0; i < state.candidateState.candidates.size(); ++i)
+    if (state.candidateState.candidates[i] == "人工") phraseIndex = i;
+  if (phraseIndex == state.candidateState.candidates.size() ||
+      !engine->selectCandidate(phraseIndex))
+    return Fail("cannot select 人工 in the horizontal list");
+  state = engine->snapshot();
+  if (!state.candidateState.visible || !state.candidateState.phraseCompletion ||
+      state.candidateState.candidates != suffixes)
+    return Fail("horizontal selection did not restore completion suggestions");
+  press(9);
+  if (engine->snapshot().composingText != "人工" + suffixes[0])
+    return Fail("Tab after a horizontal selection did not insert the suggestion");
+  config.horizontalCandidatePanel = false;
+  engine->runtime()->setConfig(config);
+
   engine->runtime()->setAssociatedPhrasesEnabled(false);
   typePrefix();
   if (engine->snapshot().candidateState.visible)
@@ -421,6 +458,22 @@ int RunCandidateExpansionSmoke(const std::string& repoRoot,
   panel = engine->snapshot().candidateState;
   if (panel.expanded || panel.currentPage != 1)
     return Fail("disabled expansion should leave Right as next page");
+  engine->reset();
+
+  config.expandableCandidatePanel = true;
+  config.horizontalCandidatePanel = true;
+  engine->runtime()->setConfig(config);
+  panel = openCandidates();
+  if (!panel.visible || !panel.horizontal || panel.phraseCompletion || panel.pageCount < 3)
+    return Fail("the horizontal setting should open the list in a row");
+  press(29);  // Right moves the highlight instead of expanding,
+  panel = engine->snapshot().candidateState;
+  if (panel.expanded || panel.currentPage != 0 || panel.highlightedIndex != 1)
+    return Fail("Right should move along a horizontal list");
+  press(31);  // and Down turns the page.
+  panel = engine->snapshot().candidateState;
+  if (!panel.horizontal || panel.currentPage != 1)
+    return Fail("Down should turn the page of a horizontal list");
   engine->reset();
   return 0;
 }

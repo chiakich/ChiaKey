@@ -32,6 +32,8 @@ struct EngineResult {
     CompositionSegment focusedSegment;
     bool candidatesVisible = false;
     bool horizontalCandidates = false;
+    // drawn as suggestions above the text, not as a selection list
+    bool phraseCompletion = false;
     size_t highlightedCandidate = 0;
     std::vector<EngineCandidate> candidates;
     // The host renders the complete list in UILess mode, not just our current page.
@@ -96,6 +98,8 @@ struct FrontendSettings {
     bool simplifiedOutput = false;
     // Right arrow expands a vertical candidate list into columns of pages
     bool expandableCandidatePanel = true;
+    // OneDimensionalCandidatePanelStyle, as the Mac loader names it
+    bool horizontalCandidatePanel = false;
     int candidateFontSize = 12;  // points
     // input method identifiers left out of the menus
     std::vector<std::string> suppressedInputMethods;
