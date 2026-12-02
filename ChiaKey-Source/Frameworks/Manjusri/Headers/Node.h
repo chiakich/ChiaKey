@@ -395,11 +395,10 @@ inline const vector<pair<string, bool> > Node::candidatesForContext(
   const vector<string> unigrams = candidates();
   results.reserve(unigrams.size());
 
-  // an overridden node already shows the user's pick; don't flag under it
+  // a user override already shows the user's pick; don't flag under it
+  const bool flaggable = previous.size() && !(m_overridden && !m_pinned);
   map<string, StringScorePairVector>::const_iterator miter =
-      (previous.size() && !(m_overridden && !m_pinned))
-          ? m_bigramMap.find(previous)
-          : m_bigramMap.end();
+      flaggable ? m_bigramMap.find(previous) : m_bigramMap.end();
 
   set<string> promoted;
   if (miter != m_bigramMap.end()) {
@@ -425,7 +424,7 @@ inline const vector<pair<string, bool> > Node::candidatesForContext(
 
   // A learned pick for this context is what findHighestScorePair() shows here,
   // so it is flagged on the same footing as a bigram the context promotes.
-  if (previous.size() && !m_overridden) {
+  if (flaggable) {
     map<string, string>::const_iterator piter = m_contextPicks.find(previous);
     if (piter != m_contextPicks.end() &&
         !(unigrams.size() && (*piter).second == unigrams[0]))
