@@ -6,7 +6,7 @@
 
 <img height="400" alt="Image" src="https://github.com/user-attachments/assets/c43697e2-e22e-4c08-95eb-1cfe36028774" />
 
-千秋輸入法（ChiaKey）是一套支援 macOS 與 Windows 的繁體中文注音輸入法。它以 Yahoo! 奇摩輸入法 / KeyKey / OpenVanilla 的開源程式碼為基礎，目標是保留 KeyKey 熟悉的輸入手感，並讓這套輸入法引擎能在現代 macOS 與 Windows 上繼續使用與維護。Windows 版目前為預覽版，見下方〈Windows（預覽版）〉。
+千秋輸入法（ChiaKey）是一套支援 macOS 與 Windows 的繁體中文注音輸入法。它以 Yahoo! 奇摩輸入法 / KeyKey / OpenVanilla 的開源程式碼為基礎，目標是保留 KeyKey 熟悉的輸入手感，並讓這套輸入法引擎能在現代 macOS 與 Windows 上繼續使用與維護。Windows 版的安裝方式見下方〈Windows〉。
 
 官方網站：[千秋輸入法 ChiaKey](https://chiaki.ch/works/chiakey)  
 相關文章：[都 2026 年了，怎麼還有人在寫輸入法？](https://chiaki.ch/blog/writing-an-input-method-in-2026)  
@@ -29,7 +29,7 @@
 ## 下載
 
 - [下載最新版 macOS 安裝包（.pkg）](https://cdn.chiaki.ch/chiakey/ChiaKey.pkg)
-- [下載 Windows 預覽版（GitHub Releases）](https://github.com/chiakich/ChiaKey/releases/)
+- [下載 Windows 版安裝檔（GitHub Releases）](https://github.com/chiakich/ChiaKey/releases/)
 - [查看所有歷史版本](https://github.com/chiakich/ChiaKey/releases/)
 
 macOS 安裝包會裝到目前使用者的 `~/Library/Input Methods`。
@@ -63,9 +63,9 @@ Scripts/uninstall.sh
 
 加上 `--purge` 會一併刪除自訂詞、詞庫與設定。全域安裝（`/Library/Input Methods`）需要另外以 `sudo rm -rf '/Library/Input Methods/ChiaKey.app'` 移除。
 
-## Windows（預覽版）
+## Windows
 
-Windows 版目前仍是預覽版；自 `v1.2.7` 起與 macOS 使用同一版號共同發佈。在 [GitHub Releases](https://github.com/chiakich/ChiaKey/releases) 下載 `ChiaKey-Windows-<版本>-Setup.exe` 執行即可。GitHub release 的正式／Beta 標記依共同版本決定，Windows 預覽狀態會另行標示。同名重發的 `win-v0.1.0-beta.1` 測試預覽已支援共同 `v` 版本更新；重發前的原建置需手動安裝一次新版。
+自 `v1.2.7` 起，Windows 版與 macOS 使用同一版號共同發佈。在 [GitHub Releases](https://github.com/chiakich/ChiaKey/releases) 下載 `ChiaKey-Windows-<版本>-Setup.exe` 執行即可。GitHub release 的正式／Beta 標記依共同版本決定。早期同名重發的 `win-v0.1.0-beta.1` 測試版已支援共同 `v` 版本更新；重發前的原建置需手動安裝一次新版。
 
 - 支援 Windows 10 / 11 的 x64 版，64 位元與 32 位元程式都能打字；ARM64 版尚未支援。
 - 更新後，已開啟的程式會在輸入閒置時自動載入新版，不必切換輸入法。正在組字、操作候選字或符號窗時會延後，直到操作完成。首次從不支援自動重新載入的舊版升級，仍需重開程式一次。若輸入法清單裡沒有千秋輸入法，請到「設定 > 時間與語言 > 語言與地區」加入「中文 (繁體，台灣)」。
@@ -148,7 +148,7 @@ Yahoo! 奇摩輸入法當年為人稱道的選字品質，很大一部分來自�
 Note:
 
 - `ChiaKey` 是 `Chiaki` 與 `KeyKey` 結合的諧音哏。
-- 目前發佈主線維護 macOS InputMethodKit 與 Windows TSF 版本；Windows 仍為預覽版。
+- 目前發佈主線維護 macOS InputMethodKit 與 Windows TSF 版本。
 - macOS bundle id / TIS id 使用 `com.chiakey.inputmethod.ChiaKey`。
 - macOS 使用者資料位於 `~/Library/Application Support/ChiaKey`；Windows 位於 `%APPDATA%\ChiaKey`。
 - 詞庫由獨立 repo `ChiaKey-Lexicon` 發佈。

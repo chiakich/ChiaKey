@@ -6,7 +6,7 @@
 
 <img height="400" alt="Image" src="https://github.com/user-attachments/assets/c43697e2-e22e-4c08-95eb-1cfe36028774" />
 
-ChiaKey is a Traditional Chinese Bopomofo input method for macOS and Windows. It is built on the open-sourced code of Yahoo! KeyKey (奇摩輸入法) / OpenVanilla, with the goal of preserving KeyKey's familiar typing feel and keeping this input engine usable and maintained on modern macOS and Windows. A Windows version is available as a preview — see [Windows (Preview)](#windows-preview) below.
+ChiaKey is a Traditional Chinese Bopomofo input method for macOS and Windows. It is built on the open-sourced code of Yahoo! KeyKey (奇摩輸入法) / OpenVanilla, with the goal of preserving KeyKey's familiar typing feel and keeping this input engine usable and maintained on modern macOS and Windows. See [Windows](#windows) below for installing on Windows.
 
 Official website: [ChiaKey](https://chiaki.ch/works/chiakey)
 Related article: [It's 2026 — why is anyone still writing an input method?](https://chiaki.ch/blog/writing-an-input-method-in-2026)
@@ -29,7 +29,7 @@ This is not an official Yahoo product. The source code is released under a BSD-s
 ## Download
 
 - [Download the latest macOS installer (.pkg)](https://cdn.chiaki.ch/chiakey/ChiaKey.pkg)
-- [Download the Windows preview (GitHub Releases)](https://github.com/chiakich/ChiaKey/releases/)
+- [Download the Windows installer (GitHub Releases)](https://github.com/chiakich/ChiaKey/releases/)
 - [Browse all releases](https://github.com/chiakich/ChiaKey/releases/)
 
 The macOS installer installs into the current user's `~/Library/Input Methods`.
@@ -63,9 +63,9 @@ Scripts/uninstall.sh
 
 Add `--purge` to delete user phrases, the lexicon and settings as well. A global installation (`/Library/Input Methods`) additionally needs `sudo rm -rf '/Library/Input Methods/ChiaKey.app'`.
 
-## Windows (Preview)
+## Windows
 
-Windows remains a preview. Starting with `v1.2.7`, macOS and Windows share one version and one [GitHub Release](https://github.com/chiakich/ChiaKey/releases). Download `ChiaKey-Windows-<version>-Setup.exe` and run it. The release’s stable/Beta flag follows the shared version; the Windows preview status is stated separately. The rebuilt `win-v0.1.0-beta.1` testing preview supports joint `v` releases. Anyone with the original build must install the newer build manually once.
+Starting with `v1.2.7`, macOS and Windows share one version and one [GitHub Release](https://github.com/chiakich/ChiaKey/releases). Download `ChiaKey-Windows-<version>-Setup.exe` and run it. The release’s stable/Beta flag follows the shared version. The early rebuilt `win-v0.1.0-beta.1` test build supports joint `v` releases. Anyone with the original build must install the newer build manually once.
 
 - Supports Windows 10 / 11 on x64; both 64-bit and 32-bit apps can type with it. ARM64 is not supported yet.
 - After an update, open apps automatically load the new version when input is idle, without switching input methods. Reloading waits for composition, candidate selection and symbol input to finish. The first upgrade from an older version without automatic reload support still requires restarting apps once. If ChiaKey doesn't appear in your input method list, add "Chinese (Traditional, Taiwan)" under "Settings > Time & language > Language & region".
@@ -148,7 +148,7 @@ This fork's upstream lineage comes from the official `YahooArchive/KeyKey`; the 
 Note:
 
 - `ChiaKey` is a homophone pun combining `Chiaki` and `KeyKey`.
-- The release mainline maintains macOS InputMethodKit and Windows TSF hosts; Windows remains a preview.
+- The release mainline maintains macOS InputMethodKit and Windows TSF hosts.
 - macOS bundle id / TIS id: `com.chiakey.inputmethod.ChiaKey`.
 - User data: `~/Library/Application Support/ChiaKey` on macOS; `%APPDATA%\ChiaKey` on Windows.
 - The lexicon is published from the separate `ChiaKey-Lexicon` repository.
