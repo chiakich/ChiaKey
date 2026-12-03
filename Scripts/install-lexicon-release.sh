@@ -308,8 +308,15 @@ validate_database_health() {
       "SELECT value FROM prepopulated_service_data WHERE key = 'canned_messages' LIMIT 1;" \
       > "${plist_path}"
 
-    # plutil is macOS only; Linux CI still gets the REXML parse below.
-    if [[ -e /usr/bin/plutil ]] && ! /usr/bin/plutil -lint "${plist_path}" >/dev/null; then
+    local plist_valid=0
+    if [[ -e /usr/bin/plutil ]]; then
+      /usr/bin/plutil -lint "${plist_path}" >/dev/null && plist_valid=1
+    else
+      # Linux CI has no plutil; plistlib is as strict about structure.
+      /usr/bin/python3 -I -c 'import plistlib, sys; plistlib.load(open(sys.argv[1], "rb"))' \
+        "${plist_path}" && plist_valid=1
+    fi
+    if [[ "${plist_valid}" != "1" ]]; then
       echo "Validation failed: canned_messages is not a valid plist" >&2
       exit 1
     fi
