@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR supersedes its run. Other events get a group of
+# their own, since a shared group drops queued runs even without cancelling.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   # install-lexicon-release.sh owns the verification rules, including the
   # cross-origin SHA256SUMS check. Running it here and passing the result on
@@ -17,6 +23,7 @@ jobs:
   # scarce macOS runners; --dry-run only needs the /usr/bin tools it calls.
   lexicon:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -43,6 +50,7 @@ jobs:
 
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
     needs: lexicon
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,6 +76,7 @@ jobs:
   # the TSF front end, its icons and the settings app, plus the engine test
   tsf:
     runs-on: windows-latest
+    timeout-minutes: 30
     needs: lexicon
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
