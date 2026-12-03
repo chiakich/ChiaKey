@@ -308,7 +308,8 @@ validate_database_health() {
       "SELECT value FROM prepopulated_service_data WHERE key = 'canned_messages' LIMIT 1;" \
       > "${plist_path}"
 
-    if ! /usr/bin/plutil -lint "${plist_path}" >/dev/null; then
+    # plutil is macOS only; Linux CI still gets the REXML parse below.
+    if [[ -e /usr/bin/plutil ]] && ! /usr/bin/plutil -lint "${plist_path}" >/dev/null; then
       echo "Validation failed: canned_messages is not a valid plist" >&2
       exit 1
     fi

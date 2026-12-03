@@ -11,17 +11,20 @@ permissions:
 
 jobs:
   # install-lexicon-release.sh owns the verification rules, including the
-  # cross-origin SHA256SUMS check, and assumes a macOS layout. Running it here
-  # and passing the result on keeps that logic in one place instead of growing
-  # a second, PowerShell download path.
+  # cross-origin SHA256SUMS check. Running it here and passing the result on
+  # keeps that logic in one place instead of growing a second, PowerShell
+  # download path. Ubuntu, not macOS, so Windows CI does not queue behind
+  # scarce macOS runners; --dry-run only needs the /usr/bin tools it calls.
   lexicon:
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Download and verify a lexicon release
         run: |
           set -euo pipefail
+          ls -l /usr/bin/{ruby,sqlite3,shasum,curl,awk,sed,tr}
+          /usr/bin/ruby -rjson -rtime -rrexml/document -e 'puts RUBY_VERSION'
           mkdir -p downloads lexicon
           TMPDIR="$PWD/downloads" \
             Scripts/install-lexicon-release.sh --dry-run --keep-downloads
