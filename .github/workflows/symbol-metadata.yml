@@ -16,12 +16,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # macos-26 and macos-15 arm64 jobs went unacquired for 15 min on 2026-12-03;
+  # the xcode-27 pool had capacity. Release builds stay on macos-26.
   compatibility:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15, macos-26-intel, xcode-27]
-    runs-on: ${{ matrix.runner }}
+    runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
