@@ -23,8 +23,6 @@ jobs:
       - name: Download and verify a lexicon release
         run: |
           set -euo pipefail
-          ls -l /usr/bin/{ruby,sqlite3,shasum,curl,awk,sed,tr}
-          /usr/bin/ruby -rjson -rtime -rrexml/document -e 'puts RUBY_VERSION'
           mkdir -p downloads lexicon
           TMPDIR="$PWD/downloads" \
             Scripts/install-lexicon-release.sh --dry-run --keep-downloads
