@@ -42,11 +42,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  macos:
-    runs-on: macos-26
+  # Tag, version bump and source snapshot need no Mac, so both platform builds
+  # can start from the same exact commit at once.
+  prepare:
+    runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       prerelease: ${{ steps.version.outputs.prerelease }}
+      notes_base: ${{ steps.version.outputs.notes_base }}
       source_sha: ${{ steps.source.outputs.sha }}
       built_sha: ${{ steps.snapshot.outputs.sha }}
     steps:
@@ -65,26 +68,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Record original source
         id: source
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Select Xcode
-        run: sudo xcode-select -switch /Applications/Xcode.app
-
-      - name: Verify symbol metadata compatibility
-        run: Scripts/test-symbol-metadata.sh
-
-      # Issue #25: a relocatable component lets PackageKit redirect the payload
-      # onto another copy with the same bundle id, and a postinstall that
-      # quietly registers whatever it finds hides the damage. Gate both before
-      # anything is built.
-      - name: Installer regression tests
-        run: |
-          set -euo pipefail
-          Scripts/test-postinstall-placement.sh
-          Scripts/test-pkg-relocation-metadata.sh
 
       # The updater refuses anything not Developer ID-signed and notarized, so
       # an ad-hoc build must not become a release. Checked before the tag.
@@ -195,15 +183,22 @@ jobs:
             "ChiaKey-Source/Loaders/OSX-IMK/Takao-Info.plist"
             "ChiaKey-Source/PreferenceApplications/OSX/Info.plist"
           )
-          for plist in "${plists[@]}"; do
-            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.version.outputs.core }}" "$plist"
-            # CFBundleVersion must stay purely numeric, so the full tag (with
-            # any -beta.N) rides in its own key; installedApplicationVersion in
-            # ChiaKeyUpdateService.m prefers it, otherwise a beta install
-            # reports its stable core and never sees later betas.
-            /usr/libexec/PlistBuddy -c "Delete :ChiaKeyReleaseTag" "$plist" 2>/dev/null || true
-            /usr/libexec/PlistBuddy -c "Add :ChiaKeyReleaseTag string ${{ steps.version.outputs.tag }}" "$plist"
-          done
+          python3 - "${{ steps.version.outputs.core }}" "${{ steps.version.outputs.tag }}" "${plists[@]}" <<'PYCODE'
+          import plistlib, sys
+          core, tag, *paths = sys.argv[1:]
+          for path in paths:
+              with open(path, "rb") as f:
+                  data = plistlib.load(f)
+              data["CFBundleVersion"] = core
+              # CFBundleVersion must stay purely numeric, so the full tag (with
+              # any -beta.N) rides in its own key; installedApplicationVersion in
+              # ChiaKeyUpdateService.m prefers it, otherwise a beta install
+              # reports its stable core and never sees later betas.
+              data["ChiaKeyReleaseTag"] = tag
+              # Sorted keys match what PlistBuddy wrote, byte for byte.
+              with open(path, "wb") as f:
+                  plistlib.dump(data, f, sort_keys=True)
+          PYCODE
           cmake=ChiaKey-Source/Loaders/Windows-TSF/CMakeLists.txt
           python3 - "${{ steps.version.outputs.core }}" "$cmake" <<'PYCODE'
           import re, sys
@@ -224,6 +219,60 @@ jobs:
             git commit -m "chore: bump version to ${{ steps.version.outputs.core }}" -- "${plists[@]}" "$cmake"
             echo "committed=true" >>"$GITHUB_OUTPUT"
           fi
+
+      - name: Save exact source for both builds
+        id: snapshot
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git bundle create source.bundle HEAD "${SOURCE_SHA}^"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: joint-source
+          path: source.bundle
+          retention-days: 7
+
+  macos:
+    needs: prepare
+    runs-on: macos-26
+    steps:
+      - name: Checkout (full history for tags)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: joint-source
+          path: ${{ runner.temp }}/source-snapshot
+      - name: Restore the source both platforms build
+        env:
+          BUILT_SHA: ${{ needs.prepare.outputs.built_sha }}
+          BUNDLE: ${{ runner.temp }}/source-snapshot/source.bundle
+        run: |
+          set -euo pipefail
+          git fetch "$BUNDLE" HEAD
+          git checkout --detach "$BUILT_SHA"
+          test "$(git rev-parse HEAD)" = "$BUILT_SHA"
+
+      - name: Select Xcode
+        run: sudo xcode-select -switch /Applications/Xcode.app
+
+      - name: Verify symbol metadata compatibility
+        run: Scripts/test-symbol-metadata.sh
+
+      # Issue #25: a relocatable component lets PackageKit redirect the payload
+      # onto another copy with the same bundle id, and a postinstall that
+      # quietly registers whatever it finds hides the damage. Gate both before
+      # anything is built.
+      - name: Installer regression tests
+        run: |
+          set -euo pipefail
+          Scripts/test-postinstall-placement.sh
+          Scripts/test-pkg-relocation-metadata.sh
 
       - name: Build release package
         id: build
@@ -246,7 +295,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          args=(--pkg-name "ChiaKey-${{ steps.version.outputs.tag }}.pkg")
+          args=(--pkg-name "ChiaKey-${{ needs.prepare.outputs.tag }}.pkg")
           args[1]="${args[1]/ChiaKey-v/ChiaKey-}"
 
           if [[ -n "${APP_CERT_P12}" ]]; then
@@ -319,9 +368,41 @@ jobs:
           lexicon_version="$(cat artifacts/release/lexicon-version.txt 2>/dev/null || true)"
           echo "Bundled lexicon: ${lexicon_version:-<unknown>}"
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-installer
+          path: artifacts/release/*.pkg
+          if-no-files-found: error
+          retention-days: 7
+
+  # The Gemini summaries can take minutes; keep them off both build paths.
+  notes:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (full history for tags)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: joint-source
+          path: ${{ runner.temp }}/source-snapshot
+      - name: Restore the source the notes describe
+        env:
+          BUILT_SHA: ${{ needs.prepare.outputs.built_sha }}
+          BUNDLE: ${{ runner.temp }}/source-snapshot/source.bundle
+        run: |
+          set -euo pipefail
+          git fetch "$BUNDLE" HEAD
+          git checkout --detach "$BUILT_SHA"
+          test "$(git rev-parse HEAD)" = "$BUILT_SHA"
+
       - name: Collect platform commit messages
         env:
-          PREV: ${{ steps.version.outputs.notes_base }}
+          PREV: ${{ needs.prepare.outputs.notes_base }}
           NOTES_MACOS: ${{ inputs.notes_macos }}
           NOTES_WINDOWS: ${{ inputs.notes_windows }}
         run: |
@@ -356,27 +437,6 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: Scripts/gemini-summarize.sh release-notes/prompt-windows.txt release-notes/summary-windows.md
 
-      - name: Save exact source for both builds
-        id: snapshot
-        env:
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
-        run: |
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          git bundle create source.bundle HEAD "${SOURCE_SHA}^"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: joint-source
-          path: source.bundle
-          retention-days: 7
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: macos-installer
-          path: artifacts/release/*.pkg
-          if-no-files-found: error
-          retention-days: 7
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: joint-notes
@@ -384,20 +444,30 @@ jobs:
           retention-days: 7
 
   windows:
-    needs: macos
+    needs: prepare
     uses: ./.github/workflows/release-windows.yml
     with:
-      tag: ${{ needs.macos.outputs.tag }}
-      source_sha: ${{ needs.macos.outputs.source_sha }}
-      built_sha: ${{ needs.macos.outputs.built_sha }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      source_sha: ${{ needs.prepare.outputs.source_sha }}
+      built_sha: ${{ needs.prepare.outputs.built_sha }}
 
   publish:
-    needs: [macos, windows]
-    runs-on: macos-26
+    needs: [prepare, macos, windows, notes]
+    runs-on: ubuntu-latest
     steps:
+      # The publishing steps run only for a real release; prove their tools
+      # exist here first so a dry run catches a runner image change.
+      - name: Check publishing tools
+        run: |
+          set -euo pipefail
+          for tool in gh jq shasum cmp python3 curl; do
+            command -v "$tool"
+          done
+          # grep -q would exit early and fail the pipe under pipefail
+          curl --help all | grep -- --aws-sigv4 >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.macos.outputs.source_sha }}
+          ref: ${{ needs.prepare.outputs.source_sha }}
           fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -405,7 +475,7 @@ jobs:
           path: source-snapshot
       - name: Restore the source both platforms built
         env:
-          BUILT_SHA: ${{ needs.macos.outputs.built_sha }}
+          BUILT_SHA: ${{ needs.prepare.outputs.built_sha }}
         run: |
           git fetch source-snapshot/source.bundle HEAD
           git checkout --detach "$BUILT_SHA"
@@ -424,7 +494,7 @@ jobs:
           path: joint-release
       - name: Validate artifacts and assemble platform notes
         env:
-          TAG: ${{ needs.macos.outputs.tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: python3 Scripts/assemble-joint-release.py --directory joint-release --tag "$TAG"
       - name: Upload complete dry-run result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -437,9 +507,9 @@ jobs:
       - name: Push the exact built commit and tag
         if: ${{ inputs.dry_run == false }}
         env:
-          TAG: ${{ needs.macos.outputs.tag }}
-          BUILT_SHA: ${{ needs.macos.outputs.built_sha }}
-          SOURCE_SHA: ${{ needs.macos.outputs.source_sha }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          BUILT_SHA: ${{ needs.prepare.outputs.built_sha }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
           BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
@@ -459,8 +529,8 @@ jobs:
         if: ${{ inputs.dry_run == false }}
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.macos.outputs.tag }}
-          PRERELEASE: ${{ needs.macos.outputs.prerelease }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
           set -euo pipefail
           args=(--latest)
@@ -494,6 +564,6 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_PUBLIC_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL || 'https://cdn.chiaki.ch' }}
-          TAG: ${{ needs.macos.outputs.tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
           RELEASE_DIR: joint-release
         run: bash Scripts/publish-joint-appcast.sh
