@@ -9,11 +9,20 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR supersedes its run. Other events get a group of
+# their own, since a shared group drops queued runs even without cancelling.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
+  # macos-26 and macos-15 arm64 jobs went unacquired for 15 min on 2026-12-03;
+  # the xcode-27 pool had capacity. Release builds stay on macos-26.
   compatibility:
-    runs-on: macos-26
+    runs-on: xcode-27
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Check dev install publication
