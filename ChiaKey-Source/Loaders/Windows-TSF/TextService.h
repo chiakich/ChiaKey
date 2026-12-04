@@ -158,9 +158,10 @@ private:
     void refreshLangBar();
     void notifyMode(const std::wstring& text);
     void setChineseMode(bool enabled, bool notify = true);
-    bool readSharedInputMode(bool* chinese) const;
-    void publishInputMode() const;
-    bool startupChineseMode(InitialInputMode mode) const;
+    bool readSharedInputMode(bool* chinese, LONG* raw = nullptr) const;
+    void markSharedInputModeSeen();
+    void publishInputMode();
+    bool startupChineseMode(InitialInputMode mode);
     void followSharedInputMode(InitialInputMode mode);
     void setFullWidthMode(bool enabled);
     KeyEvent translateKey(WPARAM wparam, LPARAM lparam) const;
@@ -200,6 +201,8 @@ private:
     TfGuidAtom inputAttributeAtom_ = TF_INVALID_GUIDATOM;
     TfGuidAtom focusedAttributeAtom_ = TF_INVALID_GUIDATOM;
     bool chineseMode_ = true;
+    // the shared mode value, generation included, this thread last applied or wrote
+    LONG sharedInputModeSeen_ = -1;
     bool secureMode_ = false;
     bool uiLessMode_ = false;
     Microsoft::WRL::ComPtr<ITfUIElementMgr> uiElementManager_;
@@ -224,6 +227,8 @@ private:
     unsigned candidateGeneration_ = 0;
     bool endingComposition_ = false;
     bool pendingModeCommit_ = false;
+    // whether the English switch a pending commit serves announces its fallback to Chinese
+    bool pendingModeCommitNotify_ = true;
     unsigned commitGeneration_ = 0;
     Microsoft::WRL::ComPtr<ITfComposition> composition_;
     Microsoft::WRL::ComPtr<ITfContext> compositionContext_;

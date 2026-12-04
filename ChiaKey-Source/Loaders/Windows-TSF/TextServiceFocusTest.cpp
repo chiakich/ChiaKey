@@ -359,16 +359,18 @@ struct TextServiceFocusTest {
         first->threadManager_ = firstManager; first->clientId_ = 1;
         second->threadManager_ = secondManager; second->clientId_ = 1;
 
+        const auto sharedMode = [&] { return global->value & 3; };
         Check(first->startupChineseMode(InitialInputMode::LastUsed) &&
                   !first->startupChineseMode(InitialInputMode::English) &&
                   first->startupChineseMode(InitialInputMode::Chinese),
               "an unset shared mode starts in Chinese; the English setting starts in English");
         first->toggleChineseMode();
-        Check(!first->chineseMode_ && global->value == 2 && global->writes == 1,
+        Check(!first->chineseMode_ && sharedMode() == 2 && global->writes == 1,
               "the user's switch publishes the shared mode");
         Check(!second->startupChineseMode(InitialInputMode::LastUsed) &&
                   second->startupChineseMode(InitialInputMode::Chinese),
               "a newly opened app starts in the last mode only when that is chosen");
+        second->sharedInputModeSeen_ = -1;  // as if second opened before first's switch
         second->followSharedInputMode(InitialInputMode::Chinese);
         Check(second->chineseMode_, "each app keeps its own mode unless the last mode is chosen");
         second->followSharedInputMode(InitialInputMode::LastUsed);
@@ -376,7 +378,7 @@ struct TextServiceFocusTest {
               "focusing another app follows the shared mode without publishing it again");
 
         first->toggleChineseMode();
-        Check(first->chineseMode_ && global->value == 1, "switching back publishes Chinese");
+        Check(first->chineseMode_ && sharedMode() == 1, "switching back publishes Chinese");
         second->composition_.Attach(new Composition);
         second->followSharedInputMode(InitialInputMode::LastUsed);
         Check(!second->chineseMode_, "an app with a composition keeps its mode until the user switches");
@@ -388,29 +390,86 @@ struct TextServiceFocusTest {
         Check(second->chineseMode_ && global->writes == 2, "the secure desktop does not publish");
         second->secureMode_ = false;
         second->setChineseMode(false, false);
-        Check(!second->chineseMode_ && global->value == 1 && global->writes == 2,
+        Check(!second->chineseMode_ && sharedMode() == 1 && global->writes == 2,
               "restoring a thread's own mode does not publish it");
 
         // another app switched to English while this one holds a composition it cannot commit
-        global->value = 2;
+        global->value = (((global->value >> 2) + 1) << 2) | 2;
         first->composition_.Attach(new Composition);
         first->toggleChineseMode();
-        Check(first->chineseMode_ && global->value == 2 && global->writes == 2,
+        Check(first->chineseMode_ && sharedMode() == 2 && global->writes == 2,
               "a switch refused for a composition keeps the shared mode");
         first->composition_.Reset();
 
-        // the taskbar input indicator writes the thread's open/close compartment
+        second->followSharedInputMode(InitialInputMode::LastUsed);
+        Check(!second->chineseMode_, "the other app's English switch is followed");
+        // the taskbar indicator, or an app closing or opening its input method itself
         ComPtr<FakeCompartments> openClose;
         openClose.Attach(new FakeCompartments(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE));
         secondManager->local = openClose;
         openClose->value = 1; openClose->hasValue = true;
         second->OnChange(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);
-        Check(second->chineseMode_ && global->value == 1 && global->writes == 3,
-              "a switch made outside the text service publishes the shared mode");
+        Check(second->chineseMode_ && sharedMode() == 2 && global->writes == 2,
+              "a switch made outside the text service stays in its app");
         second->OnChange(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);
-        Check(global->writes == 3, "the text service's own open/close writes do not publish again");
+        Check(second->chineseMode_ && global->writes == 2,
+              "the text service's own open/close writes change nothing");
+        second->followSharedInputMode(InitialInputMode::LastUsed);
+        Check(second->chineseMode_, "focusing the app again keeps the mode set from outside");
+        first->toggleChineseMode();
+        second->followSharedInputMode(InitialInputMode::LastUsed);
+        Check(!first->chineseMode_ && !second->chineseMode_ && global->writes == 3,
+              "a later switch in another app is still followed");
+        openClose->value = 1;
+        second->OnChange(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);
+        first->toggleChineseMode();
+        first->toggleChineseMode();
+        second->followSharedInputMode(InitialInputMode::LastUsed);
+        Check(!first->chineseMode_ && !second->chineseMode_ && global->writes == 5,
+              "switching back and forth is followed even when the mode ends where it was");
+
+        // an outside close whose composition commit is queued and then fails
+        ComPtr<Context> composing; composing.Attach(new Context);
+        const auto closeFromOutside = [&] {
+            second->setChineseMode(true, false);
+            composing->keyScheduling = Context::KeyScheduling::Queued;
+            second->composition_.Attach(new Composition);
+            second->compositionContext_ = composing;
+            openClose->value = 0;
+            second->OnChange(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);
+        };
+        closeFromOutside();
+        Check(!second->chineseMode_ && second->pendingModeCommit_ &&
+                  !second->pendingModeCommitNotify_,
+              "an outside close keeps its quiet policy while the commit is queued");
+        composing->queued->DoEditSession(1);
+        composing->queued.Reset();
+        Check(second->chineseMode_ && !second->pendingModeCommit_ &&
+                  second->pendingModeCommitNotify_,
+              "a failed queued commit falls back to Chinese and clears its policy");
+        closeFromOutside();
+        second->toggleChineseMode();
+        second->toggleChineseMode();
+        Check(!second->chineseMode_ && second->pendingModeCommitNotify_,
+              "the user's own switch joining the pending commit keeps its announcement");
+        composing->queued->DoEditSession(1);
+        composing->queued.Reset();
+        // a commit already queued by a focus change, then the app closes its input method
+        second->setChineseMode(true, false);
+        composing->keyScheduling = Context::KeyScheduling::Queued;
+        second->composition_.Attach(new Composition);
+        Check(second->requestCommitComposition() && second->pendingModeCommit_,
+              "a focus change queues its own commit");
+        openClose->value = 0;
+        second->OnChange(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);
+        Check(!second->chineseMode_ && !second->pendingModeCommitNotify_,
+              "an outside close joining a queued commit stays quiet");
+        composing->queued->DoEditSession(1);
+        composing->queued.Reset();
+        second->composition_.Reset(); second->compositionContext_.Reset();
         secondManager->local.Reset();
 
+        first->setChineseMode(true, false);
         firstManager->global.Reset();
         first->toggleChineseMode();
         Check(!first->chineseMode_ && first->startupChineseMode(InitialInputMode::LastUsed),

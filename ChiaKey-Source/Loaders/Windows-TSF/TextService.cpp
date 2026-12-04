@@ -492,6 +492,8 @@ STDMETHODIMP TextService::RestoreReloadState(DWORD state) {
     // follows ActivateEx, which may have started in English; not a switch to announce
     setChineseMode((state & kReloadChinese) != 0, false);
     setFullWidthMode((state & kReloadFullWidth) != 0);
+    // the restored mode is this thread's own, not one to replace on the next focus
+    markSharedInputModeSeen();
     return S_OK;
 }
 
@@ -889,6 +891,8 @@ void TextService::setChineseMode(bool enabled, bool notify) {
     }
     const bool changed = chineseMode_ != enabled;
     chineseMode_ = enabled;
+    // a queued commit that fails undoes this switch, so it takes this switch's policy
+    if (!enabled && pendingModeCommit_) pendingModeCommitNotify_ = notify;
     shiftTogglePending_ = false;
     shiftPressedAt_ = 0;
 
@@ -908,8 +912,21 @@ void TextService::setChineseMode(bool enabled, bool notify) {
 }
 
 namespace {
+// bits 0-1 hold the mode, 2-15 count the user's switches and 16-30 tag the writing thread,
+// so a thread follows only a switch it has not seen yet, and two apps switching at once
+// from the same old value almost always write different values
 constexpr LONG kSharedChinese = 1;
 constexpr LONG kSharedEnglish = 2;
+constexpr LONG kSharedModeMask = 3;
+constexpr LONG kSharedCounterMask = 0x3FFF;
+constexpr LONG kSharedWriterMask = 0x7FFF;
+
+LONG NextSharedInputMode(LONG previous, bool chinese) {
+    const LONG counter = ((previous >> 2) + 1) & kSharedCounterMask;
+    // thread ids are multiples of four
+    const LONG writer = static_cast<LONG>(GetCurrentThreadId() >> 2) & kSharedWriterMask;
+    return (writer << 16) | (counter << 2) | (chinese ? kSharedChinese : kSharedEnglish);
+}
 
 // TSF global compartments are meant to be shared by every thread manager in the session
 ComPtr<ITfCompartment> SharedInputModeCompartment(ITfThreadMgr* threadManager) {
@@ -921,37 +938,54 @@ ComPtr<ITfCompartment> SharedInputModeCompartment(ITfThreadMgr* threadManager) {
 }
 } // namespace
 
-bool TextService::readSharedInputMode(bool* chinese) const {
+bool TextService::readSharedInputMode(bool* chinese, LONG* raw) const {
     if (secureMode_) return false;
     const ComPtr<ITfCompartment> compartment = SharedInputModeCompartment(threadManager_.Get());
     VARIANT value;
     VariantInit(&value);
     bool found = false;
     if (compartment && SUCCEEDED(compartment->GetValue(&value)) && value.vt == VT_I4 &&
-        (value.lVal == kSharedChinese || value.lVal == kSharedEnglish)) {
-        *chinese = value.lVal == kSharedChinese;
-        found = true;
+        value.lVal >= 0) {
+        const LONG mode = value.lVal & kSharedModeMask;
+        if (mode == kSharedChinese || mode == kSharedEnglish) {
+            *chinese = mode == kSharedChinese;
+            if (raw) *raw = value.lVal;
+            found = true;
+        }
     }
     VariantClear(&value);
     return found;
 }
 
-// only the user's own switches publish; reload restores and fallbacks stay per thread
-void TextService::publishInputMode() const {
+// a thread that restores or keeps its own mode should not then follow an older switch
+void TextService::markSharedInputModeSeen() {
+    bool chinese = true;
+    LONG raw = -1;
+    if (readSharedInputMode(&chinese, &raw)) sharedInputModeSeen_ = raw;
+}
+
+// only the user's own switches publish; reload restores, fallbacks and modes set from outside
+// the text service stay per thread
+void TextService::publishInputMode() {
     if (secureMode_) return;
     const ComPtr<ITfCompartment> compartment = SharedInputModeCompartment(threadManager_.Get());
     if (!compartment) return;
+    bool chinese = true;
+    LONG previous = 0;
+    if (!readSharedInputMode(&chinese, &previous)) previous = 0;
     VARIANT value;
     VariantInit(&value);
     value.vt = VT_I4;
-    value.lVal = chineseMode_ ? kSharedChinese : kSharedEnglish;
-    compartment->SetValue(clientId_, &value);
+    value.lVal = NextSharedInputMode(previous, chineseMode_);
+    if (SUCCEEDED(compartment->SetValue(clientId_, &value))) sharedInputModeSeen_ = value.lVal;
 }
 
-bool TextService::startupChineseMode(InitialInputMode mode) const {
+bool TextService::startupChineseMode(InitialInputMode mode) {
     if (mode == InitialInputMode::English) return false;
     bool chinese = true;
-    if (mode == InitialInputMode::LastUsed) readSharedInputMode(&chinese);
+    LONG raw = -1;
+    if (mode == InitialInputMode::LastUsed && readSharedInputMode(&chinese, &raw))
+        sharedInputModeSeen_ = raw;
     return chinese;
 }
 
@@ -961,7 +995,12 @@ void TextService::followSharedInputMode(InitialInputMode mode) {
     // a composition left in this app is committed only by the user's own switch
     if (composition_ || pendingModeCommit_ || (engine_ && engine_->hasComposition())) return;
     bool chinese = chineseMode_;
-    if (readSharedInputMode(&chinese) && chinese != chineseMode_) setChineseMode(chinese, false);
+    LONG raw = -1;
+    // a mode this thread set itself, such as an app closing its input method, stays
+    // until another switch is published
+    if (!readSharedInputMode(&chinese, &raw) || raw == sharedInputModeSeen_) return;
+    sharedInputModeSeen_ = raw;
+    if (chinese != chineseMode_) setChineseMode(chinese, false);
 }
 
 void TextService::toggleChineseMode() {
@@ -1707,6 +1746,7 @@ bool TextService::requestCommitComposition(bool moveCaret) {
         this, compositionContext_.Get(), moveCaret, ++commitGeneration_);
     if (!session) return false;
     pendingModeCommit_ = true;
+    pendingModeCommitNotify_ = true;
     HRESULT editResult = E_FAIL;
     HRESULT requestResult = requestEditSession(compositionContext_.Get(), session, &editResult);
     const bool accepted = SUCCEEDED(requestResult) && SUCCEEDED(editResult);
@@ -1741,8 +1781,11 @@ HRESULT TextService::commitCompositionForModeSwitch(TfEditCookie editCookie,
         resetCandidateState();
         if (engine_) engine_->reset();
     }
+    // a commit the CapsLock path runs directly has no pending request to carry a policy
+    const bool notify = !pendingModeCommit_ || pendingModeCommitNotify_;
     pendingModeCommit_ = false;
-    if (FAILED(result) && !chineseMode_ && threadManager_) setChineseMode(true);
+    pendingModeCommitNotify_ = true;
+    if (FAILED(result) && !chineseMode_ && threadManager_) setChineseMode(true, notify);
     return result;
 }
 
@@ -2145,11 +2188,10 @@ STDMETHODIMP TextService::OnChange(REFGUID guid) {
             const bool width = (value.lVal & static_cast<LONG>(TF_CONVERSIONMODE_FULLSHAPE)) != 0;
             if (fullWidthMode_ != width) setFullWidthMode(width);
         } else if (chineseMode_ != (value.lVal != 0)) {
-            // switched outside the text service, such as the taskbar input indicator; our own
-            // writes already match chineseMode_ and never get here
-            const bool chinese = value.lVal != 0;
-            setChineseMode(chinese);
-            if (chineseMode_ == chinese) publishInputMode();
+            // switched outside the text service: the taskbar indicator, or an app such as a
+            // VB6 one with IMEMode closing its input method on every focus. Neither is announced
+            // nor shared, since the two cannot be told apart; our own writes never get here.
+            setChineseMode(value.lVal != 0, false);
         }
     }
     VariantClear(&value);
