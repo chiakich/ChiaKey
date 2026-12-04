@@ -348,6 +348,15 @@ void TestSettings(const std::string& writableDir) {
           "output toggle preserves other frontend preferences");
     Check(SetSimplifiedOutput(false) && !ReadFrontendSettings(preferences).simplifiedOutput,
           "menu toggle restores traditional output and saves it");
+    Check(!frontend.horizontalCandidatePanel && !ReadEngineConfig(preferences, {}).horizontalCandidatePanel,
+          "candidate lists stay vertical by default");
+    // a folder of its own, so later tests keep the vertical list
+    const std::string horizontal = writableDir + "\\HorizontalPreferences";
+    CreateDirectoryA(horizontal.c_str(), nullptr);
+    WritePlist(horizontal + "\\Windows.plist", Entry("OneDimensionalCandidatePanelStyle", "Horizontal"));
+    Check(ReadFrontendSettings(horizontal).horizontalCandidatePanel &&
+              ReadEngineConfig(horizontal, {}).horizontalCandidatePanel,
+          "the Mac loader's horizontal panel style is read");
 
     Type(*session, "su3cl3");
     Check(session->handleKey(Key(VK_RIGHT)).compositionText != L"你好",
@@ -752,7 +761,8 @@ void TestPhraseCompletion() {
     auto result = session->handleKey(Key(VK_TAB, true));
     Check(result.horizontalCandidates && result.candidatesVisible && result.candidates.size() == 3 &&
           result.allCandidates.size() == 3 && result.selectedCandidate == 1 &&
-          result.candidates[0].selectionKey.empty(), "horizontal completion exports all candidates without digit shortcuts");
+          result.candidates[0].selectionKey.empty() && result.phraseCompletion,
+          "horizontal completion exports all candidates without digit shortcuts");
     if (result.allCandidates.size() != 3) return;
     const auto suffixes = result.allCandidates;
     KeyEvent release = Key(VK_LSHIFT);
@@ -802,7 +812,9 @@ void TestPhraseCompletion() {
         result = session->handleKey(Key(cancel));
         Check(!session->wantsShiftRelease() && session->handleKey(release).committedText.empty(),
               "editing and normal selection cancel pending release");
-        if (cancel == VK_DOWN) Check(!result.horizontalCandidates, "normal selection returns to vertical layout");
+        if (cancel == VK_DOWN)
+            Check(!result.horizontalCandidates && !result.phraseCompletion,
+                  "normal selection returns to vertical layout");
     }
     session->reset();
     Check(!session->wantsShiftRelease(), "reset disarms release");

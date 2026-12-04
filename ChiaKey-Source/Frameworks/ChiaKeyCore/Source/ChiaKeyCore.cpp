@@ -562,6 +562,8 @@ class Engine::Impl {
     service()->resetState();
     context->candidateService()->setCandidatePanelExpansionEnabled(
         runtime->impl_->config.expandableCandidatePanel);
+    context->candidateService()->setOneDimensionalPanelVertical(
+        !runtime->impl_->config.horizontalCandidatePanel);
     OVKey key = MakeKey(event);
     return context->handleKeyEvent(&key);
   }
@@ -648,6 +650,9 @@ class Engine::Impl {
     // other fillers (associated phrases) share this panel, so take the flags
     // only when they still describe a list of exactly this length
     OVIMSmartMandarinContext* smartContext = context->smartMandarinContext();
+    state.candidateState.phraseCompletion =
+        smartContext && state.candidateState.horizontal &&
+        smartContext->hasPhraseCompletions();
     if (smartContext && state.candidateState.visible &&
         !state.candidateState.candidates.empty()) {
       const std::vector<bool>& contextPicks =

@@ -473,6 +473,8 @@ class OVIMSmartMandarinContext : public OVEventHandlingContext {
       OVTextBuffer* readingText, OVTextBuffer* composingText,
       OVLoaderService* loaderService);
 
+  bool hasPhraseCompletions() const { return !m_completions.empty(); }
+
   // aligned with the candidate list the composer last collected
   const vector<bool>& latestCandidateContextPicks() const {
     static const vector<bool> empty;

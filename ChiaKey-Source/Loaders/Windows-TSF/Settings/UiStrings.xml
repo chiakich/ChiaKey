@@ -749,6 +749,18 @@ Version </en>
     <en>Clear reading buffer at composition error.</en>
   </string>
   <string>
+    <source>候選字排列：</source>
+    <en>Candidate layout:</en>
+  </string>
+  <string>
+    <source>直式</source>
+    <en>Vertical</en>
+  </string>
+  <string>
+    <source>橫式</source>
+    <en>Horizontal</en>
+  </string>
+  <string>
     <source>綠色</source>
     <en>Green</en>
   </string>
