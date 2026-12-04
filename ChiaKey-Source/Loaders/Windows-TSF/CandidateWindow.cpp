@@ -37,6 +37,8 @@ constexpr int kMessagePadding = 8;
 constexpr int kAnchorGap = 2;
 // room at the right edge of an expanded list for the more-pages arrow
 constexpr int kMorePagesWidth = 10;
+constexpr int kHorizontalCellPadding = 5;
+constexpr int kHorizontalKeyGap = 5;
 
 std::once_flag g_windowClassOnce;
 bool g_windowClassRegistered = false;
@@ -179,7 +181,7 @@ SIZE CandidateWindow::measure() {
     if (!message_.empty()) {
         size.cx = TextWidth(dc, candidateFont_, message_) + scale(kMessagePadding) * 2;
         size.cy = rowHeight_ + scale(kMessagePadding);
-    } else if (horizontal_) {
+    } else if (completion_) {
         int left = scale(kMessagePadding);
         const int top = scale(22);
         for (const auto& candidate : candidates_) {
@@ -191,6 +193,20 @@ SIZE CandidateWindow::measure() {
         size.cx = std::max(left + scale(kMessagePadding),
             TextWidth(dc, hintFont_, L"TAB選取，shift+TAB切換") + scale(16));
         size.cy = top + rowHeight_ + scale(kMessagePadding);
+    } else if (horizontal_) {
+        // one row of keyed candidates, the page indicator at its end
+        const int top = scale(kBorderWidth + 2);
+        int left = scale(kBorderWidth + 2);
+        for (const auto& candidate : candidates_) {
+            const int width = scale(kKeySize + kHorizontalKeyGap + kHorizontalCellPadding * 2) +
+                              TextWidth(dc, candidateFont_, candidate.text);
+            rectIndexes_.push_back(firstIndex_ + candidateRects_.size());
+            candidateRects_.push_back({left, top, left + width, top + rowHeight_});
+            left += width;
+        }
+        size.cx = left + TextWidth(dc, indicatorFont_, pageIndicator()) +
+                  scale(kHorizontalCellPadding + kIndicatorRightMargin);
+        size.cy = top * 2 + rowHeight_;
     } else if (expanded_) {
         // every column fits its own text
         const size_t first = expandedFirstPage_ * candidatesPerPage_;
@@ -219,9 +235,7 @@ SIZE CandidateWindow::measure() {
             width = std::max(width, TextWidth(dc, candidateFont_, candidate.text) +
                                         scale(kWidthPadding));
         }
-        const std::wstring indicator =
-            L"(" + std::to_wstring(page_) + L"/" + std::to_wstring(pageCount_) + L")";
-        width = std::max(width, TextWidth(dc, indicatorFont_, indicator) + scale(kTextLeft));
+        width = std::max(width, TextWidth(dc, indicatorFont_, pageIndicator()) + scale(kTextLeft));
         size.cx = width;
         // sized for a full page plus the indicator row, so paging never resizes it
         size.cy = scale(kHeaderHeight) + rowHeight_ * static_cast<int>(candidatesPerPage_ + 1);
@@ -238,16 +252,17 @@ void CandidateWindow::place(HWND owner, const RECT& textRect) {
     const SIZE size = measure();
 
     int x = textRect.left;
-    int y = horizontal_ ? textRect.top - size.cy - scale(kAnchorGap)
+    // phrase suggestions sit above the text, selection lists below it
+    int y = completion_ ? textRect.top - size.cy - scale(kAnchorGap)
                         : textRect.bottom + scale(kAnchorGap);
     HMONITOR monitor = MonitorFromRect(&textRect, MONITOR_DEFAULTTONEAREST);
     MONITORINFO monitorInfo{sizeof(monitorInfo)};
     if (GetMonitorInfoW(monitor, &monitorInfo)) {
         const RECT& work = monitorInfo.rcWork;
         if (x + size.cx > work.right) x = work.right - size.cx;
-        if (horizontal_ && y < work.top)
+        if (completion_ && y < work.top)
             y = textRect.bottom + scale(kAnchorGap);
-        else if (!horizontal_ && y + size.cy > work.bottom)
+        else if (!completion_ && y + size.cy > work.bottom)
             y = textRect.top - size.cy - scale(kAnchorGap);
         y = std::min(y, static_cast<int>(work.bottom - size.cy));
         x = std::max(x, static_cast<int>(work.left));
@@ -267,6 +282,7 @@ void CandidateWindow::applySettings() {
 
 void CandidateWindow::show(HWND owner, const RECT& textRect, const EngineResult& result) {
     horizontal_ = result.horizontalCandidates;
+    completion_ = horizontal_ && result.phraseCompletion;
     candidates_ = result.candidates;
     highlightedIndex_ = result.highlightedCandidate;
     candidatesPerPage_ = std::max(result.candidatesPerPage, candidates_.size());
@@ -289,6 +305,7 @@ void CandidateWindow::show(HWND owner, const RECT& textRect, const EngineResult&
 
 void CandidateWindow::showMessage(HWND owner, const RECT& textRect, const std::wstring& message) {
     horizontal_ = false;
+    completion_ = false;
     expanded_ = false;
     candidates_.clear();
     message_ = message;
@@ -411,7 +428,7 @@ void CandidateWindow::paintMessage(HDC dc, const RECT& client) {
 }
 
 void CandidateWindow::paintCandidates(HDC dc, const RECT& client) {
-    if (horizontal_) {
+    if (completion_) {
         const RECT hint{scale(8), 0, client.right - scale(8), scale(22)};
         DrawTextIn(dc, hintFont_, palette_.foreground, L"TAB選取，shift+TAB切換", hint, DT_LEFT);
         for (size_t index = 0; index < candidateRects_.size(); ++index) {
@@ -422,6 +439,26 @@ void CandidateWindow::paintCandidates(HDC dc, const RECT& client) {
             DrawTextIn(dc, candidateFont_, highlighted ? kHighlightForegroundColor : palette_.foreground,
                        candidates_[index].text, rect, DT_LEFT);
         }
+        return;
+    }
+    if (horizontal_) {
+        for (size_t index = 0; index < candidateRects_.size(); ++index) {
+            const RECT& cell = candidateRects_[index];
+            const bool highlighted = index == highlightedIndex_;
+            if (highlighted) FillGradient(dc, cell, palette_.highlight, palette_.highlightEnd);
+            const int keyLeft = cell.left + scale(kHorizontalCellPadding);
+            paintKey(dc, keyLeft, cell.top, candidates_[index].selectionKey, highlighted);
+            const RECT textRect{keyLeft + scale(kKeySize + kHorizontalKeyGap), cell.top,
+                                cell.right, cell.bottom};
+            DrawTextIn(dc, candidateFont_,
+                       highlighted ? kHighlightForegroundColor : palette_.foreground,
+                       candidates_[index].text, textRect, DT_LEFT);
+        }
+        const LONG indicatorLeft = candidateRects_.empty() ? 0 : candidateRects_.back().right;
+        const LONG rowTop = candidateRects_.empty() ? 0 : candidateRects_.back().top;
+        const RECT indicatorRect{indicatorLeft, rowTop, client.right - scale(kIndicatorRightMargin),
+                                 rowTop + rowHeight_};
+        DrawTextIn(dc, indicatorFont_, kIndicatorColor, pageIndicator(), indicatorRect, DT_RIGHT);
         return;
     }
     const int top = scale(kHeaderHeight);
@@ -506,9 +543,12 @@ void CandidateWindow::paintExpanded(HDC dc, const RECT& client) {
                    arrowLeft);
 }
 
+std::wstring CandidateWindow::pageIndicator() const {
+    return L"(" + std::to_wstring(page_) + L"/" + std::to_wstring(pageCount_) + L")";
+}
+
 void CandidateWindow::paintIndicator(HDC dc, const RECT& client, int footerTop, int arrowLeft) {
-    const std::wstring indicator =
-        L"(" + std::to_wstring(page_) + L"/" + std::to_wstring(pageCount_) + L")";
+    const std::wstring indicator = pageIndicator();
     const RECT indicatorRect{0, footerTop, client.right - scale(kIndicatorRightMargin),
                              footerTop + rowHeight_};
     DrawTextIn(dc, indicatorFont_, kIndicatorColor, indicator, indicatorRect, DT_RIGHT);

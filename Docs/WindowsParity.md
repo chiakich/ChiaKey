@@ -42,6 +42,7 @@
 | 注音 layout／選字鍵／buffer／空白／Esc／罕用字 | PanelPhonetic | 已有，原有核心與 TSF engine 測試保留 |
 | 倉頡／簡易 auto-compose、clear-on-error、dynamic frequency／標點 | PanelCangjie／PanelSimplex | 已有；既有互斥規則與設定流程保留 |
 | 泛用表設定／萬用字元／最大字根／空白選第一候選 | PanelGenericSettings | 已有；使用者 .cin 仍走現行 Generic 模組 |
+| 橫式候選窗 | 原版 Windows 只有直式；Mac 的 `OneDimensionalCandidatePanelStyle` | 新增「候選字排列」直式／橫式，沿用 Mac 的 key；橫式一列含選字鍵與頁碼，←→ 移動、↑↓／空白換頁，停用多行展開。實機外觀待確認（#44） |
 | 候選窗版型與顏色 | BICandidateForm 的色彩／版型常數 | 已有原版主要版型；本批補上 ColorDialog 與 Color signed-ARGB 設定。DPI／字型／定位仍須目視對照 |
 | 自訂提示音／測試 | SoundFilename＝Default 或 WAV；PanelMisc | 本批補上自訂 WAV、測試、停用狀態與非同步播放，無效檔案回到系統音；音訊仍待實機 |
 | 符號表與罐頭訊息 | BISymbolForm／BISmileyPanel | 已有資料、分類、送出與編輯；原版完整分類排序／按鈕密度仍待視覺對照 |

@@ -52,6 +52,7 @@ private:
     void releaseFonts();
     SIZE measure();
     bool hasMorePages() const { return expanded_ && expandedFirstPage_ + expandedPageCount_ < pageCount_; }
+    std::wstring pageIndicator() const;
     int scale(int value) const;
 
     HWND window_ = nullptr;
@@ -72,6 +73,7 @@ private:
     size_t pageCount_ = 0;
     std::wstring message_;
     bool horizontal_ = false;
+    bool completion_ = false;
     bool expanded_ = false;
     size_t firstIndex_ = 0;
     size_t expandedFirstPage_ = 0;

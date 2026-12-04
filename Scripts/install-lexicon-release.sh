@@ -312,7 +312,11 @@ validate_database_health() {
     if [[ -e /usr/bin/plutil ]]; then
       /usr/bin/plutil -lint "${plist_path}" >/dev/null && plist_valid=1
     else
-      # Linux CI has no plutil; plistlib is as strict about structure.
+      # Linux CI has no plutil; plistlib only checks that it parses as XML or binary plist
+      if [[ ! -x /usr/bin/python3 ]]; then
+        echo "Validation failed: neither /usr/bin/plutil nor /usr/bin/python3 is available" >&2
+        exit 1
+      fi
       /usr/bin/python3 -I -c 'import plistlib, sys; plistlib.load(open(sys.argv[1], "rb"))' \
         "${plist_path}" && plist_valid=1
     fi
