@@ -427,6 +427,46 @@ struct TextServiceFocusTest {
         second->followSharedInputMode(InitialInputMode::LastUsed);
         Check(!first->chineseMode_ && !second->chineseMode_ && global->writes == 5,
               "switching back and forth is followed even when the mode ends where it was");
+
+        // an outside close whose composition commit is queued and then fails
+        ComPtr<Context> composing; composing.Attach(new Context);
+        const auto closeFromOutside = [&] {
+            second->setChineseMode(true, false);
+            composing->keyScheduling = Context::KeyScheduling::Queued;
+            second->composition_.Attach(new Composition);
+            second->compositionContext_ = composing;
+            openClose->value = 0;
+            second->OnChange(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);
+        };
+        closeFromOutside();
+        Check(!second->chineseMode_ && second->pendingModeCommit_ &&
+                  !second->pendingModeCommitNotify_,
+              "an outside close keeps its quiet policy while the commit is queued");
+        composing->queued->DoEditSession(1);
+        composing->queued.Reset();
+        Check(second->chineseMode_ && !second->pendingModeCommit_ &&
+                  second->pendingModeCommitNotify_,
+              "a failed queued commit falls back to Chinese and clears its policy");
+        closeFromOutside();
+        second->toggleChineseMode();
+        second->toggleChineseMode();
+        Check(!second->chineseMode_ && second->pendingModeCommitNotify_,
+              "the user's own switch joining the pending commit keeps its announcement");
+        composing->queued->DoEditSession(1);
+        composing->queued.Reset();
+        // a commit already queued by a focus change, then the app closes its input method
+        second->setChineseMode(true, false);
+        composing->keyScheduling = Context::KeyScheduling::Queued;
+        second->composition_.Attach(new Composition);
+        Check(second->requestCommitComposition() && second->pendingModeCommit_,
+              "a focus change queues its own commit");
+        openClose->value = 0;
+        second->OnChange(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE);
+        Check(!second->chineseMode_ && !second->pendingModeCommitNotify_,
+              "an outside close joining a queued commit stays quiet");
+        composing->queued->DoEditSession(1);
+        composing->queued.Reset();
+        second->composition_.Reset(); second->compositionContext_.Reset();
         secondManager->local.Reset();
 
         first->setChineseMode(true, false);

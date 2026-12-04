@@ -891,6 +891,8 @@ void TextService::setChineseMode(bool enabled, bool notify) {
     }
     const bool changed = chineseMode_ != enabled;
     chineseMode_ = enabled;
+    // a queued commit that fails undoes this switch, so it takes this switch's policy
+    if (!enabled && pendingModeCommit_) pendingModeCommitNotify_ = notify;
     shiftTogglePending_ = false;
     shiftPressedAt_ = 0;
 
@@ -910,12 +912,21 @@ void TextService::setChineseMode(bool enabled, bool notify) {
 }
 
 namespace {
-// the low two bits hold the mode; the rest count the user's switches, so a thread follows
-// only a switch it has not seen yet
+// bits 0-1 hold the mode, 2-15 count the user's switches and 16-30 tag the writing thread,
+// so a thread follows only a switch it has not seen yet, and two apps switching at once
+// from the same old value almost always write different values
 constexpr LONG kSharedChinese = 1;
 constexpr LONG kSharedEnglish = 2;
 constexpr LONG kSharedModeMask = 3;
-constexpr LONG kSharedGenerationMask = 0x1FFFFFFF;
+constexpr LONG kSharedCounterMask = 0x3FFF;
+constexpr LONG kSharedWriterMask = 0x7FFF;
+
+LONG NextSharedInputMode(LONG previous, bool chinese) {
+    const LONG counter = ((previous >> 2) + 1) & kSharedCounterMask;
+    // thread ids are multiples of four
+    const LONG writer = static_cast<LONG>(GetCurrentThreadId() >> 2) & kSharedWriterMask;
+    return (writer << 16) | (counter << 2) | (chinese ? kSharedChinese : kSharedEnglish);
+}
 
 // TSF global compartments are meant to be shared by every thread manager in the session
 ComPtr<ITfCompartment> SharedInputModeCompartment(ITfThreadMgr* threadManager) {
@@ -962,11 +973,10 @@ void TextService::publishInputMode() {
     bool chinese = true;
     LONG previous = 0;
     if (!readSharedInputMode(&chinese, &previous)) previous = 0;
-    const LONG generation = ((previous >> 2) + 1) & kSharedGenerationMask;
     VARIANT value;
     VariantInit(&value);
     value.vt = VT_I4;
-    value.lVal = (generation << 2) | (chineseMode_ ? kSharedChinese : kSharedEnglish);
+    value.lVal = NextSharedInputMode(previous, chineseMode_);
     if (SUCCEEDED(compartment->SetValue(clientId_, &value))) sharedInputModeSeen_ = value.lVal;
 }
 
@@ -1736,6 +1746,7 @@ bool TextService::requestCommitComposition(bool moveCaret) {
         this, compositionContext_.Get(), moveCaret, ++commitGeneration_);
     if (!session) return false;
     pendingModeCommit_ = true;
+    pendingModeCommitNotify_ = true;
     HRESULT editResult = E_FAIL;
     HRESULT requestResult = requestEditSession(compositionContext_.Get(), session, &editResult);
     const bool accepted = SUCCEEDED(requestResult) && SUCCEEDED(editResult);
@@ -1770,8 +1781,11 @@ HRESULT TextService::commitCompositionForModeSwitch(TfEditCookie editCookie,
         resetCandidateState();
         if (engine_) engine_->reset();
     }
+    // a commit the CapsLock path runs directly has no pending request to carry a policy
+    const bool notify = !pendingModeCommit_ || pendingModeCommitNotify_;
     pendingModeCommit_ = false;
-    if (FAILED(result) && !chineseMode_ && threadManager_) setChineseMode(true);
+    pendingModeCommitNotify_ = true;
+    if (FAILED(result) && !chineseMode_ && threadManager_) setChineseMode(true, notify);
     return result;
 }
 

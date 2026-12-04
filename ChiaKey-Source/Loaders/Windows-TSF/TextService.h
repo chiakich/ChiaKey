@@ -227,6 +227,8 @@ private:
     unsigned candidateGeneration_ = 0;
     bool endingComposition_ = false;
     bool pendingModeCommit_ = false;
+    // whether the English switch a pending commit serves announces its fallback to Chinese
+    bool pendingModeCommitNotify_ = true;
     unsigned commitGeneration_ = 0;
     Microsoft::WRL::ComPtr<ITfComposition> composition_;
     Microsoft::WRL::ComPtr<ITfContext> compositionContext_;
