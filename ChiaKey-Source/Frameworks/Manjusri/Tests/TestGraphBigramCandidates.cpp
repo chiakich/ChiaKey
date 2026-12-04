@@ -128,6 +128,20 @@ int main() {
               (annotated[i].text == "Y"));
     }
 
+    // a pin only holds the walk's text, so bigram and context flags stay
+    {
+      Node& node = const_cast<Node&>(*(plain[1].second));
+      node.addContextPick("W", vector<string>({"A"}));
+      node.pinWithText("X");
+
+      AnnotatedCandidateVector annotated =
+          graph.annotatedCandidatesAtIndex(2, "A");
+      CHECK(TextsOf(annotated) == TextsOf(plain));
+      for (size_t i = 0; i < annotated.size(); i++)
+        CHECK((annotated[i].origin != kCandidateOriginUnigram) ==
+              (annotated[i].text == "Y" || annotated[i].text == "W"));
+    }
+
     // an overridden node is never flagged under the user's pick
     {
       graph.overrideNodeCandidate(*(plain[1].second), "X", false);

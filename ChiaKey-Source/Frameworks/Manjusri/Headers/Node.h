@@ -55,6 +55,10 @@ class Node {
   bool isEmpty() const;
   void clear();
   bool isOverridden() const;
+  bool carriesCorrection() const;
+  // pins only hold what was on screen; they teach nothing
+  bool carriesUserCorrection() const;
+  void pinWithText(const string& text);
   bool isBypassableOverridden() const;
   void relocate(const Location& newLocation);
 
@@ -83,6 +87,9 @@ class Node {
   const vector<pair<string, bool> > candidatesForContext(
       const string& previous) const;
   const StringScorePair findHighestScorePair(const string& previous = "") const;
+  // the walk tries these so a later bigram can revise this node's text
+  const StringScorePairVector scoredCandidates(const string& previous,
+                                               size_t limit) const;
 
   // Length prior credit per extra syllable (0 for single-syllable/overridden); lets a phrase outscore a char-split.
   Score lengthPrior() const;
@@ -122,6 +129,9 @@ class Node {
   // adjustScoreWithSelection() gets a chance to reorder m_unigramCurrents.
   // See isTextLexiconFirstCandidate().
   string m_lexiconFirstCurrent;
+
+  bool m_hasLearnedSelection;
+  bool m_pinned;
 };
 
 typedef set<Node> NodeSet;
@@ -191,7 +201,9 @@ inline Node::Node(const Location& location, const string& queryStirng)
       m_queryString(queryStirng),
       m_overridden(false),
       m_overriddenSelection(0),
-      m_hasOverriddenText(false) {}
+      m_hasOverriddenText(false),
+      m_hasLearnedSelection(false),
+      m_pinned(false) {}
 
 inline const Location Node::location() const { return m_location; }
 
@@ -214,6 +226,8 @@ inline void Node::clear() {
   m_unigramCurrents.clear();
   m_unigramPreviousBackoffs.clear();
   m_lexiconFirstCurrent.clear();
+  m_hasLearnedSelection = false;
+  m_pinned = false;
 }
 
 inline void Node::relocate(const Location& newLocation) {
@@ -221,6 +235,20 @@ inline void Node::relocate(const Location& newLocation) {
 }
 
 inline bool Node::isOverridden() const { return m_overridden; }
+
+inline bool Node::carriesCorrection() const {
+  return m_overridden || m_hasLearnedSelection || m_contextPicks.size();
+}
+
+inline bool Node::carriesUserCorrection() const {
+  return (m_overridden && !m_pinned) || m_hasLearnedSelection ||
+         m_contextPicks.size();
+}
+
+inline void Node::pinWithText(const string& text) {
+  overrideWithText(text);
+  m_pinned = true;
+}
 
 inline bool Node::isBypassableOverridden() const {
   // strlen("_punctuation_") == 13
@@ -245,12 +273,14 @@ inline void Node::setOverridden() {
 
 inline void Node::overrideWithText(const string& text) {
   m_overridden = true;
+  m_pinned = false;
   m_overriddenText = text;
   m_hasOverriddenText = true;
   m_overriddenSelection = 0;
 }
 
 inline void Node::overrideWithSelection(size_t index) {
+  m_pinned = false;
   if (index < m_unigramCurrents.size()) {
     m_overridden = true;
     m_overriddenSelection = index;
@@ -288,6 +318,7 @@ inline void Node::adjustScoreWithSelection(const string& currentText) {
 
   if (sspi == m_unigramCurrents.end()) return;
 
+  m_hasLearnedSelection = true;
   StringScorePair ssp = *sspi;
 
   // Moving the pick to the front is not enough. findHighestScorePair() scores
@@ -343,6 +374,7 @@ inline void Node::addContextPick(const string& currentText,
 
 inline void Node::cancelOverride() {
   m_overridden = false;
+  m_pinned = false;
   m_overriddenSelection = 0;
   m_hasOverriddenText = false;
   m_overriddenText = "";
@@ -363,10 +395,10 @@ inline const vector<pair<string, bool> > Node::candidatesForContext(
   const vector<string> unigrams = candidates();
   results.reserve(unigrams.size());
 
-  // an overridden node already shows the user's pick; don't flag under it
+  // a user override already shows the user's pick; don't flag under it
+  const bool flaggable = previous.size() && !(m_overridden && !m_pinned);
   map<string, StringScorePairVector>::const_iterator miter =
-      (previous.size() && !m_overridden) ? m_bigramMap.find(previous)
-                                         : m_bigramMap.end();
+      flaggable ? m_bigramMap.find(previous) : m_bigramMap.end();
 
   set<string> promoted;
   if (miter != m_bigramMap.end()) {
@@ -384,7 +416,7 @@ inline const vector<pair<string, bool> > Node::candidatesForContext(
     for (StringScorePairVector::const_iterator biter = bucket.begin();
          biter != bucket.end(); ++biter) {
       if (!((*biter).second > unigramTop)) continue;
-      // the top entry needs no flag; it is what the walk shows already
+      // the top entry needs no flag; it is the lexicon's own pick
       if (unigrams.size() && (*biter).first == unigrams[0]) continue;
       promoted.insert((*biter).first);
     }
@@ -392,7 +424,7 @@ inline const vector<pair<string, bool> > Node::candidatesForContext(
 
   // A learned pick for this context is what findHighestScorePair() shows here,
   // so it is flagged on the same footing as a bigram the context promotes.
-  if (previous.size() && !m_overridden) {
+  if (flaggable) {
     map<string, string>::const_iterator piter = m_contextPicks.find(previous);
     if (piter != m_contextPicks.end() &&
         !(unigrams.size() && (*piter).second == unigrams[0]))
@@ -454,6 +486,45 @@ inline const StringScorePair Node::findHighestScorePair(
   if (piter != m_contextPicks.end()) result.first = (*piter).second;
 
   return result;
+}
+
+inline const StringScorePairVector Node::scoredCandidates(
+    const string& previous, size_t limit) const {
+  StringScorePairVector results;
+  results.push_back(findHighestScorePair(previous));
+
+  // a correction must not compete with the texts it replaced
+  if (m_overridden || m_hasLearnedSelection ||
+      m_contextPicks.find(previous) != m_contextPicks.end())
+    return results;
+
+  Score backoffWeight = Node::c_defaultUNKBackoff;
+  StringScoreMap::const_iterator siter =
+      m_unigramPreviousBackoffs.find(previous);
+  if (siter != m_unigramPreviousBackoffs.end()) backoffWeight = (*siter).second;
+
+  map<string, StringScorePairVector>::const_iterator miter =
+      m_bigramMap.find(previous);
+
+  for (size_t i = 0; i < m_unigramCurrents.size() && i < limit; ++i) {
+    StringScorePair entry = m_unigramCurrents[i];
+    if (entry.first == results[0].first) continue;
+    entry.second += backoffWeight;
+
+    if (miter != m_bigramMap.end()) {
+      const StringScorePairVector& bucket = (*miter).second;
+      for (StringScorePairVector::const_iterator biter = bucket.begin();
+           biter != bucket.end(); ++biter)
+        if ((*biter).first == entry.first) {
+          if ((*biter).second > entry.second) entry.second = (*biter).second;
+          break;
+        }
+    }
+
+    results.push_back(entry);
+  }
+
+  return results;
 }
 
 inline void Node::addSortedBigrams(const BigramVector& bigrams) {
