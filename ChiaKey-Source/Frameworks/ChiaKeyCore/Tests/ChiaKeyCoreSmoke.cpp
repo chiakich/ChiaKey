@@ -321,6 +321,19 @@ int RunPhraseCompletionSmoke(const std::string& repoRoot,
   press(9);
   if (engine->snapshot().composingText != "人工" + suffixes[0])
     return Fail("Tab after a horizontal selection did not insert the suggestion");
+  typePrefix();
+  ChiaKey::KeyEvent punctuationList;
+  punctuationList.keyCode = '0';
+  punctuationList.modifiers.ctrl = true;
+  engine->handleKey(punctuationList);
+  state = engine->snapshot();
+  if (!state.candidateState.visible || state.candidateState.phraseCompletion ||
+      state.candidateState.candidates == suffixes || state.candidateState.candidates.size() < 2)
+    return Fail("Ctrl+0 should open the punctuation list, not the suggestions");
+  const std::string punctuation = state.candidateState.candidates[1];
+  if (!engine->selectCandidate(1) ||
+      engine->snapshot().composingText != "人工" + punctuation)
+    return Fail("selecting from the punctuation list should insert that punctuation");
   config.horizontalCandidatePanel = false;
   engine->runtime()->setConfig(config);
 
