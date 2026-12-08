@@ -133,6 +133,46 @@ for home in "${users_dir}"/*; do
   done
 done
 
+# The release lexicon rides in this scripts directory instead of the app, so
+# it exists once on disk. Installed before registration so the IME's first
+# launch finds it. A failure here must not fail the install: the IME
+# downloads a lexicon on its own when it finds none.
+lexicon_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/Lexicon"
+lexicon_installer="${keep_app}/Contents/Resources/Scripts/install-lexicon-release.sh"
+if [ -d "${lexicon_dir}" ]; then
+  # A system-wide install belongs to whoever is at the console; a per-user
+  # install was given that user's home as its target.
+  if [ "${target_root}" = "${system_domain}" ]; then
+    lexicon_home="${console_home}"
+  else
+    lexicon_home="${target_root}"
+  fi
+
+  lexicon_status=""
+  if [ ! -f "${lexicon_installer}" ]; then
+    echo "ChiaKey postinstall: lexicon installer missing at ${lexicon_installer}" >&2
+  elif [ -z "${lexicon_home}" ] || [ ! -d "${lexicon_home}" ]; then
+    echo "ChiaKey postinstall: no user home to install the lexicon into; the IME will download one" >&2
+  elif [ "$(/usr/bin/id -u)" = "0" ]; then
+    # As root, files written into the home would be root-owned and the IME
+    # could never prune them, so only install for the console user, as them.
+    if [ -n "${console_uid}" ] && [ "${lexicon_home}" = "${console_home}" ]; then
+      /usr/bin/sudo -u "${console_user}" /usr/bin/env HOME="${lexicon_home}" \
+        /bin/bash "${lexicon_installer}" --from-dir "${lexicon_dir}" --skip-current >&2
+      lexicon_status=$?
+    else
+      echo "ChiaKey postinstall: not installing the lexicon into ${lexicon_home} as root; the IME will download one" >&2
+    fi
+  else
+    HOME="${lexicon_home}" /bin/bash "${lexicon_installer}" \
+      --from-dir "${lexicon_dir}" --skip-current >&2
+    lexicon_status=$?
+  fi
+  if [ -n "${lexicon_status}" ] && [ "${lexicon_status}" != "0" ]; then
+    echo "ChiaKey postinstall: lexicon install exited with ${lexicon_status}; the IME will download one" >&2
+  fi
+fi
+
 app_bin="${keep_app}/Contents/MacOS/ChiaKey"
 echo "ChiaKey postinstall: registering input source with ${app_bin}" >&2
 # A system-wide install runs this as root. launchctl asuser only adopts the

@@ -29,6 +29,9 @@ static const NSTimeInterval kChiaKeyLexiconAutoUpdateNetworkRetryInterval =
 // Keep in sync with NETWORK_FAILURE_STATUS in install-lexicon-release.sh.
 static const int kChiaKeyLexiconInstallerNetworkFailureStatus = 75;
 static const NSInteger kChiaKeyLexiconAutoUpdateMinimumAgeDays = 3;
+// Releases no longer bundle a lexicon, so having none at all leaves Smart
+// Mandarin unusable; retry at the hourly re-arm instead of once a day.
+static const NSTimeInterval kChiaKeyMissingLexiconCheckInterval = 60.0 * 60.0;
 
 static NSString *const ChiaKeyApplicationAutoUpdateLastCheckDefaultsKey =
     @"ChiaKeyApplicationAutoUpdateLastCheck";
@@ -449,8 +452,19 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
       _isBooleanPreferenceEnabled:ChiaKeyLexiconAutoUpdateEnabledPreferenceKey];
 }
 
-// A pending retry is the only thing that overrides the daily throttle.
-- (BOOL)_shouldRunSilentLexiconUpdate {
+// Checked on disk rather than through the loader: launch runs before the
+// loader thread has opened anything.
+- (BOOL)_hasLexiconOnDisk {
+  NSFileManager *fm = [NSFileManager defaultManager];
+  NSString *active = [ChiaKeyServiceUserDataDirectory()
+      stringByAppendingPathComponent:@"Lexicons/active/ChiaKeySource.db"];
+  NSString *bundled = [[[NSBundle mainBundle] resourcePath]
+      stringByAppendingPathComponent:@"Databases/ChiaKeySource.db"];
+  return [fm fileExistsAtPath:active] || [fm fileExistsAtPath:bundled];
+}
+
+// A pending retry, or having no lexicon at all, overrides the daily throttle.
+- (BOOL)_shouldRunSilentLexiconUpdate:(BOOL)lexiconMissing {
   if (![self _isSilentLexiconUpdateEnabled]) {
     return NO;
   }
@@ -466,9 +480,11 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
   } else {
     NSDate *lastCheck =
         [defaults objectForKey:ChiaKeyLexiconAutoUpdateLastCheckDefaultsKey];
+    NSTimeInterval interval = lexiconMissing
+                                  ? kChiaKeyMissingLexiconCheckInterval
+                                  : kChiaKeyLexiconAutoUpdateCheckInterval;
     if ([lastCheck isKindOfClass:[NSDate class]] &&
-        [now timeIntervalSinceDate:lastCheck] <
-            kChiaKeyLexiconAutoUpdateCheckInterval) {
+        [now timeIntervalSinceDate:lastCheck] < interval) {
       return NO;
     }
   }
@@ -482,7 +498,8 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
 }
 
 - (void)_runSilentLexiconUpdateIfNeeded {
-  if (![self _shouldRunSilentLexiconUpdate]) return;
+  BOOL lexiconMissing = ![self _hasLexiconOnDisk];
+  if (![self _shouldRunSilentLexiconUpdate:lexiconMissing]) return;
 
   NSString *scriptPath = [self _bundledLexiconInstallerPath];
   if (![scriptPath length]) {
@@ -494,16 +511,21 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     NSTask *task = [[NSTask alloc] init];
     NSPipe *pipe = [NSPipe pipe];
-    NSString *minimumAge =
-        [NSString stringWithFormat:@"%ld",
-                                   (long)kChiaKeyLexiconAutoUpdateMinimumAgeDays];
+    NSMutableArray *arguments =
+        [NSMutableArray arrayWithObjects:scriptPath, @"--skip-current", nil];
+    // The age gate guards against replacing a working lexicon with a fresh,
+    // possibly bad one; with nothing to replace, any release beats none.
+    if (!lexiconMissing) {
+      [arguments addObject:@"--min-release-age-days"];
+      [arguments
+          addObject:[NSString
+                        stringWithFormat:
+                            @"%ld",
+                            (long)kChiaKeyLexiconAutoUpdateMinimumAgeDays]];
+    }
 
     [task setLaunchPath:@"/bin/bash"];
-    [task setArguments:[NSArray arrayWithObjects:scriptPath,
-                                                 @"--skip-current",
-                                                 @"--min-release-age-days",
-                                                 minimumAge,
-                                                 nil]];
+    [task setArguments:arguments];
     [task setStandardOutput:pipe];
     [task setStandardError:pipe];
 

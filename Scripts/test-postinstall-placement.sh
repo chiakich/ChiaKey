@@ -121,8 +121,127 @@ expect_missing() { # <path> <name>
 }
 
 reset_world() {
-  /bin/rm -rf "${SANDBOX}"
+  /bin/rm -rf "${SANDBOX}" "${TEST_DIR}/Lexicon"
   /bin/mkdir -p "${SANDBOX}/Users/tester"
+}
+
+LEXICON_INSTALLER="${ROOT_DIR}/Scripts/install-lexicon-release.sh"
+LEXICONS_REL="Library/Application Support/ChiaKey/Lexicons"
+FIXTURE_DB="${TEST_DIR}/fixture.db"
+
+# The smallest database the installer's health check accepts.
+make_fixture_db() {
+  [ -f "${FIXTURE_DB}" ] && return 0
+  local padding
+  padding="$(printf '%01200d' 0)"
+  /usr/bin/sqlite3 "${FIXTURE_DB}" <<SQL
+CREATE TABLE cooked_information (key TEXT, value TEXT);
+CREATE TABLE prepopulated_service_data (key TEXT, value TEXT);
+CREATE TABLE unigrams (qstring TEXT, current TEXT, probability REAL, backoff REAL);
+CREATE TABLE bigrams (qstring TEXT, previous TEXT, current TEXT, probability REAL);
+CREATE TABLE "Mandarin-bpmf-cin" (key TEXT, value TEXT);
+CREATE TABLE chiaki_db_metadata (key TEXT, value TEXT);
+CREATE TABLE chiaki_db_sources (name TEXT);
+INSERT INTO cooked_information VALUES ('version', 'fixture');
+INSERT INTO chiaki_db_metadata VALUES ('schema_version', '1');
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
+  INSERT INTO unigrams SELECT 'q' || i, 'c' || i, -1.0, 0 FROM n;
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
+  INSERT INTO "Mandarin-bpmf-cin" SELECT 'k' || i, 'v' || i FROM n;
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50)
+  INSERT INTO unigrams SELECT '_punctuation_list', 'p' || i, -1.0, 0 FROM n;
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50)
+  INSERT INTO "Mandarin-bpmf-cin" SELECT '_punctuation_list', 'p' || i FROM n;
+INSERT INTO unigrams VALUES ('_punctuation_<', '，', 0, 0);
+INSERT INTO unigrams VALUES ('_punctuation_Standard_<', '，', 0, 0);
+INSERT INTO "Mandarin-bpmf-cin" VALUES ('_punctuation_<', '，');
+INSERT INTO "Mandarin-bpmf-cin" VALUES ('_punctuation_Standard_<', '，');
+INSERT INTO prepopulated_service_data VALUES ('canned_messages_timestamp', '1700000000');
+INSERT INTO prepopulated_service_data VALUES ('canned_messages',
+  '<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CannedMessages</key><array><dict><key>Title</key><string>${padding}</string></dict></array></dict></plist>');
+SQL
+}
+
+sha256_of() {
+  /usr/bin/shasum -a 256 "$1" | /usr/bin/awk '{print $1}'
+}
+
+# Lays out what the release package stages next to postinstall. "corrupt"
+# stages a database whose bytes no longer match the manifest.
+stage_lexicon() { # <version> [corrupt]
+  local version="$1" dir="${TEST_DIR}/Lexicon" db_sha meta_sha base
+  make_fixture_db
+  /bin/rm -rf "${dir}"
+  mkdir -p "${dir}"
+  /bin/cp "${FIXTURE_DB}" "${dir}/ChiaKeySource-${version}.db"
+  db_sha="$(sha256_of "${dir}/ChiaKeySource-${version}.db")"
+  printf '{"version":"%s"}\n' "${version}" >"${dir}/metadata.json"
+  meta_sha="$(sha256_of "${dir}/metadata.json")"
+  printf '%s  ChiaKeySource-%s.db\n%s  metadata.json\n' \
+    "${db_sha}" "${version}" "${meta_sha}" >"${dir}/SHA256SUMS"
+  base="https://github.com/chiakich/ChiaKey-Lexicon/releases/download/${version}"
+  cat >"${dir}/lexicon-manifest.json" <<JSON
+{
+  "version": "${version}",
+  "database_schema_version": 1,
+  "artifacts": [
+    {"kind": "chiakey-source-db", "url": "${base}/ChiaKeySource-${version}.db",
+     "filename": "ChiaKeySource-${version}.db", "sha256": "${db_sha}"},
+    {"kind": "metadata", "url": "${base}/metadata.json",
+     "filename": "metadata.json", "sha256": "${meta_sha}"},
+    {"kind": "checksum", "url": "${base}/SHA256SUMS",
+     "filename": "SHA256SUMS", "sha256": "$(sha256_of "${dir}/SHA256SUMS")"}
+  ]
+}
+JSON
+  if [ "${2:-}" = "corrupt" ]; then
+    printf 'tampered' >>"${dir}/ChiaKeySource-${version}.db"
+  fi
+}
+
+add_lexicon_installer() { # <install-root>
+  local scripts="$1/${APP_REL}/Contents/Resources/Scripts"
+  mkdir -p "${scripts}"
+  /bin/cp "${LEXICON_INSTALLER}" "${scripts}/install-lexicon-release.sh"
+}
+
+# An already installed lexicon, as a download or an earlier package left it.
+install_existing_lexicon() { # <home> <version>
+  local root="$1/${LEXICONS_REL}"
+  mkdir -p "${root}/versions/$2"
+  printf '{"version":"%s"}\n' "$2" >"${root}/versions/$2/metadata.json"
+  printf 'existing' >"${root}/versions/$2/ChiaKeySource.db"
+  /bin/ln -sfn "${root}/versions/$2" "${root}/active"
+}
+
+active_version() { # <home>
+  local active="$1/${LEXICONS_REL}/active"
+  [ -L "${active}" ] || { echo "<none>"; return; }
+  /usr/bin/basename "$(/usr/bin/readlink "${active}")"
+}
+
+expect_active() { # <home> <version> <name>
+  local actual
+  actual="$(active_version "$1")"
+  if [ "${actual}" = "$2" ]; then
+    report ok "$3"
+  else
+    report not-ok "$3" "active lexicon is ${actual}, wanted $2; output:
+${LAST_OUTPUT}"
+  fi
+}
+
+expect_pending_line() { # <home> <line> <value> <name>
+  local actual
+  actual="$(/usr/bin/sed -n "$2p" "$1/${LEXICONS_REL}/pending-verification" 2>/dev/null || true)"
+  if [ "${actual}" = "$3" ]; then
+    report ok "$4"
+  else
+    report not-ok "$4" "pending-verification line $2 is '${actual}', wanted '$3'; output:
+${LAST_OUTPUT}"
+  fi
 }
 
 echo "== system-wide install lands at the destination and registers it =="
@@ -182,6 +301,79 @@ run_postinstall "${SANDBOX}" "${EXPECTED_VERSION}"
 expect_status 1 "a newer installed copy fails the install"
 expect_output "a newer ChiaKey (9.9.9) is already installed" "names the newer copy"
 expect_no_output "did not land where this package installed" "does not blame relocation"
+
+HOME_DIR="${SANDBOX}/Users/tester"
+
+echo "== per-user install puts the staged lexicon in the user's Application Support =="
+reset_world
+make_app "${HOME_DIR}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+add_lexicon_installer "${HOME_DIR}"
+stage_lexicon "2026.12.1"
+run_postinstall "${HOME_DIR}" "${EXPECTED_VERSION}"
+expect_status 0 "per-user install with a lexicon succeeds"
+expect_active "${HOME_DIR}" "2026.12.1" "activates the staged lexicon"
+expect_exists "${HOME_DIR}/${LEXICONS_REL}/versions/2026.12.1/ChiaKeySource.db" "installs the database under its version"
+expect_output "Database health validation passed" "validates the staged database"
+expect_pending_line "${HOME_DIR}" 1 "2026.12.1" "leaves the new version awaiting the IME's verification"
+expect_missing "${SANDBOX}/${LEXICONS_REL}" "writes nothing outside the user's home"
+
+echo "== an older installed lexicon is replaced but kept for rollback =="
+reset_world
+make_app "${HOME_DIR}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+add_lexicon_installer "${HOME_DIR}"
+install_existing_lexicon "${HOME_DIR}" "2026.11.6"
+stage_lexicon "2026.12.1"
+run_postinstall "${HOME_DIR}" "${EXPECTED_VERSION}"
+expect_status 0 "upgrade over an older lexicon succeeds"
+expect_active "${HOME_DIR}" "2026.12.1" "activates the newer staged lexicon"
+expect_exists "${HOME_DIR}/${LEXICONS_REL}/versions/2026.11.6" "keeps the previous version until the IME verifies the new one"
+expect_pending_line "${HOME_DIR}" 2 "2026.11.6" "records the previous version for rollback"
+
+echo "== the same or a newer installed lexicon is left alone =="
+for existing in "2026.12.1" "2027.1.2"; do
+  reset_world
+  make_app "${HOME_DIR}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+  add_lexicon_installer "${HOME_DIR}"
+  install_existing_lexicon "${HOME_DIR}" "${existing}"
+  stage_lexicon "2026.12.1"
+  run_postinstall "${HOME_DIR}" "${EXPECTED_VERSION}"
+  expect_status 0 "install over ${existing} succeeds"
+  expect_active "${HOME_DIR}" "${existing}" "keeps installed ${existing}"
+  expect_missing "${HOME_DIR}/${LEXICONS_REL}/pending-verification" "marks nothing pending over ${existing}"
+done
+expect_missing "${HOME_DIR}/${LEXICONS_REL}/versions/2026.12.1" "does not downgrade a newer lexicon"
+
+echo "== a local dev lexicon is never replaced =="
+reset_world
+make_app "${HOME_DIR}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+add_lexicon_installer "${HOME_DIR}"
+install_existing_lexicon "${HOME_DIR}" "dev"
+stage_lexicon "2026.12.1"
+run_postinstall "${HOME_DIR}" "${EXPECTED_VERSION}"
+expect_status 0 "install over a dev lexicon succeeds"
+expect_active "${HOME_DIR}" "dev" "keeps the dev lexicon active"
+expect_missing "${HOME_DIR}/${LEXICONS_REL}/versions/2026.12.1" "does not install next to the dev lexicon"
+
+echo "== system-wide install puts the lexicon in the console user's home =="
+reset_world
+make_app "${SANDBOX}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+add_lexicon_installer "${SANDBOX}"
+stage_lexicon "2026.12.1"
+run_postinstall "${SANDBOX}" "${EXPECTED_VERSION}"
+expect_status 0 "system-wide install with a lexicon succeeds"
+expect_active "${HOME_DIR}" "2026.12.1" "activates the lexicon for the console user"
+
+echo "== a staged lexicon that fails verification does not fail the install =="
+reset_world
+make_app "${HOME_DIR}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+add_lexicon_installer "${HOME_DIR}"
+stage_lexicon "2026.12.1" corrupt
+run_postinstall "${HOME_DIR}" "${EXPECTED_VERSION}"
+expect_status 0 "install still succeeds"
+expect_output "SHA-256 mismatch" "rejects the tampered database"
+expect_output "the IME will download one" "says how the IME recovers"
+expect_active "${HOME_DIR}" "<none>" "activates nothing"
+expect_output "registering input source" "still registers the input source"
 
 echo "== the sandbox hook is not readable from the environment =="
 if /usr/bin/grep -q 'CHIAKEY_POSTINSTALL_SANDBOX_DIR' "${POSTINSTALL_TEMPLATE}"; then

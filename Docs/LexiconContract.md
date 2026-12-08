@@ -139,7 +139,9 @@ Startup 或 reload 時 runtime 嘗試順序：
 
 第 1 項存在卻載入失敗時，runtime 會先回退到上一版並重新載入（見上節）；bundled DB 是回退也救不回來時才停留的位置。
 
-Bundled fallback DB 必須足以離線使用與救援。它不需要永遠最新，但必須符合 runtime-critical schema。
+正式 release 的 app 不內建詞庫：pkg 的 postinstall 把同一份 release 詞庫裝成 external active lexicon，因此第 3、4 項只在開發用 build（`--bundle-local-lexicon`、`--local-lexicon` 或本機 CookedDatabase）存在。兩者都沒有時 runtime 沒有詞庫可用，輸入法會跳過每日節流與發布天數門檻，直接下載最新 release。
+
+有內建時，bundled fallback DB 必須足以離線使用與救援。它不需要永遠最新，但必須符合 runtime-critical schema。
 
 如果外部 DB 存在但驗證失敗，app 應記錄 rejection，並繼續使用 bundled DB。
 

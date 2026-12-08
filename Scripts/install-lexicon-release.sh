@@ -13,6 +13,7 @@ MIN_RELEASE_AGE_DAYS=""
 VALIDATE_DB_PATH=""
 PRUNE_SUPERSEDED=0
 ROLLBACK=0
+FROM_DIR=""
 TMP_DIR=""
 declare -a VALIDATION_TMP_DIRS=()
 
@@ -36,6 +37,9 @@ Options:
                           then clear the pending-verification marker, and exit.
   --rollback              Point the active lexicon back at the version the
                           pending one replaced, delete it, and exit.
+  --from-dir PATH         Install the release staged in PATH (manifest, database,
+                          metadata) instead of downloading one. Never replaces a
+                          locally built ("dev") active lexicon.
   --dry-run               Print install actions without writing Application Support.
   --keep-downloads        Keep the temporary download directory.
   -h, --help              Show this help.
@@ -180,9 +184,10 @@ rollback_pending_version() {
     run /bin/ln -sfn "${previous_dir}" "${INSTALL_ROOT}/active"
     echo "Rolled the active lexicon back to ${previous}."
   else
-    # Nothing to go back to: drop the symlink so the runtime uses the bundled
-    # database and, just as importantly, so --skip-current stops reading a
-    # version number the runtime could never load and skipping every update.
+    # Nothing to go back to: drop the symlink so the runtime falls back to a
+    # bundled database if the build has one and, just as importantly, so
+    # --skip-current stops reading a version number the runtime could never
+    # load and skipping every update.
     run /bin/rm -f "${INSTALL_ROOT}/active"
     echo "No previous lexicon to restore; cleared the active symlink."
   fi
@@ -419,6 +424,10 @@ while [[ $# -gt 0 ]]; do
       ROLLBACK=1
       shift
       ;;
+    --from-dir)
+      FROM_DIR="${2:-}"
+      shift 2
+      ;;
     --dry-run)
       DRY_RUN=1
       shift
@@ -468,49 +477,57 @@ if [[ "${ROLLBACK}" == "1" ]]; then
   exit 0
 fi
 
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ChiaKeyLexicon.XXXXXX")"
-if [[ "${KEEP_DOWNLOADS}" == "1" ]]; then
-  echo "Keeping downloads in: ${TMP_DIR}"
-fi
-
-MANIFEST_FILE="${TMP_DIR}/lexicon-manifest.json"
-
 R2_LEXICON_MANIFEST_URL="https://cdn.chiaki.ch/chiakey/lexicon/lexicon-manifest.json"
 
-# R2 mirror first: the GitHub API's unauthenticated 60/hour limit is per IP,
-# shared by everyone behind one NAT, and this check now runs hourly per
-# machine. GitHub stays as the fallback so a CDN outage or regional block
-# cannot strand anyone on an old lexicon. An explicit --tag always names a
-# specific GitHub release directly, since the R2 mirror only ever holds the
-# single latest one.
-MIRROR_STATUS=0
+if [[ -n "${FROM_DIR}" ]]; then
+  if [[ ! -f "${FROM_DIR}/lexicon-manifest.json" ]]; then
+    echo "No lexicon-manifest.json in ${FROM_DIR}." >&2
+    exit 1
+  fi
+  MANIFEST_FILE="${FROM_DIR}/lexicon-manifest.json"
+else
+  TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ChiaKeyLexicon.XXXXXX")"
+  if [[ "${KEEP_DOWNLOADS}" == "1" ]]; then
+    echo "Keeping downloads in: ${TMP_DIR}"
+  fi
 
-if [[ -z "${MANIFEST_URL}" ]]; then
-  if [[ -n "${TAG}" ]]; then
-    MANIFEST_URL="https://github.com/${REPO}/releases/download/${TAG}/lexicon-manifest.json"
-  else
-    echo "Trying manifest mirror:"
-    echo "  ${R2_LEXICON_MANIFEST_URL}"
-    curl --output "${MANIFEST_FILE}" "${R2_LEXICON_MANIFEST_URL}" || MIRROR_STATUS=$?
+  MANIFEST_FILE="${TMP_DIR}/lexicon-manifest.json"
 
-    if (( MIRROR_STATUS == 0 )); then
-      MANIFEST_URL="${R2_LEXICON_MANIFEST_URL}"
+  # R2 mirror first: the GitHub API's unauthenticated 60/hour limit is per IP,
+  # shared by everyone behind one NAT, and this check now runs hourly per
+  # machine. GitHub stays as the fallback so a CDN outage or regional block
+  # cannot strand anyone on an old lexicon. An explicit --tag always names a
+  # specific GitHub release directly, since the R2 mirror only ever holds the
+  # single latest one.
+  MIRROR_STATUS=0
+
+  if [[ -z "${MANIFEST_URL}" ]]; then
+    if [[ -n "${TAG}" ]]; then
+      MANIFEST_URL="https://github.com/${REPO}/releases/download/${TAG}/lexicon-manifest.json"
     else
-      # Silencing this made a total outage read as "GitHub is down".
-      echo "Mirror unavailable (curl ${MIRROR_STATUS}); falling back to GitHub." >&2
-      : > "${MANIFEST_FILE}"
-      MANIFEST_URL="https://github.com/${REPO}/releases/latest/download/lexicon-manifest.json"
+      echo "Trying manifest mirror:"
+      echo "  ${R2_LEXICON_MANIFEST_URL}"
+      curl --output "${MANIFEST_FILE}" "${R2_LEXICON_MANIFEST_URL}" || MIRROR_STATUS=$?
+
+      if (( MIRROR_STATUS == 0 )); then
+        MANIFEST_URL="${R2_LEXICON_MANIFEST_URL}"
+      else
+        # Silencing this made a total outage read as "GitHub is down".
+        echo "Mirror unavailable (curl ${MIRROR_STATUS}); falling back to GitHub." >&2
+        : > "${MANIFEST_FILE}"
+        MANIFEST_URL="https://github.com/${REPO}/releases/latest/download/lexicon-manifest.json"
+      fi
     fi
   fi
-fi
 
-if [[ ! -s "${MANIFEST_FILE}" ]]; then
-  download "Downloading manifest" "${MANIFEST_FILE}" "${MANIFEST_URL}"
-fi
+  if [[ ! -s "${MANIFEST_FILE}" ]]; then
+    download "Downloading manifest" "${MANIFEST_FILE}" "${MANIFEST_URL}"
+  fi
 
-# Say so outright, or the fallback gets blamed for the mirror's outage too.
-if (( MIRROR_STATUS != 0 )) && curl_status_is_network_failure "${MIRROR_STATUS}"; then
-  echo "Note: the mirror was unreachable; this manifest came from GitHub."
+  # Say so outright, or the fallback gets blamed for the mirror's outage too.
+  if (( MIRROR_STATUS != 0 )) && curl_status_is_network_failure "${MIRROR_STATUS}"; then
+    echo "Note: the mirror was unreachable; this manifest came from GitHub."
+  fi
 fi
 
 ARTIFACT_INFO="$(
@@ -576,6 +593,13 @@ EOF
   fi
 fi
 
+# A staged release comes from the installer package, which must not overwrite
+# a lexicon the developer built by hand.
+if [[ -n "${FROM_DIR}" && "$(current_lexicon_version)" == "dev" ]]; then
+  echo "Skipping ChiaKey lexicon ${VERSION}: active lexicon is a local dev build."
+  exit 0
+fi
+
 if [[ "${SKIP_CURRENT}" == "1" ]]; then
   CURRENT_VERSION="$(current_lexicon_version)"
   if [[ -n "${CURRENT_VERSION}" ]] &&
@@ -619,8 +643,12 @@ validate_artifact_url() {
   exit 1
 }
 
-validate_artifact_url "database" "${DB_URL}"
-[[ -n "${METADATA_URL}" ]] && validate_artifact_url "metadata" "${METADATA_URL}"
+# A staged release was fetched by the package build, so its URLs are not used;
+# the digests below are still checked against the files actually staged.
+if [[ -z "${FROM_DIR}" ]]; then
+  validate_artifact_url "database" "${DB_URL}"
+  [[ -n "${METADATA_URL}" ]] && validate_artifact_url "metadata" "${METADATA_URL}"
+fi
 
 # The cross-check on the unsigned manifest: SHA256SUMS lives on GitHub, a
 # different origin from the CDN. Required, or dropping it would bypass it.
@@ -628,22 +656,36 @@ if [[ -z "${CHECKSUM_URL}" ]]; then
   echo "Lexicon manifest has no checksum artifact; refusing to install." >&2
   exit 1
 fi
-if [[ "${CHECKSUM_URL}" != "${GITHUB_RELEASE_PREFIX}"* ]]; then
+if [[ -z "${FROM_DIR}" && "${CHECKSUM_URL}" != "${GITHUB_RELEASE_PREFIX}"* ]]; then
   echo "Checksum artifact must be a ${REPO} release asset: ${CHECKSUM_URL}" >&2
   exit 1
 fi
 validate_manifest_path_component "checksum filename" "${CHECKSUM_FILENAME}"
 
-DB_DOWNLOAD="${TMP_DIR}/${DB_FILENAME}"
 METADATA_DOWNLOAD=""
-CHECKSUM_DOWNLOAD="${TMP_DIR}/${CHECKSUM_FILENAME}"
+if [[ -n "${FROM_DIR}" ]]; then
+  DB_DOWNLOAD="${FROM_DIR}/${DB_FILENAME}"
+  CHECKSUM_DOWNLOAD="${FROM_DIR}/${CHECKSUM_FILENAME}"
+  for staged in "${DB_DOWNLOAD}" "${CHECKSUM_DOWNLOAD}"; do
+    if [[ ! -f "${staged}" ]]; then
+      echo "Staged lexicon is missing $(basename "${staged}")." >&2
+      exit 1
+    fi
+  done
+  if [[ -n "${METADATA_URL}" && -f "${FROM_DIR}/${METADATA_FILENAME}" ]]; then
+    METADATA_DOWNLOAD="${FROM_DIR}/${METADATA_FILENAME}"
+  fi
+else
+  DB_DOWNLOAD="${TMP_DIR}/${DB_FILENAME}"
+  CHECKSUM_DOWNLOAD="${TMP_DIR}/${CHECKSUM_FILENAME}"
 
-download "Downloading checksums" "${CHECKSUM_DOWNLOAD}" "${CHECKSUM_URL}"
-download "Downloading database" "${DB_DOWNLOAD}" "${DB_URL}"
+  download "Downloading checksums" "${CHECKSUM_DOWNLOAD}" "${CHECKSUM_URL}"
+  download "Downloading database" "${DB_DOWNLOAD}" "${DB_URL}"
 
-if [[ -n "${METADATA_URL}" ]]; then
-  METADATA_DOWNLOAD="${TMP_DIR}/${METADATA_FILENAME}"
-  download "Downloading metadata" "${METADATA_DOWNLOAD}" "${METADATA_URL}"
+  if [[ -n "${METADATA_URL}" ]]; then
+    METADATA_DOWNLOAD="${TMP_DIR}/${METADATA_FILENAME}"
+    download "Downloading metadata" "${METADATA_DOWNLOAD}" "${METADATA_URL}"
+  fi
 fi
 
 verify_sha256() {
