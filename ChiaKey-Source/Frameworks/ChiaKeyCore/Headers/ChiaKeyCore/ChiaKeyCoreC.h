@@ -52,6 +52,8 @@ typedef struct CKC_EngineConfig {
   size_t composing_text_buffer_size;
   /* Right arrow expands a vertical candidate list into columns of pages */
   int expandable_candidate_panel;
+  /* ` then a punctuation key types its full-width form */
+  int backtick_punctuation_prefix;
 } CKC_EngineConfig;
 
 typedef struct CKC_TextRange {

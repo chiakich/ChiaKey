@@ -25,6 +25,7 @@ file for terms.
   IBOutlet id _clearComposingTextWithEscCheckBox;
   IBOutlet id _showCandidateListWithSpaceCheckBox;
   IBOutlet id _shiftKeyAlwaysCommitUppercaseCharactersCheckBox;
+  IBOutlet id _backtickPunctuationPrefixCheckBox;
   IBOutlet id _candidateCursorAtEndOfTargetBlockMatrix;
   IBOutlet id _selectionKeyComboBox;
   IBOutlet id _composingTextBufferSizeSlider;

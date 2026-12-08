@@ -57,6 +57,8 @@ struct EngineConfig {
   bool horizontalCandidatePanel = false;
   bool clearComposingTextWithEsc = false;
   bool shiftKeyAlwaysCommitUppercaseCharacters = false;
+  // ` then a punctuation key types its full-width form, as in MS New Phonetic
+  bool backtickPunctuationPrefix = false;
   std::size_t composingTextBufferSize = 20;
 };
 

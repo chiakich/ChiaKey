@@ -344,6 +344,129 @@ int RunPhraseCompletionSmoke(const std::string& repoRoot,
   return 0;
 }
 
+int RunBacktickPrefixSmoke(const std::string& repoRoot,
+                           const std::string& writableDir,
+                           const std::string& lexiconDatabasePath) {
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = writableDir;
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  std::string error;
+  auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+  if (!engine) return Fail("backtick engine: " + error);
+  engine->runtime()->setPrimaryInputMethod(ChiaKey::Runtime::SmartMandarinIdentifier());
+  engine->runtime()->setAssociatedPhrasesEnabled(false);
+
+  ChiaKey::KeyModifiers shift;
+  shift.shift = true;
+  const auto press = [&](int code) {
+    ChiaKey::KeyEvent key;
+    key.keyCode = code;
+    if (code == ' ') key.receivedString = " ";
+    engine->handleKey(key);
+    return engine->snapshot();
+  };
+
+  engine->reset();
+  engine->handleAsciiKey('`');
+  if (engine->snapshot().readingText == "`" || engine->snapshot().composingText.empty())
+    return Fail("` should keep its old meaning while the option is off");
+
+  ChiaKey::EngineConfig config = engine->runtime()->config();
+  config.backtickPunctuationPrefix = true;
+  engine->runtime()->setConfig(config);
+
+  struct Case {
+    char key;
+    bool shifted;
+    const char* expected;
+  };
+  // loaders send the shifted character; a German Shift+, gives ;
+  const Case cases[] = {
+      {';', false, "；"}, {':', true, "："}, {',', false, "，"}, {'.', false, "。"},
+      {'?', true, "？"},  {'!', true, "！"}, {';', true, "；"},  {'/', true, "／"},
+  };
+  for (const Case& c : cases) {
+    engine->reset();
+    engine->handleAsciiKey('`');
+    ChiaKey::EngineState state = engine->snapshot();
+    if (state.readingText != "`" || !state.composingText.empty() ||
+        !state.committedText.empty())
+      return Fail("` should wait in the reading for the next key");
+    engine->handleAsciiKey(c.key, c.shifted ? shift : ChiaKey::KeyModifiers());
+    state = engine->snapshot();
+    if (state.committedText != c.expected || !state.readingText.empty() ||
+        !state.composingText.empty())
+      return Fail(std::string("` then ") + c.key + " should commit " + c.expected +
+                  ", got: " + state.committedText);
+  }
+
+  engine->reset();
+  for (char key : std::string("su3")) engine->handleAsciiKey(key);
+  const std::string composed = engine->snapshot().composingText;
+  engine->handleAsciiKey('`');
+  engine->handleAsciiKey(';');
+  ChiaKey::EngineState state = engine->snapshot();
+  if (state.composingText != composed + "；" || !state.committedText.empty())
+    return Fail("` ; inside a composition should join it, got: " + state.composingText);
+
+  engine->reset();
+  engine->handleAsciiKey('`');
+  engine->handleAsciiKey('`');
+  state = engine->snapshot();
+  if (state.composingText.empty() || state.readingText == "`")
+    return Fail("` ` should type what a lone ` used to");
+
+  engine->reset();
+  engine->handleAsciiKey('`');
+  state = press(' ');
+  if (state.committedText != "`") return Fail("` space should type a half-width `");
+
+  engine->reset();
+  engine->handleAsciiKey('`');
+  state = press(27);
+  if (!state.readingText.empty() || !state.composingText.empty() ||
+      !state.committedText.empty())
+    return Fail("Esc should drop a pending `");
+
+  engine->reset();
+  engine->handleAsciiKey('`');
+  engine->handleAsciiKey('j');
+  state = engine->snapshot();
+  if (!state.beeped || state.readingText != "ㄨ")
+    return Fail("an unmapped key should beep and then type as usual");
+
+  engine->reset();
+  engine->handleAsciiKey('`');
+  if (!engine->handleKey([] {
+        ChiaKey::KeyEvent left;
+        left.keyCode = 28;
+        return left;
+      }()) ||
+      !engine->snapshot().readingText.empty())
+    return Fail("Left on an empty buffer should drop the ` and stay with the engine");
+
+  engine->runtime()->setAssociatedPhrasesEnabled(true);
+  engine->reset();
+  for (char key : std::string("bp6ej/ ")) engine->handleAsciiKey(key);
+  if (!engine->snapshot().candidateState.phraseCompletion)
+    return Fail("expected completion suggestions after 人工");
+  engine->handleAsciiKey('`');
+  state = engine->snapshot();
+  if (state.readingText != "`" || state.candidateState.visible)
+    return Fail("` should wait with the suggestions put away");
+  engine->handleAsciiKey(';');
+  state = engine->snapshot();
+  if (state.composingText != "人工；" || !state.readingText.empty())
+    return Fail("` ; after suggestions should join the composition, got: " +
+                state.composingText);
+  engine->runtime()->setAssociatedPhrasesEnabled(false);
+
+  config.backtickPunctuationPrefix = false;
+  engine->runtime()->setConfig(config);
+  return 0;
+}
+
 int RunCandidateExpansionSmoke(const std::string& repoRoot,
                                const std::string& writableDir,
                                const std::string& lexiconDatabasePath) {
@@ -1820,6 +1943,7 @@ int RunCRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir
 
   char* errorMessage = nullptr;
   CKC_EngineConfig config = CKC_EngineConfigDefault();
+  config.backtick_punctuation_prefix = 1;
   CKC_Runtime* runtime = CKC_RuntimeCreate(&paths, &config, &errorMessage);
   if (!runtime) {
     std::string message = errorMessage ? errorMessage : "unknown C runtime error";
@@ -1873,9 +1997,19 @@ int RunCRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir
   CKC_EngineSnapshot snapshot = CKC_EngineCopySnapshot(engine);
   const std::string composingText = snapshot.composing_text ? snapshot.composing_text : "";
   CKC_EngineSnapshotDestroy(&snapshot);
+
+  CKC_EngineReset(engine);
+  CKC_EngineHandleAsciiKey(engine, '`', modifiers);
+  CKC_EngineHandleAsciiKey(engine, ';', modifiers);
+  snapshot = CKC_EngineCopySnapshot(engine);
+  const std::string backtickText = snapshot.committed_text ? snapshot.committed_text : "";
+  CKC_EngineSnapshotDestroy(&snapshot);
   CKC_EngineDestroy(engine);
   if (composingText != "你好") {
     return Fail("expected C bridge runtime engine to compose 你好, got: " + composingText);
+  }
+  if (backtickText != "；") {
+    return Fail("C bridge config should enable the ` prefix, got: " + backtickText);
   }
 
   return 0;
@@ -1898,6 +2032,8 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result =
           RunCandidateExpansionSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result = RunBacktickPrefixSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
   if (int result = RunCppSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;

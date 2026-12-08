@@ -385,6 +385,10 @@ Version </en>
     <en>Hold Shift for uppercase English</en>
   </string>
   <string>
+    <source>先按 ` 再按標點鍵輸入全形標點</source>
+    <en>` then a punctuation key types it full-width</en>
+  </string>
+  <string>
     <source>接受 Beta 版</source>
     <en>Include beta releases</en>
   </string>
