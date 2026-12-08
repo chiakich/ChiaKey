@@ -13,6 +13,8 @@
 #include "OpenVanilla.h"
 #endif
 
+#include <cctype>
+
 #include "Mandarin.h"
 
 namespace OpenVanilla {
@@ -99,6 +101,30 @@ inline vector<string> OVIMMandarinPunctuationKeyStringsForKey(
   }
 
   return results;
+}
+
+// not in the lexicon: it ships apart from the app and may predate this
+inline string OVIMMandarinBacktickPunctuationForKey(const OVKey* key) {
+  if (!key || key->isCombinedFunctionKey()) return string();
+
+  unsigned int keyCode = key->keyCode();
+  char c = 0;
+  if (key->isShiftPressed()) {
+    string shifted = OVIMMandarinShiftedASCIIString(keyCode);
+    if (shifted.size()) c = shifted[0];
+  }
+  if (!c && keyCode > ' ' && keyCode < 127) c = (char)keyCode;
+  if (!c || isalnum((unsigned char)c)) return string();
+
+  if (c == '.') return "\xe3\x80\x82";
+
+  // U+FF01..U+FF5E mirror ASCII ! through ~
+  unsigned int cp = 0xFF01 + (c - '!');
+  string result;
+  result += (char)(0xE0 | (cp >> 12));
+  result += (char)(0x80 | ((cp >> 6) & 0x3F));
+  result += (char)(0x80 | (cp & 0x3F));
+  return result;
 }
 
 inline vector<string> OVIMMandarinPunctuationQueriesForKey(

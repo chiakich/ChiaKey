@@ -392,6 +392,24 @@ void TestSettings(const std::string& writableDir) {
     const ChiaKey::EngineConfig config = ReadEngineConfig(preferences, ChiaKey::EngineConfig());
     Check(config.keyboardLayout == "Standard" && config.showCandidateListWithSpace,
           "a missing key falls back to the config passed in");
+    Check(!config.backtickPunctuationPrefix, "the ` punctuation prefix defaults off");
+
+    WritePlist(preferences + "\\SmartMandarin.plist",
+               Entry("KeyboardLayout", "Standard") + Entry("BacktickPunctuationPrefix", "true"));
+    Check(ReadEngineConfig(preferences, {}).backtickPunctuationPrefix,
+          "the ` punctuation prefix is read");
+    session = EngineSession::Create();
+    EngineResult backtick = session->handleKey(Key(VK_OEM_3));
+    Check(backtick.handled && backtick.committedText.empty(), "` waits for the next key");
+    Check(session->hasComposition() && session->wantsKey(Key(VK_ESCAPE)),
+          "a pending ` keeps Esc and space with the engine");
+    backtick = session->handleKey(Key(VK_OEM_1, true));
+    Check(backtick.committedText == L"：", "` then Shift+; types a full-width colon");
+    Check(session->handleKey(Key(VK_OEM_3)).handled &&
+              session->handleKey(Key(VK_OEM_PERIOD)).committedText == L"。",
+          "` then . types a full-width period");
+    session->reset();
+    WritePlist(preferences + "\\SmartMandarin.plist", Entry("KeyboardLayout", "Standard"));
 }
 
 void TestGenericInputMethods() {

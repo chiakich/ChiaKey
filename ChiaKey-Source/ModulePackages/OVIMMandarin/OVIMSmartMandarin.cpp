@@ -104,6 +104,7 @@ void OVIMSmartMandarinContext::startSession(OVLoaderService* loaderService) {
   m_completions.clear();
   m_completionShiftCyclePending = false;
   m_completionDismissedText.clear();
+  m_backtickPending = false;
 }
 
 void OVIMSmartMandarinContext::stopSession(OVLoaderService* loaderService) {
@@ -139,6 +140,7 @@ void OVIMSmartMandarinContext::clear(OVLoaderService* loaderService) {
   m_completions.clear();
   m_completionShiftCyclePending = false;
   m_completionDismissedText.clear();
+  m_backtickPending = false;
 }
 
 void OVIMSmartMandarinContext::refreshPhraseCompletion(
@@ -304,6 +306,51 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
   m_completions.clear();
   m_completionShiftCyclePending = false;
 
+  string backtickQuery;
+  if (m_backtickPending) {
+    unsigned int code = key->keyCode();
+    if (code == OVKeyCode::LeftShift || code == OVKeyCode::RightShift) {
+      return true;
+    }
+
+    m_backtickPending = false;
+    readingText->clear();
+    readingText->updateDisplay();
+
+    if (code == OVKeyCode::Esc || code == OVKeyCode::Backspace) {
+      return true;
+    }
+
+    string text;
+    bool replayBacktick = code == '`' && !key->isShiftPressed() &&
+                          !key->isCombinedFunctionKey();
+    if (code == OVKeyCode::Space && !key->isCombinedFunctionKey()) {
+      text = "`";
+    } else if (!replayBacktick && !key->isDirectTextKey()) {
+      text = OVIMMandarinBacktickPunctuationForKey(key);
+    }
+
+    if (text.size()) {
+      backtickQuery = string("_passthru_") + text + " ";
+    } else if (!replayBacktick) {
+      // the key still does what it would have done; the beep marks the lost `
+      loaderService->beep();
+      // with nothing left to edit it would go to the app, though it was ours
+      if (!key->receivedString().size() && composingText->isEmpty()) {
+        return true;
+      }
+    }
+  } else if (m_module->m_cfgBacktickPunctuationPrefix &&
+             key->keyCode() == '`' && !key->isShiftPressed() &&
+             !key->isCombinedFunctionKey() && !key->isCapsLockOn() &&
+             !key->isDirectTextKey() && m_BPMFReading.isEmpty() &&
+             !m_markMode && !m_BPMFReading.isValidKey('`')) {
+    m_backtickPending = true;
+    readingText->setText("`");
+    readingText->updateDisplay();
+    return true;
+  }
+
   if (0) {
     loaderService->logger("OVIMSmartMandarinContext")
         << "key code: " << key->keyCode()
@@ -405,7 +452,18 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
   // loaderService->logger(OVIMMANDARIN_IDENTIFIER) << "cursor before: " <<
   // m_cursor << endl;
 
-  if (m_BPMFReading.isValidKey(key->keyCode()) && !key->isCapsLockOn() &&
+  if (backtickQuery.size()) {
+    bool composingBufferEmpty = composingText->isEmpty();
+    if (m_manjusri.insertAt(m_cursor, backtickQuery, &filter)) {
+      m_cursor++;
+      if (composingBufferEmpty) {
+        m_manjusri.update();
+        shouldCommit = true;
+      }
+    } else {
+      loaderService->beep();
+    }
+  } else if (m_BPMFReading.isValidKey(key->keyCode()) && !key->isCapsLockOn() &&
       !key->isNumLockOn() && !key->isDirectTextKey() &&
       !OVIMSmartMandarinShouldCommitShiftedLetter(key) &&
       !(ctrlOptX || ctrl0or1 || ctrlX)) {
@@ -1546,6 +1604,10 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
     m_cfgShiftKeyAlwaysCommitUppercaseCharacters = false;
   }
 
+  m_cfgBacktickPunctuationPrefix =
+      moduleConfig->hasKey("BacktickPunctuationPrefix") &&
+      moduleConfig->isKeyTrue("BacktickPunctuationPrefix");
+
   if (m_cfgUseCharactersSupportedByEncoding.length())
     if (!loaderService->encodingService()->isEncodingSupported(
             m_cfgUseCharactersSupportedByEncoding))
@@ -1574,6 +1636,8 @@ void OVIMSmartMandarin::saveConfig(OVKeyValueMap* moduleConfig,
                                 m_cfgClearComposingTextWithEsc);
   moduleConfig->setKeyBoolValue("ShiftKeyAlwaysCommitUppercaseCharacters",
                                 m_cfgShiftKeyAlwaysCommitUppercaseCharacters);
+  moduleConfig->setKeyBoolValue("BacktickPunctuationPrefix",
+                                m_cfgBacktickPunctuationPrefix);
 
   moduleConfig->setKeyIntValue("ComposingTextBufferSize",
                                (int)m_cfgComposingTextBufferSize);

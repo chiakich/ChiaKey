@@ -50,6 +50,7 @@ bool SameConfig(const ChiaKey::EngineConfig& a, const ChiaKey::EngineConfig& b) 
            a.clearComposingTextWithEsc == b.clearComposingTextWithEsc &&
            a.shiftKeyAlwaysCommitUppercaseCharacters ==
                b.shiftKeyAlwaysCommitUppercaseCharacters &&
+           a.backtickPunctuationPrefix == b.backtickPunctuationPrefix &&
            a.composingTextBufferSize == b.composingTextBufferSize;
 }
 
@@ -741,6 +742,8 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
     config.shiftKeyAlwaysCommitUppercaseCharacters =
         BoolValue(map, "ShiftKeyAlwaysCommitUppercaseCharacters",
                   config.shiftKeyAlwaysCommitUppercaseCharacters);
+    config.backtickPunctuationPrefix =
+        BoolValue(map, "BacktickPunctuationPrefix", config.backtickPunctuationPrefix);
     if (map.hasKey("ComposingTextBufferSize")) {
         const int size = map.intValueForKey("ComposingTextBufferSize");
         if (size > 0) config.composingTextBufferSize = static_cast<size_t>(size);

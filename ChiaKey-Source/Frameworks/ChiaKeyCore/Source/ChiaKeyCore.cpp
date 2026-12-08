@@ -130,6 +130,8 @@ void ApplyConfig(const EngineConfig& source, OVKeyValueMap* target) {
                           source.clearComposingTextWithEsc);
   target->setKeyBoolValue("ShiftKeyAlwaysCommitUppercaseCharacters",
                           source.shiftKeyAlwaysCommitUppercaseCharacters);
+  target->setKeyBoolValue("BacktickPunctuationPrefix",
+                          source.backtickPunctuationPrefix);
   target->setKeyIntValue("ComposingTextBufferSize",
                          static_cast<int>(source.composingTextBufferSize));
 }

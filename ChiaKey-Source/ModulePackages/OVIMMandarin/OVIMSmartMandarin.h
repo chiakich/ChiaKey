@@ -531,6 +531,8 @@ class OVIMSmartMandarinContext : public OVEventHandlingContext {
   bool m_phraseCompletionEnabled = false;
   bool m_completionShiftCyclePending = false;
   string m_completionDismissedText;
+  // a lone ` waiting for the key it turns into full-width punctuation
+  bool m_backtickPending = false;
 };
 
 class OVIMSmartMandarin : public OVInputMethod {
@@ -565,6 +567,7 @@ class OVIMSmartMandarin : public OVInputMethod {
   bool m_cfgClearComposingTextWithEsc;
   bool m_cfgCandidateCursorAtEndOfTargetBlock;
   bool m_cfgShiftKeyAlwaysCommitUppercaseCharacters;
+  bool m_cfgBacktickPunctuationPrefix = false;
 
   size_t m_cfgComposingTextBufferSize;
 };
