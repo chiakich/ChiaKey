@@ -107,14 +107,11 @@ inline vector<string> OVIMMandarinPunctuationKeyStringsForKey(
 inline string OVIMMandarinBacktickPunctuationForKey(const OVKey* key) {
   if (!key || key->isCombinedFunctionKey()) return string();
 
+  // loaders pass the character the layout already produced with Shift
   unsigned int keyCode = key->keyCode();
-  char c = 0;
-  if (key->isShiftPressed()) {
-    string shifted = OVIMMandarinShiftedASCIIString(keyCode);
-    if (shifted.size()) c = shifted[0];
-  }
-  if (!c && keyCode > ' ' && keyCode < 127) c = (char)keyCode;
-  if (!c || isalnum((unsigned char)c)) return string();
+  if (keyCode <= ' ' || keyCode >= 127) return string();
+  char c = (char)keyCode;
+  if (isalnum((unsigned char)c)) return string();
 
   if (c == '.') return "\xe3\x80\x82";
 

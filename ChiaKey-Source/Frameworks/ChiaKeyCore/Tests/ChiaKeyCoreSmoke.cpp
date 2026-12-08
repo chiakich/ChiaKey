@@ -381,10 +381,10 @@ int RunBacktickPrefixSmoke(const std::string& repoRoot,
     bool shifted;
     const char* expected;
   };
-  // macOS sends the unshifted key code, Windows the shifted character
+  // loaders send the shifted character; a German Shift+, gives ;
   const Case cases[] = {
-      {';', false, "；"}, {';', true, "："}, {':', true, "："}, {',', false, "，"},
-      {'.', false, "。"}, {'/', true, "？"}, {'?', true, "？"}, {'!', true, "！"},
+      {';', false, "；"}, {':', true, "："}, {',', false, "，"}, {'.', false, "。"},
+      {'?', true, "？"},  {'!', true, "！"}, {';', true, "；"},  {'/', true, "／"},
   };
   for (const Case& c : cases) {
     engine->reset();
@@ -1943,6 +1943,7 @@ int RunCRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir
 
   char* errorMessage = nullptr;
   CKC_EngineConfig config = CKC_EngineConfigDefault();
+  config.backtick_punctuation_prefix = 1;
   CKC_Runtime* runtime = CKC_RuntimeCreate(&paths, &config, &errorMessage);
   if (!runtime) {
     std::string message = errorMessage ? errorMessage : "unknown C runtime error";
@@ -1996,9 +1997,19 @@ int RunCRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir
   CKC_EngineSnapshot snapshot = CKC_EngineCopySnapshot(engine);
   const std::string composingText = snapshot.composing_text ? snapshot.composing_text : "";
   CKC_EngineSnapshotDestroy(&snapshot);
+
+  CKC_EngineReset(engine);
+  CKC_EngineHandleAsciiKey(engine, '`', modifiers);
+  CKC_EngineHandleAsciiKey(engine, ';', modifiers);
+  snapshot = CKC_EngineCopySnapshot(engine);
+  const std::string backtickText = snapshot.committed_text ? snapshot.committed_text : "";
+  CKC_EngineSnapshotDestroy(&snapshot);
   CKC_EngineDestroy(engine);
   if (composingText != "你好") {
     return Fail("expected C bridge runtime engine to compose 你好, got: " + composingText);
+  }
+  if (backtickText != "；") {
+    return Fail("C bridge config should enable the ` prefix, got: " + backtickText);
   }
 
   return 0;
