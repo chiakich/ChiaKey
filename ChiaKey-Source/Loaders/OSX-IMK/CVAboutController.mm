@@ -132,6 +132,8 @@ static void CVSetAboutImageAnimation(NSView *view, BOOL animates) {
   [[self window] setBackgroundColor:[NSColor colorWithCalibratedWhite:0.05
                                                                 alpha:1.0]];
   CVApplyAboutTextStyle([[self window] contentView]);
+  // The nib loads at launch with animates on; hold it until -showWindow:.
+  CVSetAboutImageAnimation([[self window] contentView], NO);
   defaultWindowSize = [[self window] frame].size;
 
   NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
