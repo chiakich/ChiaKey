@@ -238,6 +238,10 @@ class Graph {
  protected:
   // memoized core of fastWalk, keyed by (start position, previous text)
   typedef map<pair<size_t, string>, FastPath> FastWalkMemo;
+  // top-64 measured the same as top-16 on the gold sets
+  static const size_t c_walkCandidateLimit = 16;
+  // where a node carrying a user correction starts; see fastWalkMemoized()
+  set<size_t> m_correctedStarts;
   FastPath fastWalkMemoized(const string& previous, const Location& location,
                             FastWalkMemo& memo);
 
@@ -286,8 +290,14 @@ class Graph {
   // this is used to "pop" the head node, be sure you pop the one in the path
   // with highest score
   pair<bool, string> shiftNodeAndMaintainPathWalk(const Node& targetNode);
-  pair<bool, string> shiftNodeAndMaintainPathWalk(const Node& targetNode,
-                                                  const Node& refNextNode);
+  // holds the text without recording a correction
+  bool pinNodeText(const Node& queryNode, const string& text);
+
+  // shownText/refNextText: what the walk displayed, when the caller has it
+  pair<bool, string> shiftNodeAndMaintainPathWalk(
+      const Node& targetNode, const Node& refNextNode,
+      const string& shownText = string(),
+      const string& refNextText = string());
 
   friend ostream& operator<<(ostream& stream, const Graph& graph);
 
@@ -545,6 +555,12 @@ inline FastPath Graph::fastWalk(const string& previous,
   // memo table collapses the otherwise exponential blow-up (each end position
   // was re-expanded once per path reaching it) down to one expansion per
   // distinct (position, previous) pair.
+  m_correctedStarts.clear();
+  for (NodeSet::const_iterator niter = m_nodes.begin(); niter != m_nodes.end();
+       ++niter)
+    if ((*niter).carriesCorrection())
+      m_correctedStarts.insert((*niter).location().first);
+
   FastWalkMemo memo;
   FastPath result = fastWalkMemoized(previous, location, memo);
 
@@ -596,19 +612,30 @@ inline FastPath Graph::fastWalkMemoized(const string& previous,
        cniter != currentNodes.end(); ++cniter) {
     const Node& node = **cniter;
 
-    StringScorePair ssp = node.findHighestScorePair(previous);
-    FastPath nextPath;
+    // more than one text so a later bigram can revise this node's text
+    const size_t end = node.location().first + node.location().second;
+    // a correction next door still scores with its rejected text's bigram
+    const StringScorePairVector texts = node.scoredCandidates(
+        previous, m_correctedStarts.count(end) ? 0 : c_walkCandidateLimit);
 
-    if (node.location().second)
-      nextPath = fastWalkMemoized(
-          ssp.first,
-          Location(node.location().first + node.location().second, 0), memo);
+    for (StringScorePairVector::const_iterator titer = texts.begin();
+         titer != texts.end(); ++titer) {
+      const StringScorePair& ssp = *titer;
+      FastPath nextPath;
 
-    nextPath.insert(
-        nextPath.begin(),
-        PathNode(ssp.first,
-                 ssp.second + node.lengthPrior() + nextPath[0].score, *cniter));
-    nextPaths.push_back(nextPath);
+      if (node.location().second)
+        nextPath = fastWalkMemoized(
+            ssp.first,
+            Location(node.location().first + node.location().second, 0),
+            memo);
+
+      nextPath.insert(nextPath.begin(),
+                      PathNode(ssp.first,
+                               ssp.second + node.lengthPrior() +
+                                   nextPath[0].score,
+                               *cniter));
+      nextPaths.push_back(nextPath);
+    }
   }
 
   if (nextPaths.size()) {
@@ -823,6 +850,13 @@ inline AnnotatedCandidateVector Graph::annotatedCandidatesAtIndex(
   return results;
 }
 
+inline bool Graph::pinNodeText(const Node& queryNode, const string& text) {
+  NodeSet::iterator niter = FindNodeWithNode(m_nodes, queryNode);
+  if (niter == m_nodes.end()) return false;
+  const_cast<Node&>(*niter).pinWithText(text);
+  return true;
+}
+
 inline bool Graph::overrideNodeCandidate(const Node& queryNode,
                                          const string& currentText,
                                          bool cacheSelection) {
@@ -903,9 +937,11 @@ inline bool Graph::insertQueryBlockAndBuild(const string& newBlock,
 
     // cerr << "examing (" << location.first << ", " << location.second << ")"
     // << endl;
+    // a word the new reading splits no longer exists, override or not
+    const bool split = x1 < atIndex && atIndex < x2;
     if (((x1 >= from && x1 <= to) || (x2 >= from && x2 <= to) ||
          (from >= x1 && to <= x2)) &&
-        !(*iter).isOverridden()) {
+        (!(*iter).isOverridden() || split)) {
       // cerr << "removed node at (" << location.first << ", " <<
       // location.second << ")" << endl;
       continue;
@@ -937,13 +973,15 @@ inline bool Graph::insertQueryBlockAndBuild(const string& newBlock,
 }
 
 inline pair<bool, string> Graph::shiftNodeAndMaintainPathWalk(
-    const Node& targetNode, const Node& refNextNode) {
+    const Node& targetNode, const Node& refNextNode, const string& shownText,
+    const string& refNextText) {
   Location location = targetNode.location();
   NodeSet::iterator ni = FindNodeWithNode(m_nodes, targetNode);
   if (ni == m_nodes.end()) return pair<bool, string>(false, "");
 
-  // override text: we assume the preceding text is always ""
-  string otext = (*ni).findHighestScorePair("").first;
+  // commit what the walk displayed; a later bigram may have revised it
+  string otext =
+      shownText.size() ? shownText : (*ni).findHighestScorePair("").first;
 
   vector<NodeSet::const_iterator> pnodes =
       FindNodesFollowing(m_nodes, location);
@@ -969,12 +1007,10 @@ inline pair<bool, string> Graph::shiftNodeAndMaintainPathWalk(
 
       // determine if the node has a bigram result
       StringScorePair ssp = node.findHighestScorePair(otext);
+      if (refNextText.size()) ssp.first = refNextText;
 
-      node.setOverridden();
-      StringScorePair afterOverrideSSP = node.findHighestScorePair(otext);
-      if (ssp.first != afterOverrideSSP.first) {
-        node.overrideWithText(ssp.first);
-      }
+      // the user's own override stays one; anything else is only held
+      if (!node.isOverridden()) node.pinWithText(ssp.first);
 
       break;
     }

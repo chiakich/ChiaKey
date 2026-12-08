@@ -252,7 +252,8 @@ class ManjusriComposer {
                 const Node& node = *(ssnsip.second);
                 Location loc = node.location(); */
 
-    return m_graph.shiftNodeAndMaintainPathWalk(node, node2);
+    return m_graph.shiftNodeAndMaintainPathWalk(
+        node, node2, m_latestFastPath[1].text, m_latestFastPath[2].text);
   }
 
   void update() {
@@ -330,8 +331,32 @@ class ManjusriComposer {
     BPMF bpmf = BPMF::FromComposedString(candi.first.first);
     if (!bpmf.isEmpty()) shouldCacheSelection = false;
 
+    // picking the lexicon's text over a bigram's revision is a correction too
+    bool keepLexiconFirst = false;
+    for (FastPath::const_iterator fpiter = m_latestFastPath.begin();
+         fpiter + 1 < m_latestFastPath.end(); ++fpiter)
+      if ((*fpiter).nodePointer == candi.second) {
+        const bool shown = (*fpiter).text == candi.first.first;
+        keepLexiconFirst = node.carriesUserCorrection() ? shown : !shown;
+        break;
+      }
+
+    // a pick must not change the words to its left
+    vector<pair<NodeSet::const_iterator, string> > left;
+    for (size_t i = 1; i + 1 < m_latestFastPath.size(); i++) {
+      const Node& leftNode = *(m_latestFastPath[i].nodePointer);
+      if (leftNode.location().first + leftNode.location().second <=
+              node.location().first &&
+          !leftNode.isOverridden())
+        left.push_back(pair<NodeSet::const_iterator, string>(
+            m_latestFastPath[i].nodePointer, m_latestFastPath[i].text));
+    }
+
     m_graph.overrideNodeCandidate(node /*.location() */, candi.first.first,
                                   shouldCacheSelection);
+
+    for (size_t i = 0; i < left.size(); i++)
+      m_graph.pinNodeText(*(left[i].first), left[i].second);
 
     if (shouldUpdate) update();
 
@@ -361,7 +386,8 @@ class ManjusriComposer {
         // pick the lexicon would have made anyway needs no override, and
         // clears any stale one.
         if (shouldCacheSelection) {
-          if (node.isTextLexiconFirstCandidate(candi.first.first))
+          if (node.isTextLexiconFirstCandidate(candi.first.first) &&
+              !keepLexiconFirst)
             m_LM->removeCachedContextSelection(previous, node.queryString());
           else
             m_LM->cacheContextOverrideSelection(previous, node.queryString(),
