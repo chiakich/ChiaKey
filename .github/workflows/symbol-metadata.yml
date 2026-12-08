@@ -16,10 +16,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Both pools have stalled for 15 min with no runner: macos-26 on 2026-12-03,
-  # xcode-27 from 2026-12-08. Switch back when the current one stops picking up.
+  # GitHub's macOS arm64 pools (macos-26, xcode-27) kept failing to hand out a
+  # runner in December 2026; nothing in this job needs Apple silicon.
   compatibility:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
