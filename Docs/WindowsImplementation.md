@@ -244,3 +244,23 @@ helper 若發現外部 DB 被移除或損壞，會驗證前一版並修正指標
 啟動安裝器，涵蓋合法安裝、hash／SQLite／core 拒絕、回退、重新嘗試、Windows
 頻道、快取竄改與三天／每日節流；原有 TSF engine test 另測指標解析。
 正式發布前仍須實測網路下載、UAC／取消、登入排程、更新中組字與 AppContainer 載入。
+
+## V2 詞庫套件（尚未接上）
+
+V2 詞庫的驗證、安裝、啟用、清理是共用 C++，規則見 `LexiconV2Contract.md`，
+介面在 `ChiaKeyCore/LexiconPackage.h`。它與上面的 V1 詞庫更新並行，互不影響。
+這部分在 macOS 上寫成並測過，Windows 分支尚未編譯，接手時先看 CI 的
+`chiakey_lexicon_package` 測試：
+
+- 簽章用 CNG（`bcrypt`，已加進 `chiakey_core` 的連結）。測試內嵌一組 OpenSSL
+  簽出的固定向量，CNG 的結果對不上時會直接失敗。
+- 鎖是「開著的控制代碼」：引擎以 `FILE_SHARE_READ` 開啟 `in-use.lock`，
+  安裝者以不共用的方式開啟來測試是否有人在用。目錄內有開啟的控制代碼時無法改名，
+  所以清理時安裝者先關掉自己的控制代碼再改名，改名失敗就當作使用中。
+- `current.json` 以允許共用刪除的方式讀取。這未必足以讓安裝者在讀取當下完成
+  原子替換（`MoveFileExW`），所以寫入端會重試約半秒；實測若仍失敗，改用
+  `SetFileInformationByHandle` 搭配 `FILE_RENAME_FLAG_POSIX_SEMANTICS`。
+- 宿主行程（含 AppContainer）只用 `ActivePackage::Open`，它不寫任何東西；
+  `Installer` 只給 `ChiaKeySettings.exe` 用。設定程式是 C#，需要先在 `ChiaKeyCoreC`
+  加上對應的 C 介面。
+- 測試裡的符號連結案例在沒有建立連結權限時會退化成「檔案不存在」，結果相同。
