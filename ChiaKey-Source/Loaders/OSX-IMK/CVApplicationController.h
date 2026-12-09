@@ -31,6 +31,7 @@
   // Phrase Editor coordination (see ChiaKeyUserPhraseCoordination.h)
   NSTimer *_userPhrasePollTimer;
   BOOL _observedEditorSessionActive;
+  BOOL _phraseEditorRunning;
   NSDate *_lastSeenUserPhraseDirtyDate;
 
   // Re-arms the lexicon/application update checks while the IME process

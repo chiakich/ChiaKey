@@ -827,18 +827,25 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
 
 // The distributed notifications give immediacy; the poll timer below is the
 // authoritative fallback (missed notifications, editor crash, IME started
-// mid-session), driven by the lock/dirty files next to the user DB.
+// mid-session), driven by the lock/dirty files next to the user DB. It only
+// runs while something can be writing those files -- the Phrase Editor is
+// open or a session's lock is live -- so an idle IME is not woken every 5 s.
 
 - (void)_phraseEditorSessionDidBegin:(NSNotification *)notification {
-  if (_observedEditorSessionActive) return;
-  _observedEditorSessionActive = YES;
-  [_loader userPhraseEditingSessionDidBegin];
+  if (!_observedEditorSessionActive) {
+    _observedEditorSessionActive = YES;
+    [_loader userPhraseEditingSessionDidBegin];
+  }
+  [self _updateUserPhrasePollTimer];
 }
 
 - (void)_phraseEditorSessionDidEnd:(NSNotification *)notification {
-  if (!_observedEditorSessionActive) return;
-  _observedEditorSessionActive = NO;
-  [_loader userPhraseEditingSessionDidEnd];
+  if (_observedEditorSessionActive) {
+    _observedEditorSessionActive = NO;
+    [_loader userPhraseEditingSessionDidEnd];
+  }
+  // "ChiaKey import" touches the dirty flag without a change notification.
+  [self _pollUserPhraseCoordinationFiles:nil];
 }
 
 - (void)_userPhraseDidChange:(NSNotification *)notification {
@@ -874,6 +881,53 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
     // startup, which is cheap.
     [_loader userPhraseDBDidChangeExternally];
   }
+
+  [self _updateUserPhrasePollTimer];
+}
+
+- (void)_updateUserPhrasePollTimer {
+  BOOL wanted = _phraseEditorRunning || _observedEditorSessionActive;
+  if (wanted && !_userPhrasePollTimer) {
+    _userPhrasePollTimer = [[NSTimer
+        scheduledTimerWithTimeInterval:kChiaKeyUserPhrasePollInterval
+                                target:self
+                              selector:@selector(
+                                           _pollUserPhraseCoordinationFiles:)
+                              userInfo:nil
+                               repeats:YES] retain];
+    [_userPhrasePollTimer setTolerance:kChiaKeyUserPhrasePollInterval * 0.2];
+  } else if (!wanted && _userPhrasePollTimer) {
+    [_userPhrasePollTimer invalidate];
+    [_userPhrasePollTimer release];
+    _userPhrasePollTimer = nil;
+  }
+}
+
+// Same derivation as dev-install-local.sh, so a dev IME tracks its dev editor.
+- (NSString *)_phraseEditorBundleIdentifier {
+  return [[[NSBundle mainBundle] bundleIdentifier]
+      stringByAppendingString:@".PhraseEditor"];
+}
+
+- (BOOL)_isPhraseEditorNotification:(NSNotification *)notification {
+  NSRunningApplication *app =
+      [[notification userInfo] objectForKey:NSWorkspaceApplicationKey];
+  return [[app bundleIdentifier]
+      isEqualToString:[self _phraseEditorBundleIdentifier]];
+}
+
+- (void)_phraseEditorDidLaunch:(NSNotification *)notification {
+  if (![self _isPhraseEditorNotification:notification]) return;
+  _phraseEditorRunning = YES;
+  [self _updateUserPhrasePollTimer];
+}
+
+- (void)_phraseEditorDidTerminate:(NSNotification *)notification {
+  if (![self _isPhraseEditorNotification:notification]) return;
+  _phraseEditorRunning = NO;
+  // Picks up its last commit and lock release; a lock left by a crash keeps
+  // the timer going until it turns stale.
+  [self _pollUserPhraseCoordinationFiles:nil];
 }
 
 - (void)_startObservingPhraseEditor {
@@ -892,6 +946,22 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
                  name:ChiaKeyUserPhraseDidChangeNotification
                object:nil];
 
+  NSNotificationCenter *workspaceCenter =
+      [[NSWorkspace sharedWorkspace] notificationCenter];
+  [workspaceCenter addObserver:self
+                      selector:@selector(_phraseEditorDidLaunch:)
+                          name:NSWorkspaceDidLaunchApplicationNotification
+                        object:nil];
+  [workspaceCenter addObserver:self
+                      selector:@selector(_phraseEditorDidTerminate:)
+                          name:NSWorkspaceDidTerminateApplicationNotification
+                        object:nil];
+  _phraseEditorRunning =
+      [[NSRunningApplication runningApplicationsWithBundleIdentifier:
+                                 [self _phraseEditorBundleIdentifier]] count] > 0;
+
+  // Always armed at launch: the first poll sets the dirty-flag baseline, and
+  // stops the timer again if nothing is editing.
   _userPhrasePollTimer = [[NSTimer
       scheduledTimerWithTimeInterval:kChiaKeyUserPhrasePollInterval
                               target:self
@@ -899,6 +969,7 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
                                          _pollUserPhraseCoordinationFiles:)
                             userInfo:nil
                              repeats:YES] retain];
+  [_userPhrasePollTimer setTolerance:kChiaKeyUserPhrasePollInterval * 0.2];
 }
 
 #pragma mark Preferences app requests (see ChiaKeyServiceCoordination.h)
