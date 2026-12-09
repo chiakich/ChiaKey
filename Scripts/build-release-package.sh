@@ -89,7 +89,9 @@ Options:
                                      Overrides the default GitHub release lexicon.
   --local-lexicon PATH               Bundle this local ChiaKeySource.db into the app.
                                      Overrides the default GitHub release lexicon.
-  --bundle-release-lexicon           Download and bundle a ChiaKey-Lexicon release.
+  --bundle-release-lexicon           Download a ChiaKey-Lexicon release into the
+                                     package; postinstall installs it into
+                                     Application Support, not the app bundle.
                                      This is the default release behavior.
   --lexicon-repo OWNER/REPO          Lexicon repo. Default: ${LEXICON_RELEASE_REPO}
   --lexicon-tag TAG                  Lexicon release tag. Default: latest release.
@@ -190,7 +192,11 @@ copy_legal_notices() {
   run /bin/cp "${OPENCC_LICENSE_FILE}" "${external_dir}/OpenCC/LICENSE"
 }
 
-copy_release_lexicon() {
+# Staged for postinstall rather than bundled: a copy inside the app would sit
+# next to the one in Application Support for as long as the app is installed.
+RELEASE_LEXICON_DIR=""
+
+fetch_release_lexicon() {
   local lexicon_dir="${WORK_DIR}/release-lexicon"
   local manifest_file="${lexicon_dir}/lexicon-manifest.json"
   local manifest_url="${LEXICON_RELEASE_MANIFEST_URL}"
@@ -218,7 +224,9 @@ manifest = JSON.parse(File.read(manifest_path))
 
 db = manifest.fetch("artifacts").find { |artifact| artifact["kind"] == "chiakey-source-db" }
 metadata = manifest.fetch("artifacts").find { |artifact| artifact["kind"] == "metadata" }
+checksums = manifest.fetch("artifacts").find { |artifact| artifact["kind"] == "checksum" }
 abort "manifest does not contain a chiakey-source-db artifact" unless db
+abort "manifest does not contain a checksum artifact" unless checksums
 
 fields = [
   manifest.fetch("version"),
@@ -228,14 +236,18 @@ fields = [
   db.fetch("sha256"),
   metadata&.fetch("url", ""),
   metadata&.fetch("filename", ""),
-  metadata&.fetch("sha256", "")
+  metadata&.fetch("sha256", ""),
+  checksums.fetch("url"),
+  checksums.fetch("filename")
 ]
-puts fields.join("\t")
+# Unit separator, not a tab: tab is IFS whitespace, so `read` would collapse
+# the empty fields of an absent metadata artifact and shift every later value.
+puts fields.join("\x1f")
 RUBY
   )"
 
-  local version db_schema_version db_url db_filename db_sha metadata_url metadata_filename metadata_sha
-  IFS=$'\t' read -r version db_schema_version db_url db_filename db_sha metadata_url metadata_filename metadata_sha <<<"${artifact_info}"
+  local version db_schema_version db_url db_filename db_sha metadata_url metadata_filename metadata_sha checksum_url checksum_filename
+  IFS=$'\x1f' read -r version db_schema_version db_url db_filename db_sha metadata_url metadata_filename metadata_sha checksum_url checksum_filename <<<"${artifact_info}"
 
   validate_manifest_path_component "version" "${version}"
   validate_manifest_path_component "database filename" "${db_filename}"
@@ -248,6 +260,7 @@ RUBY
   if [[ -n "${metadata_url}" ]]; then
     validate_manifest_path_component "metadata filename" "${metadata_filename}"
   fi
+  validate_manifest_path_component "checksum filename" "${checksum_filename}"
 
   if [[ "${db_schema_version}" != "1" ]]; then
     echo "Unsupported lexicon database schema version: ${db_schema_version}" >&2
@@ -269,17 +282,22 @@ RUBY
     verify_sha256 "${metadata_download}" "${metadata_sha}"
   fi
 
-  run "${LEXICON_INSTALL_SCRIPT}" --validate-db "${db_download}"
+  # postinstall cross-checks the database against this list, as a download
+  # would, so the staged copy is held to the same bar.
+  echo "Downloading lexicon checksums:"
+  echo "  ${checksum_url}"
+  download "${lexicon_dir}/${checksum_filename}" "${checksum_url}"
 
-  run /bin/rm -rf "${BUILT_RESOURCES}/Databases"
-  run /bin/mkdir -p "${BUILT_RESOURCES}/Databases"
-  run /bin/cp "${db_download}" "${BUILT_RESOURCES}/Databases/ChiaKeySource.db"
-  run /bin/cp "${manifest_file}" "${BUILT_RESOURCES}/Databases/lexicon-manifest.json"
-  if [[ -n "${metadata_download}" ]]; then
-    run /bin/cp "${metadata_download}" "${BUILT_RESOURCES}/Databases/metadata.json"
-  fi
+  # The exact checks postinstall runs (checksum list included), dry, under an
+  # empty home: the builder's own active lexicon, often a dev build, would make
+  # the installer skip them.
+  run /bin/rm -rf "${WORK_DIR}/lexicon-check-home"
+  run /bin/mkdir -p "${WORK_DIR}/lexicon-check-home"
+  run /usr/bin/env HOME="${WORK_DIR}/lexicon-check-home" \
+    /bin/bash "${LEXICON_INSTALL_SCRIPT}" --from-dir "${lexicon_dir}" --dry-run
 
-  echo "Bundled ChiaKey lexicon release ${version}."
+  RELEASE_LEXICON_DIR="${lexicon_dir}"
+  echo "Staged ChiaKey lexicon release ${version} for postinstall."
 
   # Written next to the .pkg (survives WORK_DIR cleanup) so callers - e.g. the
   # release workflow - can report which lexicon release shipped without
@@ -552,6 +570,12 @@ run /usr/bin/ditto --norsrc "${DATA_TABLES_DIR}" "${BUILT_RESOURCES}/DataTables"
 
 require_lexicon_database_source
 
+# A --skip-build product may still carry a database bundled by an older run of
+# this script; a release package must not ship it alongside the staged one.
+if [[ "${BUNDLE_RELEASE_LEXICON}" == "1" ]]; then
+  run /bin/rm -rf "${BUILT_RESOURCES}/Databases"
+fi
+
 if [[ "${BUNDLE_RELEASE_LEXICON}" != "1" && -f "${SMART_MANDARIN_DB}" ]]; then
   run /bin/mkdir -p "${BUILT_RESOURCES}/Databases"
   run /usr/bin/ditto --norsrc "${DATABASES_DIR}" "${BUILT_RESOURCES}/Databases"
@@ -580,7 +604,7 @@ if [[ "${BUNDLE_LOCAL_LEXICON}" == "1" ]]; then
 fi
 
 if [[ "${BUNDLE_RELEASE_LEXICON}" == "1" ]]; then
-  copy_release_lexicon
+  fetch_release_lexicon
 fi
 
 run /usr/bin/find "${BUILT_RESOURCES}" -name ".gitignore" -delete
@@ -670,6 +694,13 @@ if /usr/bin/grep -q '^EXPECTED_VERSION="__COMPONENT_VERSION__"' "${PKG_SCRIPTS_D
   exit 1
 fi
 run /bin/chmod 755 "${PKG_SCRIPTS_DIR}/postinstall"
+
+# PackageKit deletes the scripts directory after postinstall, so the lexicon
+# leaves no second copy behind once it is installed.
+if [[ -n "${RELEASE_LEXICON_DIR}" ]]; then
+  run /usr/bin/ditto --norsrc "${RELEASE_LEXICON_DIR}" "${PKG_SCRIPTS_DIR}/Lexicon"
+  run /usr/bin/xattr -cr "${PKG_SCRIPTS_DIR}/Lexicon"
+fi
 
 # pkgbuild emits <relocate> bundle rules for every bundle in the payload. With
 # those rules present PackageKit may redirect the payload onto any existing

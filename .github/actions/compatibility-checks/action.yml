@@ -14,6 +14,9 @@ runs:
         python3 Scripts/tests/test_appcast_publisher.py
         bash Scripts/test-macos-release-selection.sh
         bash Scripts/test-legacy-macos-release-selection.sh
+    - name: Check installer postinstall placement and lexicon install
+      shell: bash
+      run: Scripts/test-postinstall-placement.sh
     - name: Check input method process lifecycle policy
       shell: bash
       run: Scripts/test-input-method-process-lifecycle.sh

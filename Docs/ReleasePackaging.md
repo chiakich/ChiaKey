@@ -32,7 +32,7 @@ artifacts/release/ChiaKey-<CFBundleVersion>-unsigned.pkg
 沒有提供 signing identity 時，script 會：
 
 1. build Release `Takao-All`
-2. 補齊 DataTables、從 GitHub 下載最新版 ChiaKey-Lexicon release 詞庫、以及詞庫 installer script
+2. 補齊 DataTables 與詞庫 installer script，並從 GitHub 下載最新版 ChiaKey-Lexicon release 詞庫放進 pkg 的 scripts
 3. ad-hoc sign `ChiaKey.app`
 4. 建立 unsigned `.pkg`
 
@@ -51,9 +51,21 @@ ChiaKey.app/Contents/Resources/Legal/
 其中包含主專案 `LICENSE`、`COPYING`、`ACKNOWLEDGEMENTS` 與 vendored libraries 的必要 notices，讓 binary redistribution 也保留授權聲明。
 
 release packaging 預設會使用 GitHub 上最新的 ChiaKey-Lexicon release，
-下載 `lexicon-manifest.json`、資料庫與 metadata，驗證 SHA-256 與資料庫健康狀態後
-包進 app。它不會從 raw source 重建 DB，也不會默默使用本機 CookedDatabase 作為
-正式 release 詞庫。
+下載 `lexicon-manifest.json`、資料庫、metadata 與 checksum 清單，驗證 SHA-256 與資料庫
+健康狀態後放進 pkg 的 scripts（`Lexicon/`），**不包進 app**。它不會從 raw source 重建
+DB，也不會默默使用本機 CookedDatabase 作為正式 release 詞庫。
+
+安裝時 postinstall 以 `install-lexicon-release.sh --from-dir <scripts>/Lexicon --skip-current`
+把詞庫裝進使用者的 `~/Library/Application Support/ChiaKey/Lexicons`：
+
+- per-user 安裝裝進 `$2` 指向的 home；系統全域安裝只裝給 console user，並以該使用者身分執行，
+  避免留下 root 擁有、輸入法無法 prune 的檔案。
+- 已有同版或更新的詞庫就跳過；active 是本機建置的 `dev` 詞庫也跳過。
+- 新裝的版本照一般安裝寫入 pending-verification 標記，舊版由輸入法確認新版能載入後 prune。
+- 這一步失敗不會讓安裝失敗；輸入法發現完全沒有詞庫時會不等每日節流與發布天數，直接下載。
+
+PackageKit 會在 postinstall 結束後刪掉 scripts，所以磁碟上只會有 Application Support
+這一份詞庫。
 
 ## Payload 落點與 relocation gate（issue #25）
 
