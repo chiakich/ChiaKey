@@ -375,6 +375,48 @@ expect_output "the IME will download one" "says how the IME recovers"
 expect_active "${HOME_DIR}" "<none>" "activates nothing"
 expect_output "registering input source" "still registers the input source"
 
+echo "== system-wide install as root hands the console user a lexicon it can read =="
+# PackageKit runs postinstall as root from a root-only directory; only a real
+# root run shows whether the drop to the console user can still read Lexicon/.
+# CI runners have passwordless sudo; elsewhere this is skipped.
+if [ "$(/usr/bin/id -u)" != "0" ] && /usr/bin/sudo -n true 2>/dev/null; then
+  reset_world
+  make_app "${SANDBOX}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+  add_lexicon_installer "${SANDBOX}"
+  stage_lexicon "2026.12.1"
+  pkg_scripts="${TEST_DIR}/PKInstallSandbox/Scripts"
+  /usr/bin/sed \
+    -e "s|^SANDBOX_DIR=.*|SANDBOX_DIR=\"${SANDBOX}\"|" \
+    -e "s|^SANDBOX_CONSOLE_USER=.*|SANDBOX_CONSOLE_USER=\"$(/usr/bin/id -un)\"|" \
+    -e "s|^EXPECTED_VERSION=.*|EXPECTED_VERSION=\"${EXPECTED_VERSION}\"|" \
+    "${POSTINSTALL_TEMPLATE}" >"${TEST_DIR}/postinstall-root"
+  /usr/bin/grep -qF "SANDBOX_DIR=\"${SANDBOX}\"" "${TEST_DIR}/postinstall-root" || {
+    echo "failed to inject the sandbox into the postinstall script" >&2
+    exit 1
+  }
+  /usr/bin/sudo -n /bin/mkdir -p "${pkg_scripts}"
+  /usr/bin/sudo -n /usr/bin/ditto "${TEST_DIR}/Lexicon" "${pkg_scripts}/Lexicon"
+  /usr/bin/sudo -n /bin/cp "${TEST_DIR}/postinstall-root" "${pkg_scripts}/postinstall"
+  /usr/bin/sudo -n /usr/sbin/chown -R root:wheel "${TEST_DIR}/PKInstallSandbox"
+  /usr/bin/sudo -n /bin/chmod -R go-rwx "${TEST_DIR}/PKInstallSandbox"
+  /usr/bin/sudo -n /bin/chmod 700 "${pkg_scripts}/postinstall"
+  set +e
+  LAST_OUTPUT="$(/usr/bin/sudo -n "${pkg_scripts}/postinstall" "/" "${SANDBOX}" "${TEST_DIR}/fake.pkg" 2>&1)"
+  LAST_STATUS=$?
+  set -e
+  /usr/bin/sudo -n /bin/rm -rf "${TEST_DIR}/PKInstallSandbox"
+  expect_status 0 "root system-wide install succeeds"
+  expect_active "${HOME_DIR}" "2026.12.1" "installs the lexicon for the console user"
+  db="${HOME_DIR}/${LEXICONS_REL}/versions/2026.12.1/ChiaKeySource.db"
+  if [ -f "${db}" ] && [ "$(/usr/bin/stat -f %Su "${db}")" = "$(/usr/bin/id -un)" ]; then
+    report ok "leaves the lexicon owned by the console user"
+  else
+    report not-ok "leaves the lexicon owned by the console user" "${db}"
+  fi
+else
+  echo "skip - root system-wide install needs passwordless sudo"
+fi
+
 echo "== the sandbox hook is not readable from the environment =="
 if /usr/bin/grep -q 'CHIAKEY_POSTINSTALL_SANDBOX_DIR' "${POSTINSTALL_TEMPLATE}"; then
   report not-ok "postinstall takes no sandbox path from the environment" \

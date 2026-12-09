@@ -17,6 +17,9 @@ EXPECTED_VERSION="__COMPONENT_VERSION__"
 # which passes the caller's environment through, and nothing outside the build
 # may redirect which copies it deletes.
 SANDBOX_DIR=""
+# The same test rewrites this line to play the console user, so a root run in
+# the sandbox can exercise the drop to that user.
+SANDBOX_CONSOLE_USER=""
 
 console_user=""
 console_home=""
@@ -35,6 +38,10 @@ if [ -z "${SANDBOX_DIR}" ]; then
   fi
 else
   console_home="${SANDBOX_DIR}/Users/tester"
+  if [ -n "${SANDBOX_CONSOLE_USER}" ]; then
+    console_user="${SANDBOX_CONSOLE_USER}"
+    console_uid="$(/usr/bin/id -u "${console_user}")"
+  fi
 fi
 
 system_domain="${SANDBOX_DIR}"
