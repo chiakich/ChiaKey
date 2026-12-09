@@ -1,0 +1,28 @@
+name: Compatibility checks
+description: macOS-only script and unit checks shared by every runner the compatibility job falls back to.
+runs:
+  using: composite
+  steps:
+    - name: Check dev install publication
+      shell: bash
+      run: python3 Scripts/tests/test_dev_install.py
+    - name: Check macOS release isolation
+      shell: bash
+      run: |
+        python3 Scripts/tests/test_release_changelog.py
+        python3 Scripts/tests/test_joint_release.py
+        python3 Scripts/tests/test_appcast_publisher.py
+        bash Scripts/test-macos-release-selection.sh
+        bash Scripts/test-legacy-macos-release-selection.sh
+    - name: Check input method process lifecycle policy
+      shell: bash
+      run: Scripts/test-input-method-process-lifecycle.sh
+    - name: Check secure input watch policy
+      shell: bash
+      run: Scripts/test-secure-input-watch.sh
+    - name: Check new and legacy lexicon metadata and button layout
+      shell: bash
+      run: Scripts/test-symbol-metadata.sh
+    - name: Check Traditional to Simplified conversion
+      shell: bash
+      run: Scripts/test-taiwan-to-simplified.sh

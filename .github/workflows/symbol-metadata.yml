@@ -16,29 +16,77 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # GitHub's macOS arm64 pools (macos-26, xcode-27) kept failing to hand out a
-  # runner in December 2026; nothing in this job needs Apple silicon.
-  compatibility:
+  # GitHub's hosted macOS arm64 pools keep stalling without handing out a runner
+  # (macos-26 on 2026-12-03, xcode-27 from 2026-12-08), so each pool gets a
+  # short wait and the next one takes over only when no runner was acquired. A
+  # real test failure on a runner is final: retrying it elsewhere could hide it.
+  compatibility-macos-26:
+    runs-on: macos-26
+    timeout-minutes: 8
+    continue-on-error: true
+    outputs:
+      acquired: ${{ steps.acquired.outputs.acquired }}
+      passed: ${{ steps.passed.outputs.passed }}
+    steps:
+      - id: acquired
+        run: echo "acquired=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/compatibility-checks
+      - id: passed
+        run: echo "passed=true" >> "$GITHUB_OUTPUT"
+
+  compatibility-xcode-27:
+    needs: compatibility-macos-26
+    if: ${{ !cancelled() && needs.compatibility-macos-26.outputs.acquired != 'true' }}
+    runs-on: xcode-27
+    timeout-minutes: 8
+    continue-on-error: true
+    outputs:
+      acquired: ${{ steps.acquired.outputs.acquired }}
+      passed: ${{ steps.passed.outputs.passed }}
+    steps:
+      - id: acquired
+        run: echo "acquired=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/compatibility-checks
+      - id: passed
+        run: echo "passed=true" >> "$GITHUB_OUTPUT"
+
+  compatibility-intel:
+    needs: [compatibility-macos-26, compatibility-xcode-27]
+    if: >-
+      ${{ !cancelled()
+        && needs.compatibility-macos-26.outputs.acquired != 'true'
+        && needs.compatibility-xcode-27.outputs.acquired != 'true' }}
     runs-on: macos-15-intel
     timeout-minutes: 15
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Check dev install publication
-        run: python3 Scripts/tests/test_dev_install.py
-      - name: Check macOS release isolation
+      - uses: ./.github/actions/compatibility-checks
+      - id: passed
+        run: echo "passed=true" >> "$GITHUB_OUTPUT"
+
+  # The one check to read: it passes when whichever runner ran the checks passed.
+  compatibility:
+    needs: [compatibility-macos-26, compatibility-xcode-27, compatibility-intel]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          python3 Scripts/tests/test_release_changelog.py
-          python3 Scripts/tests/test_joint_release.py
-          python3 Scripts/tests/test_appcast_publisher.py
-          bash Scripts/test-macos-release-selection.sh
-          bash Scripts/test-legacy-macos-release-selection.sh
-      - name: Check input method process lifecycle policy
-        run: Scripts/test-input-method-process-lifecycle.sh
-      - name: Check secure input watch policy
-        run: Scripts/test-secure-input-watch.sh
-      - name: Check new and legacy lexicon metadata and button layout
-        run: Scripts/test-symbol-metadata.sh
-      - name: Check Traditional to Simplified conversion
-        run: Scripts/test-taiwan-to-simplified.sh
+          echo "${NEEDS}"
+          passed="$(jq -r '[.[] | select(.outputs.passed == "true")] | length' <<<"${NEEDS}")"
+          if [ "${passed}" -ne 1 ]; then
+            echo "::error::No runner passed the compatibility checks."
+            exit 1
+          fi
