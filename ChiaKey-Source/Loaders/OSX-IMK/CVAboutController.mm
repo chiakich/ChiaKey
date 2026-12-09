@@ -132,7 +132,8 @@ static void CVSetAboutImageAnimation(NSView *view, BOOL animates) {
   [[self window] setBackgroundColor:[NSColor colorWithCalibratedWhite:0.05
                                                                 alpha:1.0]];
   CVApplyAboutTextStyle([[self window] contentView]);
-  // The nib loads at launch with animates on; hold it until -showWindow:.
+  // The GIF starts animating when the nib loads at launch even though the xib
+  // says animates="NO", so hold it until -showWindow:.
   CVSetAboutImageAnimation([[self window] contentView], NO);
   defaultWindowSize = [[self window] frame].size;
 
