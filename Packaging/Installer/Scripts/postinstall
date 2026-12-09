@@ -164,9 +164,19 @@ if [ -d "${lexicon_dir}" ]; then
     # As root, files written into the home would be root-owned and the IME
     # could never prune them, so only install for the console user, as them.
     if [ -n "${console_uid}" ] && [ "${lexicon_home}" = "${console_home}" ]; then
-      /usr/bin/sudo -u "${console_user}" /usr/bin/env HOME="${lexicon_home}" \
-        /bin/bash "${lexicon_installer}" --from-dir "${lexicon_dir}" --skip-current >&2
-      lexicon_status=$?
+      # PackageKit runs scripts from a root-only sandbox directory, so hand the
+      # console user a copy it can read.
+      lexicon_copy="$(/usr/bin/mktemp -d /private/tmp/chiakey-lexicon.XXXXXX 2>/dev/null || true)"
+      if [ -n "${lexicon_copy}" ] &&
+         /usr/bin/ditto "${lexicon_dir}" "${lexicon_copy}" &&
+         /usr/sbin/chown -R "${console_user}" "${lexicon_copy}"; then
+        /usr/bin/sudo -u "${console_user}" /usr/bin/env HOME="${lexicon_home}" \
+          /bin/bash "${lexicon_installer}" --from-dir "${lexicon_copy}" --skip-current >&2
+        lexicon_status=$?
+      else
+        echo "ChiaKey postinstall: could not stage the lexicon for ${console_user}; the IME will download one" >&2
+      fi
+      [ -n "${lexicon_copy}" ] && /bin/rm -rf "${lexicon_copy}"
     else
       echo "ChiaKey postinstall: not installing the lexicon into ${lexicon_home} as root; the IME will download one" >&2
     fi
