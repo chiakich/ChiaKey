@@ -71,6 +71,9 @@ set_target_properties(chiakey_third_party PROPERTIES POSITION_INDEPENDENT_CODE O
 add_library(chiakey_core STATIC
     "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/ChiaKeyCore.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/ChiaKeyCoreC.cpp"
+    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconPackageManifest.cpp"
+    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconPackageSignature.cpp"
+    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconPackageStore.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/UserPhraseStore.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/OpenVanilla/Source/OVFrameworkInfo.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/PlainVanilla/Source/PVPropertyListExpat.cpp"
@@ -126,12 +129,16 @@ if(WIN32)
         OVAFREVERSELOOKUP_IDENTIFIER_PREFIX="ReverseLookup"
         "OVAFREVERSELOOKUP_SOURCE_TABLE_PATTERNS_SEMICOLON_SEPARATED=\"Generic-*\;Mandarin-bpmf-cin\"")
     # SHGetFolderPathW, used by OVDirectoryHelper for the user data directory.
-    target_link_libraries(chiakey_core PUBLIC shell32)
+    # bcrypt: ECDSA verification of the V2 lexicon manifest.
+    target_link_libraries(chiakey_core PUBLIC shell32 bcrypt)
 elseif(APPLE)
     # Under __APPLE__ the headers include each other framework-style, as
     # <OpenVanilla/...>; the shim directory is a tree of symlinks serving that.
     target_include_directories(chiakey_core PUBLIC
         "${CHIAKEY_SOURCE}/Frameworks/HeaderShims")
+    # ECDSA verification of the V2 lexicon manifest.
+    target_link_libraries(chiakey_core PUBLIC
+        "-framework Security" "-framework CoreFoundation")
 else()
     message(WARNING
         "OVFileHelper.h and PVLoaderPolicy.h still have #error stops for Linux.")
@@ -150,6 +157,13 @@ if(BUILD_TESTING)
     add_executable(chiakey_core_smoke
         "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests/ChiaKeyCoreSmoke.cpp")
     target_link_libraries(chiakey_core_smoke PRIVATE chiakey_core)
+
+    # Builds its own packages, so unlike the smoke test it needs no lexicon.
+    add_executable(chiakey_lexicon_package_tests
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests/LexiconPackageTests.cpp")
+    target_link_libraries(chiakey_lexicon_package_tests PRIVATE chiakey_core)
+    add_test(NAME chiakey_lexicon_package
+        COMMAND chiakey_lexicon_package_tests "${CMAKE_CURRENT_BINARY_DIR}")
 
     if(EXISTS "${CHIAKEY_LEXICON_DATABASE}")
         # The engine learns into the writable path, so a leftover one would

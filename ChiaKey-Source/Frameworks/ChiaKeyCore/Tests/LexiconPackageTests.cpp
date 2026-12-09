@@ -1,0 +1,1261 @@
+// Builds small V2 packages and drives them through manifest parsing,
+// signature checks, installation and cleanup, including the ways each of
+// those is meant to refuse. Needs no lexicon and no network.
+//
+//   LexiconPackageTests <scratch directory>
+//   LexiconPackageTests --verify <point hex> <manifest> <signature>
+#include <sqlite3.h>
+
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <iterator>
+
+#include "BigramStoreWriter.h"
+#include "ChiaKeyCore/LexiconPackage.h"
+
+using namespace ChiaKey::LexiconV2;
+namespace fs = std::filesystem;
+using std::string;
+using std::vector;
+
+static int failures = 0;
+#define CHECK(condition) do { if (!(condition)) { \
+  std::cerr << "FAIL " << __LINE__ << ": " << #condition << std::endl; \
+  ++failures; } } while (0)
+
+// --- helpers -----------------------------------------------------------------
+
+static string ReadAll(const fs::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  return string((std::istreambuf_iterator<char>(in)),
+                std::istreambuf_iterator<char>());
+}
+
+static void WriteAll(const fs::path& path, const string& bytes) {
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out.write(bytes.data(), (std::streamsize)bytes.size());
+}
+
+static string Hex(const string& bytes) { return SHA256::HexOfDigest(bytes); }
+
+static string Base64(const string& bytes) {
+  static const char alphabet[] =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  string out;
+  for (size_t i = 0; i < bytes.size(); i += 3) {
+    unsigned chunk = (unsigned char)bytes[i] << 16;
+    if (i + 1 < bytes.size()) chunk |= (unsigned char)bytes[i + 1] << 8;
+    if (i + 2 < bytes.size()) chunk |= (unsigned char)bytes[i + 2];
+    out.push_back(alphabet[chunk >> 18]);
+    out.push_back(alphabet[(chunk >> 12) & 63]);
+    out.push_back(i + 1 < bytes.size() ? alphabet[(chunk >> 6) & 63] : '=');
+    out.push_back(i + 2 < bytes.size() ? alphabet[chunk & 63] : '=');
+  }
+  return out;
+}
+
+static string Replaced(string text, const string& from, const string& to) {
+  const size_t at = text.find(from);
+  if (at == string::npos) {
+    std::cerr << "Replaced: no \"" << from << "\"" << std::endl;
+    ++failures;
+    return text;
+  }
+  return text.replace(at, from.size(), to);
+}
+
+// Stands in for the curve so the flow tests can sign whatever they build:
+// a signature is good when r is SHA-256(point || digest) and s is 1.
+class FakeVerifier : public SignatureVerifier {
+ public:
+  static string R(const string& point, const string& digest) {
+    SHA256 hash;
+    hash.update(point.data(), point.size());
+    hash.update(digest.data(), digest.size());
+    string r = hash.finish();
+    r[0] = (char)(r[0] | 1);
+    return r;
+  }
+
+  bool verify(const string& point, const string& digest, const string& r,
+              const string& s) override {
+    return r == R(point, digest) && s == string(31, '\0') + '\x01';
+  }
+};
+
+struct TestKey {
+  string id;
+  string pointHex;
+};
+
+static TestKey MakeKey(const string& id, char fill) {
+  TestKey key;
+  key.id = id;
+  key.pointHex = "04" + Hex(string(64, fill));
+  return key;
+}
+
+static string Sign(const TestKey& key, const string& manifestBytes) {
+  string point, digest;
+  DecodeHex(key.pointHex, &point);
+  SHA256 hash;
+  hash.update(manifestBytes.data(), manifestBytes.size());
+  digest = hash.finish();
+  return Base64(EncodeSignatureDER(FakeVerifier::R(point, digest),
+                                   string(31, '\0') + '\x01')) +
+         "\n";
+}
+
+class FakeProbes : public ProbeRunner {
+ public:
+  int runs = 0;
+  bool pass = true;
+  // a file the "engine" leaves behind in the package, if any
+  string litter;
+
+  bool run(const string& directory, const Manifest& manifest,
+           string* error) override {
+    ++runs;
+    if (!litter.empty()) WriteAll(fs::u8path(directory) / litter, "x");
+    if (manifest.probes.empty() || !pass) {
+      *error = "expected 你好";
+      return false;
+    }
+    return true;
+  }
+};
+
+static const string c_pairing = "0123456789abcdef";
+static const TestKey c_keyA = MakeKey("2026a", 'A');
+static const TestKey c_keyB = MakeKey("2026b", 'B');
+// 2027-01-12T03:00:00Z
+static const std::int64_t c_published = 1799722800;
+static const std::int64_t c_day = 24 * 60 * 60;
+
+static void Execute(sqlite3* db, const string& sql) {
+  char* message = 0;
+  if (sqlite3_exec(db, sql.c_str(), 0, 0, &message) != SQLITE_OK) {
+    std::cerr << "sqlite: " << (message ? message : "?") << std::endl;
+    ++failures;
+  }
+  sqlite3_free(message);
+}
+
+struct PackageSpec {
+  string version = "2027.01.3";
+  TestKey key = c_keyA;
+  // the key that actually signs; differs from key to forge a key_id
+  TestKey signer = c_keyA;
+  bool signerSet = false;
+  string schemaVersion = "2";
+  string pairingInDatabase = Hex(c_pairing);
+  string extraSQL;
+  // runs on the data files before the manifest records their hashes
+  std::function<void(const fs::path&)> beforeManifest;
+  // runs after everything is written and signed
+  std::function<void(const fs::path&)> afterSigning;
+  // edits the manifest text before it is signed
+  std::function<string(const string&)> editManifest;
+};
+
+static void WriteDatabase(const fs::path& path, const PackageSpec& spec) {
+  sqlite3* db = 0;
+  CHECK(sqlite3_open(path.u8string().c_str(), &db) == SQLITE_OK);
+  Execute(db,
+          "CREATE TABLE cooked_information (key, value);"
+          "CREATE TABLE prepopulated_service_data (key, value);"
+          "CREATE TABLE unigrams (qstring, current, probability, backoff);"
+          "CREATE TABLE chiaki_db_metadata (key, value);"
+          "CREATE TABLE parameters (key, value);"
+          "INSERT INTO unigrams VALUES ('a', '甲', -3.0, -0.5);"
+          "INSERT INTO parameters VALUES ('phrase_length_bonus', '0.5');");
+  Execute(db, "INSERT INTO chiaki_db_metadata VALUES ('schema_version', '" +
+                  spec.schemaVersion + "');");
+  if (!spec.pairingInDatabase.empty())
+    Execute(db, "INSERT INTO chiaki_db_metadata VALUES ('pairing_id', '" +
+                    spec.pairingInDatabase + "');");
+  if (!spec.extraSQL.empty()) Execute(db, spec.extraSQL);
+  sqlite3_close(db);
+}
+
+static void WriteStore(const fs::path& path) {
+  Manjusri::BigramStoreWriter writer;
+  writer.addEntry("!", "");
+  writer.addEntry("a", "甲");
+  writer.addEntry("b", "乙");
+  CHECK(writer.addRow("!", "", "a", "甲", -1.5));
+  CHECK(writer.addRow("a", "甲", "b", "乙", -2.0));
+  string error;
+  CHECK(writer.write(path.u8string(), c_pairing, &error));
+}
+
+static string ManifestText(const fs::path& directory, const string& version,
+                           const string& keyID) {
+  const string database = ReadAll(directory / "lexicon.db");
+  const string store = ReadAll(directory / "bigrams.ckb");
+  return "{\n"
+         "  \"format\": 2,\n"
+         "  \"version\": \"" + version + "\",\n"
+         "  \"published_at\": \"2027-01-12T03:00:00Z\",\n"
+         "  \"key_id\": \"" + keyID + "\",\n"
+         "  \"files\": [\n"
+         "    {\"role\": \"lexicon-db\", \"name\": \"lexicon.db\", \"size\": " +
+         std::to_string(database.size()) + ", \"sha256\": \"" +
+         SHA256::Hex(database) + "\"},\n"
+         "    {\"role\": \"bigram-store\", \"name\": \"bigrams.ckb\", \"size\": " +
+         std::to_string(store.size()) + ", \"sha256\": \"" +
+         SHA256::Hex(store) + "\"}\n"
+         "  ],\n"
+         "  \"probes\": [\n"
+         "    {\"layout\": \"Standard\", \"keys\": \"su3cl3\", \"expect\": \"你好\"}\n"
+         "  ]\n"
+         "}\n";
+}
+
+// Fills a directory the way a downloader would. Returns the manifest bytes.
+static string BuildPackage(const fs::path& directory, const PackageSpec& spec) {
+  fs::create_directories(directory);
+  WriteDatabase(directory / "lexicon.db", spec);
+  WriteStore(directory / "bigrams.ckb");
+  if (spec.beforeManifest) spec.beforeManifest(directory);
+  string manifest = ManifestText(directory, spec.version, spec.key.id);
+  if (spec.editManifest) manifest = spec.editManifest(manifest);
+  WriteAll(directory / kManifestName, manifest);
+  WriteAll(directory / kSignatureName,
+            Sign(spec.signerSet ? spec.signer : spec.key, manifest));
+  if (spec.afterSigning) spec.afterSigning(directory);
+  return manifest;
+}
+
+struct Store {
+  fs::path root;
+  TrustStore trust;
+  FakeVerifier verifier;
+  FakeProbes probes;
+  std::int64_t now = c_published + 10 * c_day;
+
+  explicit Store(const fs::path& path) : root(path) {
+    fs::remove_all(root);
+    PublicKey a, b;
+    a.keyID = c_keyA.id;
+    a.pointHex = c_keyA.pointHex;
+    b.keyID = c_keyB.id;
+    b.pointHex = c_keyB.pointHex;
+    trust.keys.push_back(a);
+    trust.keys.push_back(b);
+  }
+
+  InstallerOptions options() {
+    InstallerOptions options;
+    options.root = root.u8string();
+    options.trust = &trust;
+    options.verifier = &verifier;
+    options.probes = &probes;
+    options.now = now;
+    return options;
+  }
+
+  std::unique_ptr<Installer> acquire() {
+    string error;
+    std::unique_ptr<Installer> installer = Installer::Acquire(options(), &error);
+    if (!installer) std::cerr << "acquire: " << error << std::endl;
+    return installer;
+  }
+
+  InstallStatus install(const PackageSpec& spec, string* error = 0,
+                        ManifestOrigin origin = ManifestOrigin::Remote) {
+    std::unique_ptr<Installer> installer = acquire();
+    if (!installer) return InstallStatus::Failed;
+    lastStaging = fs::u8path(installer->createStagingDirectory(2));
+    BuildPackage(lastStaging, spec);
+    string detail;
+    const InstallStatus status =
+        installer->install(lastStaging.u8string(), origin, &detail);
+    lastError = detail;
+    if (error) *error = detail;
+    return status;
+  }
+
+  fs::path formatDirectory() const { return root / "f2"; }
+  string current() const { return ReadAll(formatDirectory() / "current.json"); }
+  string highWater() const {
+    return ReadAll(formatDirectory() / "high-water.json");
+  }
+
+  vector<string> packages() const {
+    vector<string> names;
+    std::error_code ec;
+    for (fs::directory_iterator it(formatDirectory() / "packages", ec), end;
+         !ec && it != end; it.increment(ec))
+      names.push_back(it->path().filename().u8string());
+    std::sort(names.begin(), names.end());
+    return names;
+  }
+
+  std::unique_ptr<ActivePackage> open(string* error = 0) const {
+    return ActivePackage::Open(root.u8string(), SupportedFormats(), error);
+  }
+
+  fs::path lastStaging;
+  string lastError;
+};
+
+static PackageSpec Version(const string& version) {
+  PackageSpec spec;
+  spec.version = version;
+  return spec;
+}
+
+static bool Contains(const string& text, const string& part) {
+  return text.find(part) != string::npos;
+}
+
+static void Age(const fs::path& path, int hours) {
+  fs::last_write_time(path, fs::file_time_type::clock::now() -
+                                std::chrono::hours(hours));
+}
+
+// --- hashing and encodings ---------------------------------------------------
+
+static void TestSHA256() {
+  CHECK(SHA256::Hex("") ==
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  CHECK(SHA256::Hex("abc") ==
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  CHECK(SHA256::Hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+  CHECK(SHA256::Hex(string(1000000, 'a')) ==
+        "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+
+  // every split of the input across update() calls gives the same digest
+  const string text(200, 'x');
+  for (size_t cut = 0; cut <= text.size(); cut += 7) {
+    SHA256 hash;
+    hash.update(text.data(), cut);
+    hash.update(text.data() + cut, text.size() - cut);
+    CHECK(SHA256::HexOfDigest(hash.finish()) == SHA256::Hex(text));
+  }
+}
+
+static void TestEncodings() {
+  string bytes;
+  CHECK(DecodeBase64("aGVsbG8=", &bytes) && bytes == "hello");
+  CHECK(DecodeBase64("aGVs\nbG8=\r\n", &bytes) && bytes == "hello");
+  CHECK(DecodeBase64("aGk=", &bytes) && bytes == "hi");
+  CHECK(!DecodeBase64("", &bytes));
+  CHECK(!DecodeBase64("aGVsbG8", &bytes));
+  CHECK(!DecodeBase64("aGVsbG8= ", &bytes));
+  CHECK(!DecodeBase64("aGV*bG8=", &bytes));
+  CHECK(!DecodeBase64("aG=sbG8=", &bytes));
+  CHECK(!DecodeBase64("a===", &bytes));
+  // same value, non-zero bits under the padding
+  CHECK(!DecodeBase64("aGl=", &bytes));
+
+  CHECK(DecodeHex("00ff10", &bytes) && bytes == string("\x00\xff\x10", 3));
+  CHECK(!DecodeHex("0", &bytes));
+  CHECK(!DecodeHex("zz", &bytes));
+
+  const string r = string(31, '\0') + '\x05';
+  const string s = '\x80' + string(31, '\x01');
+  const string der = EncodeSignatureDER(r, s);
+  string parsedR, parsedS;
+  CHECK(ParseSignatureDER(der, &parsedR, &parsedS));
+  CHECK(parsedR == r && parsedS == s);
+
+  CHECK(!ParseSignatureDER("", &parsedR, &parsedS));
+  CHECK(!ParseSignatureDER(der + '\0', &parsedR, &parsedS));
+  CHECK(!ParseSignatureDER(der.substr(0, der.size() - 1), &parsedR, &parsedS));
+  // zero, negative, and a needlessly padded integer
+  CHECK(!ParseSignatureDER(string("\x30\x06\x02\x01\x00\x02\x01\x01", 8),
+                           &parsedR, &parsedS));
+  CHECK(!ParseSignatureDER(string("\x30\x06\x02\x01\x81\x02\x01\x01", 8),
+                           &parsedR, &parsedS));
+  CHECK(!ParseSignatureDER(string("\x30\x07\x02\x02\x00\x01\x02\x01\x01", 9),
+                           &parsedR, &parsedS));
+  // long-form length where the short form fits
+  CHECK(!ParseSignatureDER(string("\x30\x81\x06\x02\x01\x01\x02\x01\x01", 9),
+                           &parsedR, &parsedS));
+  CHECK(ParseSignatureDER(string("\x30\x06\x02\x01\x01\x02\x01\x01", 8),
+                          &parsedR, &parsedS));
+}
+
+// A signature made by OpenSSL, so the platform's curve code is checked
+// against an independent implementation on every platform that has one.
+static void TestPlatformSignature() {
+#if defined(__APPLE__) || defined(_WIN32)
+  const string message = "{\"format\":2,\"note\":\"known-answer vector\"}";
+  const string signature =
+      "MEYCIQDooY5U2/ciAJM2Egd2IZHqaLbhbuoKYbbV6QIAYsRe1wIhALzMyTzREr4xa9ZcMi9a"
+      "y0rOnW0LIW834r6CaWrnHGRF";
+  PublicKey key;
+  key.keyID = "kat";
+  key.pointHex =
+      "04dccb933669de38c3212fd7f8a8bb67c1c438e4339bedc0ffba200dfdbda968869e3161"
+      "2b45a44138e8da46ff57c06d18d6a2f2cba3b820ba6540eb1a79d772d3";
+  TrustStore trust;
+  trust.keys.push_back(key);
+
+  CHECK(SHA256::Hex(message) ==
+        "c2988a91f4e84f3c36c039e7c42d58c7ec59d501cc24ac795850dab7f1d5efeb");
+
+  string keyID, error;
+  CHECK(VerifyManifestSignature(message, signature, trust, &keyID, &error));
+  CHECK(keyID == "kat");
+
+  CHECK(!VerifyManifestSignature(message + " ", signature, trust, &keyID));
+  string flipped = signature;
+  flipped[20] = flipped[20] == 'A' ? 'B' : 'A';
+  CHECK(!VerifyManifestSignature(message, flipped, trust, &keyID));
+
+  // a valid point that is not the signer's
+  TrustStore other;
+  PublicKey wrong = key;
+  wrong.pointHex =
+      "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342"
+      "e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5";
+  other.keys.push_back(wrong);
+  CHECK(!VerifyManifestSignature(message, signature, other, &keyID));
+
+  // not on the curve
+  PublicKey broken = key;
+  broken.pointHex[10] = broken.pointHex[10] == '0' ? '1' : '0';
+  other.keys[0] = broken;
+  CHECK(!VerifyManifestSignature(message, signature, other, &keyID));
+
+  trust.revokedKeyIDs.push_back("kat");
+  CHECK(!VerifyManifestSignature(message, signature, trust, &keyID));
+#endif
+
+  // the build ships no key yet, so nothing verifies against it
+  CHECK(BuiltInTrustStore().keys.empty());
+}
+
+// --- manifest ----------------------------------------------------------------
+
+static const char* const c_goodManifest =
+    "{\"format\": 2, \"version\": \"2027.01.3\","
+    " \"published_at\": \"2027-01-12T03:00:00Z\", \"key_id\": \"2026a\","
+    " \"files\": ["
+    "{\"role\": \"lexicon-db\", \"name\": \"lexicon.db\", \"size\": 31457280,"
+    " \"sha256\": \"1111111111111111111111111111111111111111111111111111111111111111\"},"
+    "{\"role\": \"bigram-store\", \"name\": \"bigrams.ckb\", \"size\": 72980000,"
+    " \"sha256\": \"2222222222222222222222222222222222222222222222222222222222222222\"}],"
+    " \"probes\": [{\"layout\": \"Standard\", \"keys\": \"su3cl3\","
+    " \"expect\": \"\\u4f60\\u597d\"}]}";
+
+static bool Parses(const string& text,
+                   ManifestOrigin origin = ManifestOrigin::Remote) {
+  Manifest manifest;
+  string error;
+  const bool ok =
+      ParseManifest(text, origin, SupportedFormats(), &manifest, &error);
+  CHECK(ok || !error.empty());
+  return ok;
+}
+
+static void TestManifest() {
+  const string good = c_goodManifest;
+  Manifest manifest;
+  string error;
+  CHECK(ParseManifest(good, ManifestOrigin::Remote, SupportedFormats(),
+                      &manifest, &error));
+  CHECK(manifest.format == 2);
+  CHECK(manifest.version == "2027.01.3");
+  CHECK(manifest.publishedAtEpoch == c_published);
+  CHECK(manifest.keyID == "2026a");
+  CHECK(manifest.files.size() == 2);
+  CHECK(manifest.fileForRole(kRoleLexiconDatabase)->size == 31457280);
+  CHECK(manifest.fileForRole(kRoleBigramStore)->name == "bigrams.ckb");
+  CHECK(!manifest.fileForRole("other"));
+  CHECK(manifest.probes.size() == 1 && manifest.probes[0].expect == "你好");
+  CHECK(PackageDirectoryName(manifest, good) ==
+        "2027.01.3-" + SHA256::Hex(good).substr(0, 12));
+
+  // an unknown field is not a reason to refuse: optional ones can be added
+  CHECK(Parses(Replaced(good, "{\"format\"", "{\"note\": [1, {\"a\": null}], \"format\"")));
+
+  // format gate
+  CHECK(!Parses(Replaced(good, "\"format\": 2", "\"format\": 3")));
+  CHECK(!Parses(Replaced(good, "\"format\": 2", "\"format\": \"2\"")));
+  CHECK(!Parses(Replaced(good, "\"format\": 2", "\"format\": 2.0")));
+  CHECK(!Parses(Replaced(good, "\"format\": 2", "\"format\": -2")));
+  CHECK(!ParseManifest(good, ManifestOrigin::Remote, vector<int>(1, 3),
+                       &manifest, &error));
+
+  // every field is required
+  const char* const fields[] = {"\"format\"",   "\"version\"", "\"published_at\"",
+                                "\"key_id\"",   "\"files\"",   "\"probes\"",
+                                "\"role\"",     "\"name\"",    "\"size\"",
+                                "\"sha256\"",   "\"layout\"",  "\"keys\"",
+                                "\"expect\""};
+  for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i)
+    CHECK(!Parses(Replaced(good, fields[i], "\"x\"")));
+
+  // version
+  CHECK(!Parses(Replaced(good, "2027.01.3", "dev")));
+  CHECK(Parses(Replaced(good, "2027.01.3", "dev"), ManifestOrigin::LocalDev));
+  CHECK(!Parses(good, ManifestOrigin::LocalDev));
+  CHECK(Parses(good, ManifestOrigin::Installed));
+  CHECK(Parses(Replaced(good, "2027.01.3", "dev"), ManifestOrigin::Installed));
+  const char* const badVersions[] = {"2027.1.3",  "2027.13.1", "2027.00.1",
+                                     "2027.01.03", "2027.01",   "2027.01.",
+                                     "2027.01.x",  "v2027.01.3", "2027-01-3",
+                                     "DEV",        "2027.01.3 "};
+  for (size_t i = 0; i < sizeof(badVersions) / sizeof(badVersions[0]); ++i)
+    CHECK(!Parses(Replaced(good, "2027.01.3", badVersions[i])));
+  CHECK(Parses(Replaced(good, "2027.01.3", "2027.12.120")));
+  CHECK(Parses(Replaced(good, "2027.01.3", "2027.01.0")));
+
+  // published_at, key_id
+  CHECK(!Parses(Replaced(good, "2027-01-12T03:00:00Z", "2027-01-12")));
+  CHECK(!Parses(Replaced(good, "2027-01-12T03:00:00Z", "2027-02-30T03:00:00Z")));
+  CHECK(!Parses(Replaced(good, "2027-01-12T03:00:00Z", "2027-01-12T03:00:00+08")));
+  CHECK(!Parses(Replaced(good, "\"2026a\"", "\"../x\"")));
+  CHECK(!Parses(Replaced(good, "\"2026a\"", "\"\"")));
+
+  // roles
+  CHECK(!Parses(Replaced(good, "\"bigram-store\"", "\"lexicon-db\"")));
+  CHECK(!Parses(Replaced(good, "\"bigram-store\"", "\"model\"")));
+  const string oneFile = good.substr(0, good.find(",{\"role\": \"bigram-store\"")) +
+                         good.substr(good.find("], \"probes\""));
+  CHECK(!Parses(oneFile));
+  const string thirdFile = Replaced(
+      good, "], \"probes\"",
+      ",{\"role\": \"extra\", \"name\": \"extra.bin\", \"size\": 1, \"sha256\": "
+      "\"3333333333333333333333333333333333333333333333333333333333333333\"}],"
+      " \"probes\"");
+  CHECK(!Parses(thirdFile));
+
+  // names
+  const char* const badNames[] = {"../lexicon.db", "a/b",          "a\\\\b",
+                                  ".hidden",       "manifest.json", "IN-USE.LOCK",
+                                  "manifest.json.sig", "BIGRAMS.CKB", "name.",
+                                  "a b",           "",              "-x",
+                                  "詞庫.db"};
+  for (size_t i = 0; i < sizeof(badNames) / sizeof(badNames[0]); ++i)
+    CHECK(!Parses(Replaced(good, "\"lexicon.db\"",
+                           string("\"") + badNames[i] + "\"")));
+
+  // size and hash
+  CHECK(!Parses(Replaced(good, "31457280", "0")));
+  CHECK(!Parses(Replaced(good, "31457280", "4294967296")));
+  CHECK(!Parses(Replaced(good, "31457280", "99999999999999999999999")));
+  CHECK(!Parses(Replaced(good, "31457280", "\"31457280\"")));
+  CHECK(!Parses(Replaced(good, "1111111111", "111111111")));
+  CHECK(!Parses(Replaced(good, "1111111111", "AAAAAAAAAA")));
+  CHECK(!Parses(Replaced(good, "1111111111", "gggggggggg")));
+
+  // probes
+  CHECK(!Parses(good.substr(0, good.find("[{\"layout\"")) + "[]}"));
+  CHECK(!Parses(Replaced(good, "\"su3cl3\"", "\"\"")));
+  CHECK(!Parses(Replaced(good, "\"su3cl3\"", "7")));
+
+  // JSON strictness
+  CHECK(!Parses(""));
+  CHECK(!Parses("[]"));
+  CHECK(!Parses("null"));
+  CHECK(!Parses(good + "x"));
+  CHECK(!Parses(good + good));
+  CHECK(!Parses(good.substr(0, good.size() - 1)));
+  CHECK(!Parses("\xef\xbb\xbf" + good));
+  CHECK(!Parses(Replaced(good, "{\"format\": 2,", "{\"format\": 2, \"format\": 2,")));
+  CHECK(!Parses(Replaced(good, "\"probes\"", "\"version\": \"2099.01.1\", \"probes\"")));
+  CHECK(!Parses(Replaced(good, "\\u4f60", "\\ud83d")));
+  CHECK(!Parses(Replaced(good, "\\u4f60", "\\u0000")));
+  CHECK(!Parses(Replaced(good, "\\u4f60", "\xff")));
+  CHECK(!Parses(Replaced(good, "\\u4f60", "\\x41")));
+  CHECK(!Parses(Replaced(good, "Standard", "Stan\ndard")));
+  CHECK(!Parses(string(70 * 1024, ' ') + good));
+  CHECK(!Parses(string(64, '[') + string(64, ']')));
+
+  int order = 0;
+  CHECK(CompareVersions("2027.01.3", "2027.01.3", &order) && order == 0);
+  CHECK(CompareVersions("2027.01.3", "2027.01.10", &order) && order < 0);
+  CHECK(CompareVersions("2027.02.1", "2027.01.10", &order) && order > 0);
+  CHECK(CompareVersions("2026.12.9", "2027.01.1", &order) && order < 0);
+  CHECK(!CompareVersions("dev", "2027.01.1", &order));
+  CHECK(!CompareVersions("2027.01.1", "", &order));
+}
+
+// --- install -----------------------------------------------------------------
+
+static void TestInstall(const fs::path& base) {
+  Store store(base / "install");
+  string error;
+
+  CHECK(!store.open(&error));
+  CHECK(!error.empty());
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(installer && !installer->hasUsablePackage());
+    CHECK(installer->installedVersion().empty());
+
+    // one installer at a time
+    CHECK(!Installer::Acquire(store.options(), &error));
+    CHECK(Contains(error, "install.lock"));
+  }
+
+  CHECK(store.install(Version("2027.01.3"), &error) == InstallStatus::Installed);
+  CHECK(store.probes.runs == 1);
+  CHECK(store.packages().size() == 1);
+  CHECK(!fs::exists(store.lastStaging));
+  const string name = store.packages()[0];
+  CHECK(name.compare(0, 10, "2027.01.3-") == 0 && name.size() == 22);
+  CHECK(store.current() == "{\"schema\": 1, \"package\": \"" + name + "\"}\n");
+  CHECK(store.highWater() ==
+        "{\"schema\": 1, \"version\": \"2027.01.3\", \"key_id\": \"2026a\"}\n");
+  CHECK(fs::exists(store.formatDirectory() / "packages" / name / kInUseLockName));
+  CHECK(fs::exists(store.formatDirectory() / "last-used"));
+
+  {
+    std::unique_ptr<ActivePackage> active = store.open(&error);
+    CHECK(active);
+    if (active) {
+      CHECK(active->format() == 2);
+      CHECK(active->name() == name);
+      CHECK(active->manifest().version == "2027.01.3");
+      CHECK(fs::exists(fs::u8path(active->pathForRole(kRoleLexiconDatabase))));
+      CHECK(fs::exists(fs::u8path(active->pathForRole(kRoleBigramStore))));
+      CHECK(active->pathForRole("other").empty());
+    }
+  }
+
+  // the same bytes again are not a second copy
+  CHECK(store.install(Version("2027.01.3")) == InstallStatus::AlreadyInstalled);
+  CHECK(store.packages().size() == 1);
+  CHECK(!fs::exists(store.lastStaging));
+
+  // a newer one replaces it, and the old one is gone at once when unused
+  CHECK(store.install(Version("2027.02.1")) == InstallStatus::Installed);
+  CHECK(store.packages().size() == 1);
+  CHECK(store.packages()[0].compare(0, 10, "2027.02.1-") == 0);
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(installer->hasUsablePackage());
+    CHECK(installer->installedVersion() == "2027.02.1");
+  }
+
+  // install() only ever touches its own staging directories
+  const fs::path outside = base / "outside";
+  BuildPackage(outside, Version("2027.03.1"));
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(installer->install(outside.u8string(), ManifestOrigin::Remote,
+                             &error) == InstallStatus::Failed);
+    CHECK(fs::exists(outside / "lexicon.db"));
+    CHECK(installer->install((store.formatDirectory() / "packages").u8string(),
+                             ManifestOrigin::Remote,
+                             &error) == InstallStatus::Failed);
+    CHECK(store.packages().size() == 1);
+    CHECK(installer->createStagingDirectory(3, &error).empty());
+  }
+
+  // no probe runner, no install
+  {
+    InstallerOptions options = store.options();
+    options.probes = 0;
+    std::unique_ptr<Installer> installer = Installer::Acquire(options);
+    const fs::path staging = fs::u8path(installer->createStagingDirectory(2));
+    BuildPackage(staging, Version("2027.03.1"));
+    CHECK(installer->install(staging.u8string(), ManifestOrigin::Remote,
+                             &error) == InstallStatus::Failed);
+    CHECK(!fs::exists(staging));
+    CHECK(store.packages()[0].compare(0, 10, "2027.02.1-") == 0);
+  }
+}
+
+static void TestManifestDecisions(const fs::path& base) {
+  Store store(base / "decisions");
+  const fs::path scratch = base / "decisions-scratch";
+  UpdatePolicy policy;
+  UpdatePolicy immediate;
+  immediate.minimumAgeSeconds = 0;
+  string error;
+  Manifest manifest;
+
+  const string first = BuildPackage(scratch / "a", Version("2027.01.3"));
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(installer->checkManifest(first, Sign(c_keyA, first), policy,
+                                   &manifest, &error) == ManifestDecision::Install);
+    CHECK(manifest.version == "2027.01.3");
+
+    // signature problems
+    CHECK(installer->checkManifest(first + " ", Sign(c_keyA, first), policy, 0,
+                                   &error) == ManifestDecision::Rejected);
+    CHECK(Contains(error, "signature"));
+    CHECK(installer->checkManifest(first, "", policy) ==
+          ManifestDecision::Rejected);
+    CHECK(installer->checkManifest(first, "not base64!", policy) ==
+          ManifestDecision::Rejected);
+    CHECK(installer->checkManifest(first, Sign(MakeKey("x", 'X'), first),
+                                   policy) == ManifestDecision::Rejected);
+    // signed by a trusted key, but not the one the manifest names
+    CHECK(installer->checkManifest(first, Sign(c_keyB, first), policy, 0,
+                                   &error) == ManifestDecision::Rejected);
+    CHECK(Contains(error, "signed by"));
+
+    // a correctly signed manifest can still be one this build must not take
+    const string dev = Replaced(first, "2027.01.3", "dev");
+    CHECK(installer->checkManifest(dev, Sign(c_keyA, dev), policy, 0, &error) ==
+          ManifestDecision::Rejected);
+    const string future = Replaced(first, "\"format\": 2", "\"format\": 3");
+    CHECK(installer->checkManifest(future, Sign(c_keyA, future), policy) ==
+          ManifestDecision::Rejected);
+  }
+
+  // the three-day gate
+  store.now = c_published + 2 * c_day;
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(installer->checkManifest(first, Sign(c_keyA, first), policy) ==
+          ManifestDecision::TooRecent);
+    CHECK(installer->checkManifest(first, Sign(c_keyA, first), immediate) ==
+          ManifestDecision::Install);
+  }
+  store.now = c_published + 10 * c_day;
+
+  CHECK(store.install(Version("2027.01.3")) == InstallStatus::Installed);
+  const string older = BuildPackage(scratch / "b", Version("2027.01.2"));
+  const string newer = BuildPackage(scratch / "c", Version("2027.01.10"));
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(installer->checkManifest(first, Sign(c_keyA, first), policy) ==
+          ManifestDecision::NotNewer);
+    CHECK(installer->checkManifest(older, Sign(c_keyA, older), policy, 0,
+                                   &error) == ManifestDecision::Rejected);
+    CHECK(Contains(error, "older"));
+    CHECK(installer->checkManifest(newer, Sign(c_keyA, newer), policy) ==
+          ManifestDecision::Install);
+  }
+
+  // a revoked key signs nothing any more
+  store.trust.revokedKeyIDs.push_back(c_keyA.id);
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(installer->checkManifest(newer, Sign(c_keyA, newer), policy) ==
+          ManifestDecision::Rejected);
+  }
+}
+
+static void TestRollback(const fs::path& base) {
+  Store store(base / "rollback");
+  string error;
+  CHECK(store.install(Version("2027.02.5")) == InstallStatus::Installed);
+  const string current = store.current();
+  const string mark = store.highWater();
+
+  CHECK(store.install(Version("2027.02.4"), &error) == InstallStatus::Rejected);
+  CHECK(Contains(error, "older"));
+  CHECK(!fs::exists(store.lastStaging));
+  CHECK(store.current() == current && store.highWater() == mark);
+  CHECK(store.packages().size() == 1);
+
+  // with the package and its pointer wiped, the mark alone still holds
+  fs::remove(store.formatDirectory() / "current.json");
+  fs::remove_all(store.formatDirectory() / "packages");
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(!installer->hasUsablePackage());
+  }
+  CHECK(store.install(Version("2027.02.4")) == InstallStatus::Rejected);
+  CHECK(store.install(Version("2026.12.9")) == InstallStatus::Rejected);
+  CHECK(!store.open());
+  // the same version is how a lost package comes back
+  CHECK(store.install(Version("2027.02.5")) == InstallStatus::Installed);
+
+  // with the mark wiped instead, the installed package stands in for it
+  fs::remove(store.formatDirectory() / "high-water.json");
+  CHECK(store.install(Version("2027.02.4")) == InstallStatus::Rejected);
+  WriteAll(store.formatDirectory() / "high-water.json", "{\"schema\": 1");
+  CHECK(store.install(Version("2027.02.4")) == InstallStatus::Rejected);
+  CHECK(store.install(Version("2027.02.6")) == InstallStatus::Installed);
+  CHECK(Contains(store.highWater(), "2027.02.6"));
+
+  // Key compromise: someone signs a huge version to block updates. The next
+  // app revokes that key, and the mark it left stops counting.
+  Store hijacked(base / "rollback-revoked");
+  CHECK(hijacked.install(Version("2999.12.1")) == InstallStatus::Installed);
+  PackageSpec honest = Version("2027.03.1");
+  honest.key = c_keyB;
+  CHECK(hijacked.install(honest) == InstallStatus::Rejected);
+  hijacked.trust.revokedKeyIDs.push_back(c_keyA.id);
+  CHECK(hijacked.install(Version("2999.12.2")) == InstallStatus::Rejected);
+  CHECK(hijacked.install(honest, &error) == InstallStatus::Installed);
+  CHECK(hijacked.packages().size() == 1);
+  CHECK(Contains(hijacked.highWater(), "\"2027.03.1\""));
+  CHECK(Contains(hijacked.highWater(), "\"2026b\""));
+  PackageSpec olderHonest = Version("2027.02.1");
+  olderHonest.key = c_keyB;
+  CHECK(hijacked.install(olderHonest) == InstallStatus::Rejected);
+}
+
+static void TestDamagedPackages(const fs::path& base) {
+  Store store(base / "damaged");
+  CHECK(store.install(Version("2027.01.1")) == InstallStatus::Installed);
+  const string current = store.current();
+  const string mark = store.highWater();
+
+  struct Case {
+    const char* expect;
+    PackageSpec spec;
+  };
+  vector<Case> cases;
+  const auto add = [&cases](const char* expect) -> PackageSpec& {
+    Case entry;
+    entry.expect = expect;
+    entry.spec.version = "2027.05.1";
+    cases.push_back(entry);
+    return cases.back().spec;
+  };
+
+  // files that do not match the signed manifest
+  add("sha256 mismatch").afterSigning = [](const fs::path& d) {
+    string bytes = ReadAll(d / "bigrams.ckb");
+    bytes[bytes.size() - 1] ^= 1;
+    WriteAll(d / "bigrams.ckb", bytes);
+  };
+  add("wrong size").afterSigning = [](const fs::path& d) {
+    WriteAll(d / "lexicon.db", ReadAll(d / "lexicon.db") + "x");
+  };
+  add("wrong size").afterSigning = [](const fs::path& d) {
+    fs::remove(d / "bigrams.ckb");
+  };
+  add("unexpected file").afterSigning = [](const fs::path& d) {
+    WriteAll(d / "lexicon.db-journal", "x");
+  };
+  add("unexpected file").afterSigning = [](const fs::path& d) {
+    fs::create_directories(d / "extra");
+  };
+  add("wrong size").afterSigning = [](const fs::path& d) {
+    // a link is not the file, whatever it points at
+    fs::path real = d;
+    real += "-real.db";
+    fs::rename(d / "lexicon.db", real);
+    std::error_code ec;
+    fs::create_symlink(real, d / "lexicon.db", ec);
+  };
+  add("signature").afterSigning = [](const fs::path& d) {
+    WriteAll(d / kManifestName, ReadAll(d / kManifestName) + " ");
+  };
+  add("manifest.json.sig").afterSigning = [](const fs::path& d) {
+    fs::remove(d / kSignatureName);
+  };
+  add("manifest.json").afterSigning = [](const fs::path& d) {
+    fs::remove(d / kManifestName);
+  };
+  add("signature").afterSigning = [](const fs::path& d) {
+    WriteAll(d / kSignatureName, "AAAA");
+  };
+
+  // correctly signed, but the content is not a package
+  add("bigrams.ckb").beforeManifest = [](const fs::path& d) {
+    string bytes = ReadAll(d / "bigrams.ckb");
+    // the last row now names an entry far past the end
+    bytes[bytes.size() - 1] = '\x7f';
+    WriteAll(d / "bigrams.ckb", bytes);
+  };
+  add("bigrams.ckb").beforeManifest = [](const fs::path& d) {
+    WriteAll(d / "bigrams.ckb", "CKB2 but not really");
+  };
+  add("not an SQLite database").beforeManifest = [](const fs::path& d) {
+    WriteAll(d / "lexicon.db", string(4096, 'x'));
+  };
+  add("integrity").beforeManifest = [](const fs::path& d) {
+    string bytes = ReadAll(d / "lexicon.db");
+    for (size_t i = 1024 + 100; i < bytes.size(); ++i) bytes[i] = '\x5a';
+    WriteAll(d / "lexicon.db", bytes);
+  };
+  add("rollback journal").beforeManifest = [](const fs::path& d) {
+    string bytes = ReadAll(d / "lexicon.db");
+    bytes[18] = bytes[19] = 2;
+    WriteAll(d / "lexicon.db", bytes);
+  };
+  add("schema_version").schemaVersion = "1";
+  add("pairing_id").pairingInDatabase = "";
+  add("pairing_id").pairingInDatabase = Hex("fedcba9876543210");
+  add("bigrams table").extraSQL = "CREATE TABLE bigrams (qstring, current)";
+  add("missing table parameters").extraSQL = "DROP TABLE parameters";
+  add("unigrams is empty").extraSQL = "DELETE FROM unigrams";
+  add("signed by").signer = c_keyB;
+  cases.back().spec.signerSet = true;
+  add("unsupported format").editManifest = [](const string& text) {
+    return Replaced(text, "\"format\": 2", "\"format\": 3");
+  };
+  add("version dev").version = "dev";
+
+  for (size_t i = 0; i < cases.size(); ++i) {
+    string error;
+    const InstallStatus status = store.install(cases[i].spec, &error);
+    if (status != InstallStatus::Rejected || !Contains(error, cases[i].expect))
+      std::cerr << "case " << i << " (" << cases[i].expect << "): " << error
+                << std::endl;
+    CHECK(status == InstallStatus::Rejected);
+    CHECK(Contains(error, cases[i].expect));
+    CHECK(!fs::exists(store.lastStaging));
+    CHECK(store.current() == current);
+    CHECK(store.highWater() == mark);
+    CHECK(store.packages().size() == 1);
+  }
+
+  // the engine's verdict is final, and it may not write into the package
+  string error;
+  store.probes.pass = false;
+  CHECK(store.install(Version("2027.05.1"), &error) == InstallStatus::Rejected);
+  CHECK(Contains(error, "probe failed"));
+  store.probes.pass = true;
+  store.probes.litter = "lexicon.db-journal";
+  CHECK(store.install(Version("2027.05.1"), &error) == InstallStatus::Rejected);
+  CHECK(Contains(error, "unexpected file"));
+  store.probes.litter.clear();
+  CHECK(store.current() == current && store.highWater() == mark);
+  CHECK(!fs::exists(store.lastStaging));
+
+  // and the store still takes a good package afterwards
+  CHECK(store.install(Version("2027.05.1")) == InstallStatus::Installed);
+  CHECK(store.packages().size() == 1);
+}
+
+static void TestInterruptedInstalls(const fs::path& base) {
+  Store store(base / "interrupted");
+  CHECK(store.install(Version("2027.01.1")) == InstallStatus::Installed);
+  const string current = store.current();
+  const fs::path staging = store.formatDirectory() / "staging";
+
+  // died while downloading: one leftover from long ago, one from just now
+  BuildPackage(staging / "old-download", Version("2027.02.1"));
+  BuildPackage(staging / "fresh-download", Version("2027.02.1"));
+  Age(staging / "old-download", 25);
+  // died while deleting a retired package
+  BuildPackage(staging / "trash-0011", Version("2026.12.1"));
+  // died between the move into packages/ and the pointer update
+  const string orphanManifest =
+      BuildPackage(store.formatDirectory() / "packages" / "pending",
+                   Version("2027.02.1"));
+  Manifest parsed;
+  CHECK(ParseManifest(orphanManifest, ManifestOrigin::Remote,
+                      SupportedFormats(), &parsed));
+  const string orphan = PackageDirectoryName(parsed, orphanManifest);
+  fs::rename(store.formatDirectory() / "packages" / "pending",
+             store.formatDirectory() / "packages" / orphan);
+  // died inside an atomic write
+  WriteAll(store.formatDirectory() / "current.json.tmp-0011", "{");
+  WriteAll(store.formatDirectory() / "high-water.json.tmp-0022", "{");
+  Age(store.formatDirectory() / "current.json.tmp-0011", 25);
+  // not a package at all
+  WriteAll(store.formatDirectory() / "packages" / "stray.txt", "x");
+
+  CHECK(store.packages().size() == 3);
+  // none of it is visible to an engine
+  {
+    std::unique_ptr<ActivePackage> active = store.open();
+    CHECK(active && active->manifest().version == "2027.01.1");
+  }
+
+  CleanupReport report;
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    installer->cleanup(&report);
+  }
+  CHECK(store.current() == current);
+  CHECK(store.packages().size() == 1);
+  CHECK(report.removed.size() == 2 && report.inUse.empty());
+  CHECK(!fs::exists(staging / "old-download"));
+  CHECK(fs::exists(staging / "fresh-download"));
+  CHECK(!fs::exists(staging / "trash-0011"));
+  CHECK(!fs::exists(store.formatDirectory() / "current.json.tmp-0011"));
+  CHECK(fs::exists(store.formatDirectory() / "high-water.json.tmp-0022"));
+
+  // the pointer names something that is not there
+  WriteAll(store.formatDirectory() / "current.json",
+            "{\"schema\": 1, \"package\": \"2027.09.1-0123456789ab\"}\n");
+  string error;
+  CHECK(!store.open(&error));
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(!installer->hasUsablePackage());
+    CHECK(installer->installedVersion().empty());
+  }
+  const char* const badPointers[] = {
+      "", "{", "[]", "{\"schema\": 2, \"package\": \"2027.01.1-0123456789ab\"}",
+      "{\"schema\": 1, \"package\": \"../../outside\"}",
+      "{\"schema\": 1, \"package\": \"2027.01.1\"}",
+      "{\"schema\": 1, \"package\": 7}"};
+  for (size_t i = 0; i < sizeof(badPointers) / sizeof(badPointers[0]); ++i) {
+    WriteAll(store.formatDirectory() / "current.json", badPointers[i]);
+    CHECK(!store.open());
+  }
+
+  // a package that lost a file is not usable, and reinstalling repairs it
+  CHECK(store.install(Version("2027.03.1")) == InstallStatus::Installed);
+  const fs::path package = store.formatDirectory() / "packages" / store.packages()[0];
+  fs::remove(package / "bigrams.ckb");
+  CHECK(!store.open(&error));
+  CHECK(Contains(error, "bigrams.ckb"));
+  CHECK(store.install(Version("2027.03.1")) == InstallStatus::Installed);
+  CHECK(store.open());
+  CHECK(store.packages().size() == 1);
+
+  // a manifest swapped inside an installed package no longer matches its name
+  WriteAll(package / kManifestName,
+            Replaced(ReadAll(package / kManifestName), "su3cl3", "su3cl4"));
+  CHECK(!store.open(&error));
+  CHECK(Contains(error, "does not match"));
+}
+
+static void TestCleanupWhileInUse(const fs::path& base) {
+  Store store(base / "in-use");
+  CHECK(store.install(Version("2027.01.1")) == InstallStatus::Installed);
+  const string first = store.packages()[0];
+
+  // an engine that loaded the first package and keeps running
+  std::unique_ptr<ActivePackage> engine = store.open();
+  CHECK(engine && engine->name() == first);
+  std::unique_ptr<ActivePackage> secondEngine = store.open();
+  CHECK(secondEngine);
+
+  CHECK(store.install(Version("2027.02.1")) == InstallStatus::Installed);
+  CHECK(store.packages().size() == 2);
+  CHECK(fs::exists(fs::u8path(engine->pathForRole(kRoleLexiconDatabase))));
+
+  // a new engine gets the new package while the old one keeps its files
+  {
+    std::unique_ptr<ActivePackage> fresh = store.open();
+    CHECK(fresh && fresh->manifest().version == "2027.02.1");
+  }
+
+  CleanupReport report;
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    installer->cleanup(&report);
+  }
+  CHECK(report.removed.empty());
+  CHECK(report.inUse.size() == 1 && report.inUse[0] == "f2/" + first);
+  CHECK(store.packages().size() == 2);
+
+  // every holder has to let go, not just one
+  engine.reset();
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    installer->cleanup(0);
+  }
+  CHECK(store.packages().size() == 2);
+
+  secondEngine.reset();
+  report = CleanupReport();
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    installer->cleanup(&report);
+  }
+  CHECK(report.removed.size() == 1 && report.removed[0] == "f2/" + first);
+  CHECK(store.packages().size() == 1);
+  CHECK(store.packages()[0].compare(0, 10, "2027.02.1-") == 0);
+  CHECK(fs::is_empty(store.formatDirectory() / "staging"));
+
+  // the current package is never a candidate, used or not
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    installer->cleanup(0);
+  }
+  CHECK(store.packages().size() == 1);
+  CHECK(store.open());
+}
+
+static void TestDevPackages(const fs::path& base) {
+  Store store(base / "dev");
+  string error;
+
+  // a release manifest cannot come in through the unsigned door
+  CHECK(store.install(Version("2027.01.1"), &error, ManifestOrigin::LocalDev) ==
+        InstallStatus::Rejected);
+  CHECK(store.packages().empty());
+
+  PackageSpec dev = Version("dev");
+  dev.afterSigning = [](const fs::path& d) { fs::remove(d / kSignatureName); };
+  CHECK(store.install(dev, &error, ManifestOrigin::LocalDev) ==
+        InstallStatus::Installed);
+  CHECK(store.packages().size() == 1);
+  CHECK(store.packages()[0].compare(0, 4, "dev-") == 0);
+  // a local build says nothing about which releases were seen
+  CHECK(!fs::exists(store.formatDirectory() / "high-water.json"));
+  {
+    std::unique_ptr<ActivePackage> active = store.open();
+    CHECK(active && active->manifest().isDev());
+  }
+
+  const fs::path scratch = base / "dev-scratch";
+  const string release = BuildPackage(scratch, Version("2027.01.1"));
+  UpdatePolicy policy;
+  UpdatePolicy replace;
+  replace.replaceDevPackage = true;
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(installer->installedVersion() == "dev");
+    CHECK(installer->checkManifest(release, Sign(c_keyA, release), policy) ==
+          ManifestDecision::NotNewer);
+    CHECK(installer->checkManifest(release, Sign(c_keyA, release), replace) ==
+          ManifestDecision::Install);
+  }
+
+  // once a release is current, the dev build stays until its owner removes it
+  CHECK(store.install(Version("2027.01.1")) == InstallStatus::Installed);
+  CHECK(store.packages().size() == 2);
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    installer->cleanup(0);
+  }
+  CHECK(store.packages().size() == 2);
+  {
+    std::unique_ptr<ActivePackage> active = store.open();
+    CHECK(active && active->manifest().version == "2027.01.1");
+  }
+}
+
+static void TestFormatDirectories(const fs::path& base) {
+  Store store(base / "formats");
+  CHECK(store.install(Version("2027.01.1")) == InstallStatus::Installed);
+
+  // a lexicon left by an engine that read format 1
+  const fs::path old = store.root / "f1";
+  const fs::path oldPackage = old / "packages" / "2026.11.1-0123456789ab";
+  fs::create_directories(oldPackage);
+  WriteAll(oldPackage / "lexicon.db", "old");
+  WriteAll(oldPackage / kInUseLockName, "");
+  fs::create_directories(store.root / "notes");
+
+  const auto clean = [&store]() {
+    std::unique_ptr<Installer> installer = store.acquire();
+    installer->cleanup(0);
+  };
+
+  // no record of use: the clock starts now
+  clean();
+  CHECK(fs::exists(oldPackage / "lexicon.db"));
+  CHECK(fs::exists(old / "last-used"));
+
+  store.now += 29 * c_day;
+  clean();
+  CHECK(fs::exists(oldPackage / "lexicon.db"));
+
+  // past thirty days, but an old engine still holds it
+  store.now += 2 * c_day;
+#if !defined(_WIN32)
+  {
+    const int fd = ::open((oldPackage / kInUseLockName).c_str(), O_RDONLY);
+    CHECK(fd >= 0 && flock(fd, LOCK_SH | LOCK_NB) == 0);
+    CleanupReport report;
+    {
+      std::unique_ptr<Installer> installer = store.acquire();
+      installer->cleanup(&report);
+    }
+    CHECK(report.inUse.size() == 1);
+    CHECK(fs::exists(oldPackage / "lexicon.db"));
+    ::close(fd);
+  }
+#endif
+  clean();
+  CHECK(!fs::exists(old));
+  CHECK(fs::exists(store.root / "notes"));
+  // our own format is used, so it stays however much time passes
+  store.now += 400 * c_day;
+  clean();
+  CHECK(store.open());
+
+  CHECK(ReadAll(store.formatDirectory() / "last-used") ==
+        std::to_string(store.now) + "\n");
+}
+
+static void TestRandomDamage(const fs::path& base) {
+  // No truncation or bit flip of a manifest may crash the parser or pass the
+  // signature; ASan and UBSan are what make the first half meaningful.
+  const fs::path scratch = base / "fuzz";
+  const string manifest = BuildPackage(scratch, Version("2027.01.3"));
+  const string signature = Sign(c_keyA, manifest);
+  Store store(base / "fuzz-store");
+  std::unique_ptr<Installer> installer = store.acquire();
+  UpdatePolicy policy;
+
+  for (size_t length = 0; length < manifest.size(); length += 3) {
+    Manifest parsed;
+    ParseManifest(manifest.substr(0, length), ManifestOrigin::Remote,
+                  SupportedFormats(), &parsed);
+    CHECK(installer->checkManifest(manifest.substr(0, length), signature,
+                                   policy) == ManifestDecision::Rejected);
+  }
+  unsigned seed = 12345;
+  for (int round = 0; round < 2000; ++round) {
+    string damaged = manifest;
+    seed = seed * 1103515245u + 12345u;
+    const size_t at = (seed >> 8) % damaged.size();
+    seed = seed * 1103515245u + 12345u;
+    damaged[at] = (char)(damaged[at] ^ (1u << ((seed >> 8) % 8)));
+    Manifest parsed;
+    ParseManifest(damaged, ManifestOrigin::Remote, SupportedFormats(), &parsed);
+    CHECK(installer->checkManifest(damaged, signature, policy) ==
+          ManifestDecision::Rejected);
+  }
+  // the last character is only the line break
+  for (size_t length = 0; length + 1 < signature.size(); ++length)
+    CHECK(installer->checkManifest(manifest, signature.substr(0, length),
+                                   policy) == ManifestDecision::Rejected);
+  CHECK(installer->checkManifest(manifest, signature, policy) ==
+        ManifestDecision::Install);
+}
+
+// --- main --------------------------------------------------------------------
+
+static int VerifyCommand(const string& pointHex, const string& manifestPath,
+                         const string& signaturePath) {
+  PublicKey key;
+  key.keyID = "cli";
+  key.pointHex = pointHex;
+  TrustStore trust;
+  trust.keys.push_back(key);
+  string error;
+  if (VerifyManifestSignature(ReadAll(fs::u8path(manifestPath)),
+                              ReadAll(fs::u8path(signaturePath)), trust, 0,
+                              &error)) {
+    std::cout << "verified" << std::endl;
+    return 0;
+  }
+  std::cout << error << std::endl;
+  return 1;
+}
+
+int main(int argc, char** argv) {
+  if (argc == 5 && string(argv[1]) == "--verify")
+    return VerifyCommand(argv[2], argv[3], argv[4]);
+
+  const fs::path base = fs::u8path(argc > 1 ? argv[1] : ".") / "lexicon-package";
+  fs::remove_all(base);
+  fs::create_directories(base);
+
+  TestSHA256();
+  TestEncodings();
+  TestPlatformSignature();
+  TestManifest();
+  TestInstall(base);
+  TestManifestDecisions(base);
+  TestRollback(base);
+  TestDamagedPackages(base);
+  TestInterruptedInstalls(base);
+  TestCleanupWhileInUse(base);
+  TestDevPackages(base);
+  TestFormatDirectories(base);
+  TestRandomDamage(base);
+
+  if (failures) return 1;
+  std::cout << "LexiconPackageTests passed." << std::endl;
+  return 0;
+}
