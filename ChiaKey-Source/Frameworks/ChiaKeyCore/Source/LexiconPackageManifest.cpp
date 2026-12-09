@@ -5,7 +5,6 @@
 #include <cstring>
 #include <map>
 
-#include "ChiaKeyCore/LexiconPackage.h"
 #include "LexiconPackageInternal.h"
 
 namespace ChiaKey {
@@ -16,8 +15,6 @@ const char* const kSignatureName = "manifest.json.sig";
 const char* const kInUseLockName = "in-use.lock";
 const char* const kRoleLexiconDatabase = "lexicon-db";
 const char* const kRoleBigramStore = "bigram-store";
-
-namespace Internal {
 
 bool Fail(std::string* error, const std::string& message) {
   if (error) *error = message;
@@ -298,26 +295,6 @@ bool ParseJSON(const std::string& text, JSONValue* value) {
   return JSONParser(text).parseDocument(value);
 }
 
-std::string QuoteJSON(const std::string& text) {
-  static const char digits[] = "0123456789abcdef";
-  std::string out = "\"";
-  for (std::size_t i = 0; i < text.size(); ++i) {
-    const unsigned char c = (unsigned char)text[i];
-    if (c == '"' || c == '\\') {
-      out.push_back('\\');
-      out.push_back((char)c);
-    } else if (c < 0x20) {
-      out += "\\u00";
-      out.push_back(digits[c >> 4]);
-      out.push_back(digits[c & 15]);
-    } else {
-      out.push_back((char)c);
-    }
-  }
-  out.push_back('"');
-  return out;
-}
-
 bool IsSafeToken(const std::string& text, std::size_t maximumLength) {
   if (text.empty() || text.size() > maximumLength || text[0] == '.' ||
       text[0] == '-')
@@ -417,10 +394,6 @@ bool ParseTimestamp(const std::string& text, std::int64_t* epoch) {
   return true;
 }
 
-}  // namespace Internal
-
-using namespace Internal;
-
 // --- manifest ----------------------------------------------------------------
 
 bool Manifest::isDev() const { return version == "dev"; }
@@ -466,6 +439,7 @@ bool ParseManifest(const std::string& bytes, ManifestOrigin origin,
     return Fail(error, "manifest: not a JSON object");
 
   Manifest result;
+  std::string publishedAt;
 
   // The format gate comes first: the other rules belong to a format.
   std::uint64_t format;
@@ -478,7 +452,7 @@ bool ParseManifest(const std::string& bytes, ManifestOrigin origin,
   result.format = (int)format;
 
   if (!StringMember(root, "version", &result.version, error) ||
-      !StringMember(root, "published_at", &result.publishedAt, error) ||
+      !StringMember(root, "published_at", &publishedAt, error) ||
       !StringMember(root, "key_id", &result.keyID, error))
     return false;
 
@@ -493,7 +467,7 @@ bool ParseManifest(const std::string& bytes, ManifestOrigin origin,
     return Fail(error, "manifest: a local package must be version dev");
   }
 
-  if (!ParseTimestamp(result.publishedAt, &result.publishedAtEpoch))
+  if (!ParseTimestamp(publishedAt, &result.publishedAtEpoch))
     return Fail(error, "manifest: bad published_at");
   if (!IsSafeToken(result.keyID, 32)) return Fail(error, "manifest: bad key_id");
 
@@ -572,7 +546,7 @@ bool CompareVersions(const std::string& left, const std::string& right,
 
 std::string PackageDirectoryName(const Manifest& manifest,
                                  const std::string& manifestBytes) {
-  return manifest.version + "-" + SHA256::Hex(manifestBytes).substr(0, 12);
+  return manifest.version + "-" + SHA256Hex(manifestBytes).substr(0, 12);
 }
 
 }  // namespace LexiconV2

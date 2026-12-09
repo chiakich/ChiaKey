@@ -162,6 +162,9 @@ if(BUILD_TESTING)
     add_executable(chiakey_lexicon_package_tests
         "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests/LexiconPackageTests.cpp")
     target_link_libraries(chiakey_lexicon_package_tests PRIVATE chiakey_core)
+    # the internal header: the tests reach below the public API
+    target_include_directories(chiakey_lexicon_package_tests PRIVATE
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source")
     add_test(NAME chiakey_lexicon_package
         COMMAND chiakey_lexicon_package_tests "${CMAKE_CURRENT_BINARY_DIR}")
 

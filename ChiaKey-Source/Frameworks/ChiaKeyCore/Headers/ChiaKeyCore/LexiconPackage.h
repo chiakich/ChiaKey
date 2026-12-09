@@ -1,15 +1,15 @@
 //
 // LexiconPackage.h
 //
-// V2 lexicon packages: manifest, signature, verification, and the on-disk
-// store shared by macOS and Windows. Rules: Docs/LexiconV2Contract.md.
-// Nothing here downloads; a caller fills a staging directory and installs it.
+// V2 lexicon packages on disk, shared by macOS and Windows. An engine reads
+// the active one through ActivePackage; an installer process verifies,
+// installs and cleans up through Installer. Rules: Docs/LexiconV2Contract.md.
+// Nothing here downloads: a caller fills a staging directory and installs it.
 //
 
 #ifndef ChiaKeyCore_LexiconPackage_h
 #define ChiaKeyCore_LexiconPackage_h
 
-#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -18,13 +18,8 @@
 namespace ChiaKey {
 namespace LexiconV2 {
 
-extern const char* const kManifestName;        // manifest.json
-extern const char* const kSignatureName;       // manifest.json.sig
-extern const char* const kInUseLockName;       // in-use.lock
-extern const char* const kRoleLexiconDatabase; // lexicon-db
-extern const char* const kRoleBigramStore;     // bigram-store
-
-// --- manifest ----------------------------------------------------------------
+extern const char* const kRoleLexiconDatabase;  // lexicon-db
+extern const char* const kRoleBigramStore;      // bigram-store
 
 struct ManifestFile {
   std::string role;
@@ -41,8 +36,8 @@ struct ManifestProbe {
 
 struct Manifest {
   int format = 0;
+  // YYYY.MM.N, or "dev" for a local build
   std::string version;
-  std::string publishedAt;
   // seconds since 1970-01-01T00:00:00Z
   std::int64_t publishedAtEpoch = 0;
   std::string keyID;
@@ -54,46 +49,39 @@ struct Manifest {
   const ManifestFile* fileForRole(const std::string& role) const;
 };
 
-enum class ManifestOrigin {
-  Remote,     // "dev" is rejected
-  LocalDev,   // only "dev" is accepted
-  Installed   // either; for reading a package already on disk
-};
-
+// The package formats this build reads.
 std::vector<int> SupportedFormats();
 
-bool ParseManifest(const std::string& bytes, ManifestOrigin origin,
-                   const std::vector<int>& supportedFormats, Manifest* manifest,
-                   std::string* error = nullptr);
+// --- reading -----------------------------------------------------------------
 
-// YYYY.MM.N compared number by number. False when either is not a release
-// version, "dev" included.
-bool CompareVersions(const std::string& left, const std::string& right,
-                     int* order);
-
-// <version>-<first 12 hex of the manifest's SHA-256>
-std::string PackageDirectoryName(const Manifest& manifest,
-                                 const std::string& manifestBytes);
-
-// --- hashing and signature ---------------------------------------------------
-
-class SHA256 {
+// What an engine loads. Holds the package's shared in-use lock for as long as
+// it lives, which is what keeps a cleanup from deleting the files.
+class ActivePackage {
  public:
-  SHA256();
-  void update(const void* data, std::size_t length);
-  // 32 bytes; the object is spent afterwards
-  std::string finish();
+  // Highest supported format with a usable package; null when there is none.
+  // Writes nothing, so it is safe in hosts with no write access to root.
+  static std::unique_ptr<ActivePackage> Open(
+      const std::string& root, const std::vector<int>& supportedFormats,
+      std::string* error = nullptr);
 
-  static std::string Hex(const std::string& bytes);
-  static std::string HexOfDigest(const std::string& digest);
+  ~ActivePackage();
+
+  ActivePackage(const ActivePackage&) = delete;
+  ActivePackage& operator=(const ActivePackage&) = delete;
+
+  // the directory under packages/: <version>-<manifest hash prefix>
+  const std::string& name() const;
+  const Manifest& manifest() const;
+  // empty when the role is absent
+  std::string pathForRole(const std::string& role) const;
 
  private:
-  void compress(const unsigned char* block);
-  std::uint32_t state_[8];
-  std::uint64_t length_;
-  unsigned char buffer_[64];
-  std::size_t buffered_;
+  class Impl;
+  explicit ActivePackage(std::unique_ptr<Impl> impl);
+  std::unique_ptr<Impl> impl_;
 };
+
+// --- installing --------------------------------------------------------------
 
 struct PublicKey {
   std::string keyID;
@@ -111,33 +99,11 @@ struct TrustStore {
 // The keys this build ships with.
 const TrustStore& BuiltInTrustStore();
 
-// The curve arithmetic, which is the platform's. Everything around it (DER,
-// base64, key selection) is shared so both platforms accept the same inputs.
-class SignatureVerifier {
- public:
-  virtual ~SignatureVerifier() {}
-  // point: 65 bytes; digest, r, s: 32 bytes each, big-endian
-  virtual bool verify(const std::string& point, const std::string& digest,
-                      const std::string& r, const std::string& s) = 0;
-};
-
-SignatureVerifier& PlatformSignatureVerifier();
-
-bool DecodeBase64(const std::string& text, std::string* bytes);
-bool DecodeHex(const std::string& hex, std::string* bytes);
-// Strict DER: one minimal encoding per signature.
-bool ParseSignatureDER(const std::string& der, std::string* r, std::string* s);
-std::string EncodeSignatureDER(const std::string& r, const std::string& s);
-
-// Tries every key that is not revoked and reports the one that verified, so
-// the manifest is not parsed before its signature holds.
-bool VerifyManifestSignature(const std::string& manifestBytes,
-                             const std::string& signatureText,
-                             const TrustStore& trust, std::string* keyID,
-                             std::string* error = nullptr,
-                             SignatureVerifier* verifier = nullptr);
-
-// --- package verification ----------------------------------------------------
+// ECDSA P-256 over a SHA-256 digest. point is 65 bytes; digest, r and s are
+// 32 bytes each, big-endian.
+typedef bool (*SignatureCheck)(const std::string& point,
+                               const std::string& digest, const std::string& r,
+                               const std::string& s);
 
 // Loads a staged package with the real engine and runs manifest.probes.
 class ProbeRunner {
@@ -147,57 +113,16 @@ class ProbeRunner {
                    const Manifest& manifest, std::string* error) = 0;
 };
 
-// Sizes and hashes of every listed file, and nothing else in the directory.
-bool VerifyPackageFiles(const std::string& directory, const Manifest& manifest,
-                        std::string* error = nullptr);
-
-// bigrams.ckb in full, the SQLite sanity checks, and the pairing between them.
-bool VerifyPackageStructure(const std::string& directory,
-                            const Manifest& manifest,
-                            std::string* error = nullptr);
-
-// --- reading the active package ----------------------------------------------
-
-// What an engine loads. Holds the package's shared in-use lock for as long as
-// it lives, which is what keeps a cleanup from deleting the files.
-class ActivePackage {
- public:
-  // Highest supported format with a usable package; null when there is none.
-  // Read-only: safe for hosts that may not write under root.
-  static std::unique_ptr<ActivePackage> Open(
-      const std::string& root, const std::vector<int>& supportedFormats,
-      std::string* error = nullptr);
-
-  ~ActivePackage();
-
-  ActivePackage(const ActivePackage&) = delete;
-  ActivePackage& operator=(const ActivePackage&) = delete;
-
-  int format() const;
-  const std::string& name() const;
-  const std::string& directory() const;
-  const Manifest& manifest() const;
-  // empty when the role is absent
-  std::string pathForRole(const std::string& role) const;
-
- private:
-  class Impl;
-  explicit ActivePackage(std::unique_ptr<Impl> impl);
-  std::unique_ptr<Impl> impl_;
-};
-
-// --- installing --------------------------------------------------------------
-
 struct InstallerOptions {
   // .../LexiconV2
   std::string root;
   std::vector<int> supportedFormats = SupportedFormats();
-  // null: BuiltInTrustStore()
-  const TrustStore* trust = nullptr;
-  // null: PlatformSignatureVerifier()
-  SignatureVerifier* verifier = nullptr;
   // required to install
   ProbeRunner* probes = nullptr;
+  // null: BuiltInTrustStore()
+  const TrustStore* trust = nullptr;
+  // null: the platform's ECDSA. Tests substitute their own.
+  SignatureCheck verifySignature = nullptr;
   // seconds since the epoch; 0 reads the clock
   std::int64_t now = 0;
 };
@@ -211,9 +136,9 @@ struct UpdatePolicy {
 
 enum class ManifestDecision {
   Install,
-  NotNewer,   // valid, and what is installed is as new
+  NotNewer,   // valid, but no newer than what this machine has had
   TooRecent,  // valid, but younger than the policy allows
-  Rejected    // signature, format, content or rollback
+  Rejected    // signature, format or content
 };
 
 enum class InstallStatus { Installed, AlreadyInstalled, Rejected, Failed };
@@ -226,7 +151,7 @@ struct CleanupReport {
 
 // Holds install.lock from Acquire() to destruction. Only installer processes
 // create one: the input method and Preferences on macOS, the background
-// updater on Windows. Hosts that load the engine use ActivePackage instead.
+// updater on Windows.
 class Installer {
  public:
   // Null when another installer holds the lock; give this round up.
@@ -238,10 +163,8 @@ class Installer {
   Installer(const Installer&) = delete;
   Installer& operator=(const Installer&) = delete;
 
-  // No usable package: the caller skips its daily throttle and passes a
-  // policy with minimumAgeSeconds = 0.
-  bool hasUsablePackage() const;
-  // empty when nothing is installed
+  // Empty when there is no usable package. The caller then skips its daily
+  // throttle and checks with minimumAgeSeconds = 0.
   std::string installedVersion() const;
 
   // For a manifest just fetched, before any data file is downloaded.
@@ -251,17 +174,23 @@ class Installer {
                                  Manifest* manifest = nullptr,
                                  std::string* error = nullptr);
 
-  // A fresh directory under f<format>/staging for one install. The caller
-  // writes manifest.json, manifest.json.sig and the data files into it.
+  // A fresh directory for one install. The caller writes manifest.json,
+  // manifest.json.sig and the data files into it, then passes it back.
   std::string createStagingDirectory(int format, std::string* error = nullptr);
 
-  // Verifies everything again from the files in stagingDirectory, activates
-  // the package, then cleans up. The directory is gone afterwards either way.
+  // Verifies everything from the files in the staging directory, the
+  // signature included, activates the package, then cleans up. The directory
+  // is gone afterwards either way.
   InstallStatus install(const std::string& stagingDirectory,
-                        ManifestOrigin origin, std::string* error = nullptr);
+                        std::string* error = nullptr);
+
+  // A local build: its manifest must be version "dev". No signature and no
+  // rollback check; every other check is the same.
+  InstallStatus installDev(const std::string& stagingDirectory,
+                           std::string* error = nullptr);
 
   // Removes every package that is not current and not in use, stale staging
-  // leftovers, and format directories no engine has used for 30 days.
+  // leftovers, and format directories unused for 30 days.
   void cleanup(CleanupReport* report = nullptr);
 
  private:

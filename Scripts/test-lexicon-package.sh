@@ -16,6 +16,7 @@ clang++ \
   -fsanitize=address,undefined \
   -fno-sanitize-recover=undefined \
   -I"$CORE_DIR/Headers" \
+  -I"$CORE_DIR/Source" \
   -I"$SOURCE_DIR/Frameworks/Manjusri/Headers" \
   "$CORE_DIR/Tests/LexiconPackageTests.cpp" \
   "$CORE_DIR/Source/LexiconPackageManifest.cpp" \

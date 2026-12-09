@@ -19,13 +19,10 @@
 
 #include <cstring>
 
-#include "ChiaKeyCore/LexiconPackage.h"
 #include "LexiconPackageInternal.h"
 
 namespace ChiaKey {
 namespace LexiconV2 {
-
-using namespace Internal;
 
 // --- SHA-256 (FIPS 180-4) ----------------------------------------------------
 
@@ -138,22 +135,22 @@ std::string SHA256::finish() {
   return digest;
 }
 
-std::string SHA256::HexOfDigest(const std::string& digest) {
+std::string ToHex(const std::string& bytes) {
   static const char digits[] = "0123456789abcdef";
   std::string hex;
-  hex.reserve(digest.size() * 2);
-  for (std::size_t i = 0; i < digest.size(); ++i) {
-    const unsigned char c = (unsigned char)digest[i];
+  hex.reserve(bytes.size() * 2);
+  for (std::size_t i = 0; i < bytes.size(); ++i) {
+    const unsigned char c = (unsigned char)bytes[i];
     hex.push_back(digits[c >> 4]);
     hex.push_back(digits[c & 15]);
   }
   return hex;
 }
 
-std::string SHA256::Hex(const std::string& bytes) {
+std::string SHA256Hex(const std::string& bytes) {
   SHA256 hash;
   hash.update(bytes.data(), bytes.size());
-  return HexOfDigest(hash.finish());
+  return ToHex(hash.finish());
 }
 
 // --- encodings ---------------------------------------------------------------
@@ -314,119 +311,104 @@ const TrustStore& BuiltInTrustStore() {
 
 // --- platform verifier -------------------------------------------------------
 
-namespace {
-
 #if defined(_WIN32)
 
-class PlatformVerifier : public SignatureVerifier {
- public:
-  bool verify(const std::string& point, const std::string& digest,
-              const std::string& r, const std::string& s) override {
-    if (point.size() != 65 || point[0] != 0x04 || digest.size() != 32 ||
-        r.size() != 32 || s.size() != 32)
-      return false;
+bool PlatformVerifySignature(const std::string& point,
+                             const std::string& digest, const std::string& r,
+                             const std::string& s) {
+  if (point.size() != 65 || point[0] != 0x04 || digest.size() != 32 ||
+      r.size() != 32 || s.size() != 32)
+    return false;
 
-    BCRYPT_ALG_HANDLE algorithm = nullptr;
-    if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_ECDSA_P256_ALGORITHM,
-                                    nullptr, 0) != 0)
-      return false;
+  BCRYPT_ALG_HANDLE algorithm = nullptr;
+  if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_ECDSA_P256_ALGORITHM,
+                                  nullptr, 0) != 0)
+    return false;
 
-    std::string blob(sizeof(BCRYPT_ECCKEY_BLOB), '\0');
-    BCRYPT_ECCKEY_BLOB header;
-    header.dwMagic = BCRYPT_ECDSA_PUBLIC_P256_MAGIC;
-    header.cbKey = 32;
-    std::memcpy(&blob[0], &header, sizeof(header));
-    blob.append(point, 1, 64);
+  std::string blob(sizeof(BCRYPT_ECCKEY_BLOB), '\0');
+  BCRYPT_ECCKEY_BLOB header;
+  header.dwMagic = BCRYPT_ECDSA_PUBLIC_P256_MAGIC;
+  header.cbKey = 32;
+  std::memcpy(&blob[0], &header, sizeof(header));
+  blob.append(point, 1, 64);
 
-    bool verified = false;
-    BCRYPT_KEY_HANDLE key = nullptr;
-    if (BCryptImportKeyPair(algorithm, nullptr, BCRYPT_ECCPUBLIC_BLOB, &key,
-                            reinterpret_cast<PUCHAR>(&blob[0]),
-                            (ULONG)blob.size(), 0) == 0) {
-      // CNG takes the fixed-width r || s form, not DER
-      std::string signature = r + s;
-      std::string hash = digest;
-      verified = BCryptVerifySignature(
-                     key, nullptr, reinterpret_cast<PUCHAR>(&hash[0]),
-                     (ULONG)hash.size(),
-                     reinterpret_cast<PUCHAR>(&signature[0]),
-                     (ULONG)signature.size(), 0) == 0;
-      BCryptDestroyKey(key);
-    }
-    BCryptCloseAlgorithmProvider(algorithm, 0);
-    return verified;
+  bool verified = false;
+  BCRYPT_KEY_HANDLE key = nullptr;
+  if (BCryptImportKeyPair(algorithm, nullptr, BCRYPT_ECCPUBLIC_BLOB, &key,
+                          reinterpret_cast<PUCHAR>(&blob[0]),
+                          (ULONG)blob.size(), 0) == 0) {
+    // CNG takes the fixed-width r || s form, not DER
+    std::string signature = r + s;
+    std::string hash = digest;
+    verified = BCryptVerifySignature(
+                   key, nullptr, reinterpret_cast<PUCHAR>(&hash[0]),
+                   (ULONG)hash.size(),
+                   reinterpret_cast<PUCHAR>(&signature[0]),
+                   (ULONG)signature.size(), 0) == 0;
+    BCryptDestroyKey(key);
   }
-};
+  BCryptCloseAlgorithmProvider(algorithm, 0);
+  return verified;
+}
 
 #elif defined(__APPLE__)
 
-class PlatformVerifier : public SignatureVerifier {
- public:
-  bool verify(const std::string& point, const std::string& digest,
-              const std::string& r, const std::string& s) override {
-    if (point.size() != 65 || point[0] != 0x04 || digest.size() != 32 ||
-        r.size() != 32 || s.size() != 32)
-      return false;
+bool PlatformVerifySignature(const std::string& point,
+                             const std::string& digest, const std::string& r,
+                             const std::string& s) {
+  if (point.size() != 65 || point[0] != 0x04 || digest.size() != 32 ||
+      r.size() != 32 || s.size() != 32)
+    return false;
 
-    const void* keys[] = {kSecAttrKeyType, kSecAttrKeyClass};
-    const void* values[] = {kSecAttrKeyTypeECSECPrimeRandom,
-                            kSecAttrKeyClassPublic};
-    CFDictionaryRef attributes = CFDictionaryCreate(
-        kCFAllocatorDefault, keys, values, 2, &kCFTypeDictionaryKeyCallBacks,
-        &kCFTypeDictionaryValueCallBacks);
-    CFDataRef pointData =
-        CFDataCreate(kCFAllocatorDefault,
-                     reinterpret_cast<const UInt8*>(point.data()),
-                     (CFIndex)point.size());
-    SecKeyRef key = SecKeyCreateWithData(pointData, attributes, nullptr);
-    CFRelease(pointData);
-    CFRelease(attributes);
-    if (!key) return false;
+  const void* keys[] = {kSecAttrKeyType, kSecAttrKeyClass};
+  const void* values[] = {kSecAttrKeyTypeECSECPrimeRandom,
+                          kSecAttrKeyClassPublic};
+  CFDictionaryRef attributes = CFDictionaryCreate(
+      kCFAllocatorDefault, keys, values, 2, &kCFTypeDictionaryKeyCallBacks,
+      &kCFTypeDictionaryValueCallBacks);
+  CFDataRef pointData =
+      CFDataCreate(kCFAllocatorDefault,
+                   reinterpret_cast<const UInt8*>(point.data()),
+                   (CFIndex)point.size());
+  SecKeyRef key = SecKeyCreateWithData(pointData, attributes, nullptr);
+  CFRelease(pointData);
+  CFRelease(attributes);
+  if (!key) return false;
 
-    const std::string der = EncodeSignatureDER(r, s);
-    CFDataRef digestData =
-        CFDataCreate(kCFAllocatorDefault,
-                     reinterpret_cast<const UInt8*>(digest.data()),
-                     (CFIndex)digest.size());
-    CFDataRef signatureData = CFDataCreate(
-        kCFAllocatorDefault, reinterpret_cast<const UInt8*>(der.data()),
-        (CFIndex)der.size());
-    CFErrorRef failure = nullptr;
-    const bool verified =
-        SecKeyVerifySignature(key, kSecKeyAlgorithmECDSASignatureDigestX962SHA256,
-                              digestData, signatureData, &failure);
-    if (failure) CFRelease(failure);
-    CFRelease(signatureData);
-    CFRelease(digestData);
-    CFRelease(key);
-    return verified;
-  }
-};
+  const std::string der = EncodeSignatureDER(r, s);
+  CFDataRef digestData =
+      CFDataCreate(kCFAllocatorDefault,
+                   reinterpret_cast<const UInt8*>(digest.data()),
+                   (CFIndex)digest.size());
+  CFDataRef signatureData = CFDataCreate(
+      kCFAllocatorDefault, reinterpret_cast<const UInt8*>(der.data()),
+      (CFIndex)der.size());
+  CFErrorRef failure = nullptr;
+  const bool verified =
+      SecKeyVerifySignature(key, kSecKeyAlgorithmECDSASignatureDigestX962SHA256,
+                            digestData, signatureData, &failure);
+  if (failure) CFRelease(failure);
+  CFRelease(signatureData);
+  CFRelease(digestData);
+  CFRelease(key);
+  return verified;
+}
 
 #else
 
 // No system ECDSA to call: every signature fails rather than pass unchecked.
-class PlatformVerifier : public SignatureVerifier {
- public:
-  bool verify(const std::string&, const std::string&, const std::string&,
-              const std::string&) override {
-    return false;
-  }
-};
+bool PlatformVerifySignature(const std::string&, const std::string&,
+                             const std::string&, const std::string&) {
+  return false;
+}
 
 #endif
 
-}  // namespace
-
-SignatureVerifier& PlatformSignatureVerifier() {
-  static PlatformVerifier verifier;
-  return verifier;
-}
-
 bool VerifyManifestSignature(const std::string& manifestBytes,
                              const std::string& signatureText,
-                             const TrustStore& trust, std::string* keyID,
-                             std::string* error, SignatureVerifier* verifier) {
+                             const TrustStore& trust,
+                             SignatureCheck check, std::string* keyID,
+                             std::string* error) {
   if (manifestBytes.empty() || manifestBytes.size() > c_maxManifestSize)
     return Fail(error, "signature: bad manifest size");
   if (signatureText.empty() || signatureText.size() > c_maxSignatureSize)
@@ -442,7 +424,7 @@ bool VerifyManifestSignature(const std::string& manifestBytes,
   hash.update(manifestBytes.data(), manifestBytes.size());
   const std::string digest = hash.finish();
 
-  if (!verifier) verifier = &PlatformSignatureVerifier();
+  if (!check) check = &PlatformVerifySignature;
   for (std::size_t i = 0; i < trust.keys.size(); ++i) {
     const PublicKey& key = trust.keys[i];
     if (trust.isRevoked(key.keyID)) continue;
@@ -450,7 +432,7 @@ bool VerifyManifestSignature(const std::string& manifestBytes,
     if (!DecodeHex(key.pointHex, &point) || point.size() != 65 ||
         point[0] != 0x04)
       continue;
-    if (verifier->verify(point, digest, r, s)) {
+    if (check(point, digest, r, s)) {
       if (keyID) *keyID = key.keyID;
       return true;
     }

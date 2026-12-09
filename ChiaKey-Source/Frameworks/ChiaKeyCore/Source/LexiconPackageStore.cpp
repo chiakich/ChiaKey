@@ -27,18 +27,17 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <random>
 #include <set>
 #include <sstream>
 
 #include "BigramStore.h"
-#include "ChiaKeyCore/LexiconPackage.h"
 #include "LexiconPackageInternal.h"
 
 namespace ChiaKey {
 namespace LexiconV2 {
 
-using namespace Internal;
 namespace fs = std::filesystem;
 
 namespace {
@@ -169,8 +168,15 @@ bool WriteFileAtomic(const fs::path& path, const std::string& bytes) {
                       nullptr) &&
             written == bytes.size() && FlushFileBuffers(file);
   CloseHandle(file);
-  ok = ok && MoveFileExW(temporary.c_str(), path.c_str(),
-                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+  // Replacing a file fails while a reader has it open, however it shares it.
+  // A reader holds current.json for one small read, so wait it out.
+  bool moved = false;
+  for (int attempt = 0; ok && !moved && attempt < 20; ++attempt) {
+    if (attempt) Sleep(25);
+    moved = MoveFileExW(temporary.c_str(), path.c_str(),
+                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+  }
+  ok = ok && moved;
   if (!ok) DeleteFileW(temporary.c_str());
   return ok;
 }
@@ -186,6 +192,14 @@ bool SyncFile(const fs::path& path) {
 }
 
 void SyncDirectory(const fs::path&) {}
+
+bool CreateEmptyFile(const fs::path& path) {
+  HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                            FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) return false;
+  CloseHandle(file);
+  return true;
+}
 
 // An open handle is the lock: a shared holder allows other readers, and an
 // exclusive one allows nobody, so it fails while any other handle is open.
@@ -276,6 +290,15 @@ bool SyncFile(const fs::path& path) {
   return ok;
 }
 
+bool CreateEmptyFile(const fs::path& path) {
+  const int fd = ::open(path.c_str(),
+                        O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                        0644);
+  if (fd < 0) return false;
+  ::close(fd);
+  return true;
+}
+
 // flock, not fcntl: SQLite closing any descriptor of a file drops every fcntl
 // lock the process holds on it.
 class FileLock {
@@ -343,27 +366,37 @@ std::vector<int> DescendingFormats(const std::vector<int>& formats) {
   return sorted;
 }
 
-bool ReadCurrent(const fs::path& formatDirectory, std::string* name) {
+// current.json and high-water.json: a small JSON object with "schema": 1.
+bool ReadPointerFile(const fs::path& path, JSONValue* root) {
   std::string bytes;
-  JSONValue root;
-  if (!ReadWholeFile(formatDirectory / c_currentName, c_maxPointerFileSize,
-                     &bytes) ||
-      !ParseJSON(bytes, &root) || root.type != JSONValue::Object)
+  if (!ReadWholeFile(path, c_maxPointerFileSize, &bytes) ||
+      !ParseJSON(bytes, root) || root->type != JSONValue::Object)
     return false;
-  const JSONValue* schema = root.member("schema");
-  const JSONValue* package = root.member("package");
-  if (!schema || schema->type != JSONValue::Number || schema->number != 1 ||
-      !package || package->type != JSONValue::String ||
-      !IsPackageName(package->string))
-    return false;
-  *name = package->string;
+  const JSONValue* schema = root->member("schema");
+  return schema && schema->type == JSONValue::Number && schema->number == 1;
+}
+
+bool StringField(const JSONValue& root, const char* key, std::string* value) {
+  const JSONValue* field = root.member(key);
+  if (!field || field->type != JSONValue::String) return false;
+  *value = field->string;
   return true;
 }
 
+bool ReadCurrent(const fs::path& formatDirectory, std::string* name) {
+  JSONValue root;
+  std::string package;
+  if (!ReadPointerFile(formatDirectory / c_currentName, &root) ||
+      !StringField(root, "package", &package) || !IsPackageName(package))
+    return false;
+  *name = package;
+  return true;
+}
+
+// Values written here were validated as safe tokens, so none needs escaping.
 bool WriteCurrent(const fs::path& formatDirectory, const std::string& name) {
   return WriteFileAtomic(formatDirectory / c_currentName,
-                         "{\"schema\": 1, \"package\": " + QuoteJSON(name) +
-                             "}\n");
+                         "{\"schema\": 1, \"package\": \"" + name + "\"}\n");
 }
 
 struct HighWater {
@@ -371,35 +404,23 @@ struct HighWater {
   std::string keyID;
 };
 
-// A mark left by a key that has since been revoked does not count: whoever
-// held the key could have signed an absurdly high version to block updates.
-bool ReadHighWater(const fs::path& formatDirectory, const TrustStore& trust,
-                   HighWater* mark) {
-  std::string bytes;
+bool ReadHighWater(const fs::path& formatDirectory, HighWater* mark) {
   JSONValue root;
-  if (!ReadWholeFile(formatDirectory / c_highWaterName, c_maxPointerFileSize,
-                     &bytes) ||
-      !ParseJSON(bytes, &root) || root.type != JSONValue::Object)
-    return false;
-  const JSONValue* schema = root.member("schema");
-  const JSONValue* version = root.member("version");
-  const JSONValue* keyID = root.member("key_id");
+  HighWater read;
   ReleaseVersion parsed;
-  if (!schema || schema->type != JSONValue::Number || schema->number != 1 ||
-      !version || version->type != JSONValue::String ||
-      !ParseReleaseVersion(version->string, &parsed) || !keyID ||
-      keyID->type != JSONValue::String || trust.isRevoked(keyID->string))
+  if (!ReadPointerFile(formatDirectory / c_highWaterName, &root) ||
+      !StringField(root, "version", &read.version) ||
+      !StringField(root, "key_id", &read.keyID) ||
+      !ParseReleaseVersion(read.version, &parsed))
     return false;
-  mark->version = version->string;
-  mark->keyID = keyID->string;
+  *mark = read;
   return true;
 }
 
 bool WriteHighWater(const fs::path& formatDirectory, const HighWater& mark) {
   return WriteFileAtomic(formatDirectory / c_highWaterName,
-                         "{\"schema\": 1, \"version\": " +
-                             QuoteJSON(mark.version) + ", \"key_id\": " +
-                             QuoteJSON(mark.keyID) + "}\n");
+                         "{\"schema\": 1, \"version\": \"" + mark.version +
+                             "\", \"key_id\": \"" + mark.keyID + "\"}\n");
 }
 
 bool FileSizeIs(const fs::path& path, std::uint64_t size) {
@@ -443,7 +464,7 @@ bool HashFile(const fs::path& path, std::string* hex) {
     if (in.gcount() > 0) hash.update(&buffer[0], (std::size_t)in.gcount());
   }
   if (in.bad()) return false;
-  *hex = SHA256::HexOfDigest(hash.finish());
+  *hex = ToHex(hash.finish());
   return true;
 }
 
@@ -540,29 +561,25 @@ bool VerifyLexiconDatabase(const fs::path& path, const std::string& pairingHex,
   return true;
 }
 
-}  // namespace
-
 // --- package verification ----------------------------------------------------
 
-bool VerifyPackageFiles(const std::string& directory, const Manifest& manifest,
+// Exactly the manifest, its signature and the listed files, each a regular
+// file of the listed size and hash. Nothing unlisted may ride into packages/.
+bool VerifyPackageFiles(const fs::path& directory, const Manifest& manifest,
                         std::string* error) {
-  const fs::path base = ToPath(directory);
-  if (!IsDirectory(base)) return Fail(error, "package directory is missing");
-
-  // Nothing unlisted may ride along into packages/.
-  const std::vector<std::string> present = ListDirectory(base);
+  const std::vector<std::string> present = ListDirectory(directory);
   for (std::size_t i = 0; i < present.size(); ++i) {
     const std::string& name = present[i];
-    bool listed = name == kManifestName || name == kSignatureName ||
-                  name == kInUseLockName;
+    bool listed = name == kManifestName || name == kSignatureName;
     for (std::size_t k = 0; k < manifest.files.size(); ++k)
       if (manifest.files[k].name == name) listed = true;
-    if (!listed) return Fail(error, "unexpected file in package: " + name);
+    if (!listed || !IsRegularFile(directory / ToPath(name)))
+      return Fail(error, "unexpected file in package: " + name);
   }
 
   for (std::size_t i = 0; i < manifest.files.size(); ++i) {
     const ManifestFile& file = manifest.files[i];
-    const fs::path path = base / ToPath(file.name);
+    const fs::path path = directory / ToPath(file.name);
     if (!FileSizeIs(path, file.size))
       return Fail(error, file.name + ": missing or wrong size");
     std::string hex;
@@ -572,9 +589,9 @@ bool VerifyPackageFiles(const std::string& directory, const Manifest& manifest,
   return true;
 }
 
-bool VerifyPackageStructure(const std::string& directory,
-                            const Manifest& manifest, std::string* error) {
-  const fs::path base = ToPath(directory);
+// bigrams.ckb in full, the SQLite sanity checks, and the pairing between them.
+bool VerifyPackageStructure(const fs::path& directory, const Manifest& manifest,
+                            std::string* error) {
   const ManifestFile* store = manifest.fileForRole(kRoleBigramStore);
   const ManifestFile* database = manifest.fileForRole(kRoleLexiconDatabase);
   if (!store || !database) return Fail(error, "manifest lacks a required role");
@@ -584,23 +601,24 @@ bool VerifyPackageStructure(const std::string& directory,
     // scoped: the mapping must be gone before the directory is renamed
     Manjusri::BigramStore bigrams;
     std::string detail;
-    if (!bigrams.open(ToUTF8(base / ToPath(store->name)), &detail))
+    if (!bigrams.open(ToUTF8(directory / ToPath(store->name)), &detail))
       return Fail(error, "bigrams.ckb: " + detail);
     if (!bigrams.verify(&detail)) return Fail(error, "bigrams.ckb: " + detail);
-    pairingHex = SHA256::HexOfDigest(bigrams.pairingID());
+    pairingHex = ToHex(bigrams.pairingID());
   }
 
-  return VerifyLexiconDatabase(base / ToPath(database->name), pairingHex,
+  return VerifyLexiconDatabase(directory / ToPath(database->name), pairingHex,
                                error);
 }
+
+}  // namespace
 
 // --- ActivePackage -----------------------------------------------------------
 
 class ActivePackage::Impl {
  public:
-  int format = 0;
   std::string name;
-  std::string directory;
+  fs::path directory;
   Manifest manifest;
   std::unique_ptr<FileLock> lock;
 };
@@ -609,15 +627,12 @@ ActivePackage::ActivePackage(std::unique_ptr<Impl> impl)
     : impl_(std::move(impl)) {}
 ActivePackage::~ActivePackage() {}
 
-int ActivePackage::format() const { return impl_->format; }
 const std::string& ActivePackage::name() const { return impl_->name; }
-const std::string& ActivePackage::directory() const { return impl_->directory; }
 const Manifest& ActivePackage::manifest() const { return impl_->manifest; }
 
 std::string ActivePackage::pathForRole(const std::string& role) const {
   const ManifestFile* file = impl_->manifest.fileForRole(role);
-  if (!file) return std::string();
-  return ToUTF8(ToPath(impl_->directory) / ToPath(file->name));
+  return file ? ToUTF8(impl_->directory / ToPath(file->name)) : std::string();
 }
 
 std::unique_ptr<ActivePackage> ActivePackage::Open(
@@ -633,20 +648,18 @@ std::unique_ptr<ActivePackage> ActivePackage::Open(
     for (int attempt = 0; attempt < 2; ++attempt) {
       std::unique_ptr<Impl> impl(new Impl);
       if (!ReadCurrent(formatDirectory, &impl->name)) continue;
-      const fs::path directory =
-          formatDirectory / c_packagesName / ToPath(impl->name);
+      impl->directory = formatDirectory / c_packagesName / ToPath(impl->name);
       // the lock first, so the files checked next cannot be deleted under us
-      impl->lock = FileLock::TryAcquire(directory / kInUseLockName,
+      impl->lock = FileLock::TryAcquire(impl->directory / kInUseLockName,
                                         FileLock::Shared, false);
       if (!impl->lock) {
-        lastError = "package " + impl->name + " is being removed or is incomplete";
+        lastError =
+            "package " + impl->name + " is being removed or is incomplete";
         continue;
       }
       if (!LoadInstalledPackage(formatDirectory, formats[i], impl->name,
                                 &impl->manifest, &lastError))
         continue;
-      impl->format = formats[i];
-      impl->directory = ToUTF8(directory);
       return std::unique_ptr<ActivePackage>(new ActivePackage(std::move(impl)));
     }
   }
@@ -661,6 +674,9 @@ class Installer::Impl {
   InstallerOptions options;
   fs::path root;
   std::unique_ptr<FileLock> lock;
+  // The staging directories handed out, by path. install() takes nothing
+  // else, so it can never be pointed at a directory that is not its own.
+  std::map<std::string, int> staged;
 
   const TrustStore& trust() const {
     return options.trust ? *options.trust : BuiltInTrustStore();
@@ -673,53 +689,49 @@ class Installer::Impl {
   bool supports(int format) const {
     return std::find(options.supportedFormats.begin(),
                      options.supportedFormats.end(),
-                     format) != options.supportedFormats.end() &&
-           format > 0;
+                     format) != options.supportedFormats.end();
   }
 
   fs::path formatDirectory(int format) const {
     return root / FormatDirectoryName(format);
   }
 
-  bool currentPackage(int format, std::string* name, Manifest* manifest) const {
-    std::string current;
-    if (!ReadCurrent(formatDirectory(format), &current)) return false;
-    if (!LoadInstalledPackage(formatDirectory(format), format, current,
-                              manifest, nullptr))
+  // The package current.json names, when it is whole and still trusted. One
+  // signed by a key revoked since counts as no package at all: it is replaced
+  // at once, and its version says nothing about what is newer.
+  bool currentPackage(int format, Manifest* manifest) const {
+    std::string name;
+    Manifest loaded;
+    if (!ReadCurrent(formatDirectory(format), &name) ||
+        !LoadInstalledPackage(formatDirectory(format), format, name, &loaded,
+                              nullptr) ||
+        (!loaded.isDev() && trust().isRevoked(loaded.keyID)))
       return false;
-    if (name) *name = current;
+    if (manifest) *manifest = loaded;
     return true;
   }
 
-  // The lowest version a remote manifest may carry: the recorded high-water
-  // mark, or the installed version when that is higher or the record is lost.
-  bool floorVersion(int format, std::string* version) const {
-    bool found = false;
+  // Whether this machine has had a newer release than the manifest's. The
+  // floor is the recorded high-water mark or the installed version, whichever
+  // is higher, so losing either file does not reopen old versions. A mark
+  // left by a revoked key is void: its holder could have signed an absurdly
+  // high version to block every later update.
+  bool isBelowFloor(const Manifest& manifest, std::string* floor) const {
+    const fs::path directory = formatDirectory(manifest.format);
+    std::vector<std::string> seen;
     HighWater mark;
-    if (ReadHighWater(formatDirectory(format), trust(), &mark)) {
-      *version = mark.version;
-      found = true;
-    }
+    if (ReadHighWater(directory, &mark) && !trust().isRevoked(mark.keyID))
+      seen.push_back(mark.version);
     Manifest installed;
-    int order;
-    if (currentPackage(format, nullptr, &installed) && !installed.isDev() &&
-        !trust().isRevoked(installed.keyID) &&
-        (!found ||
-         (CompareVersions(installed.version, *version, &order) && order > 0))) {
-      *version = installed.version;
-      found = true;
-    }
-    return found;
-  }
+    if (currentPackage(manifest.format, &installed) && !installed.isDev())
+      seen.push_back(installed.version);
 
-  bool rejectsRollback(const Manifest& manifest, std::string* error) const {
-    std::string floor;
-    int order;
-    if (!floorVersion(manifest.format, &floor)) return false;
-    if (!CompareVersions(manifest.version, floor, &order) || order < 0) {
-      Fail(error, "version " + manifest.version +
-                      " is older than the highest installed, " + floor);
-      return true;
+    for (std::size_t i = 0; i < seen.size(); ++i) {
+      int order;
+      if (CompareVersions(manifest.version, seen[i], &order) && order < 0) {
+        *floor = seen[i];
+        return true;
+      }
     }
     return false;
   }
@@ -728,10 +740,9 @@ class Installer::Impl {
                     const std::string& signatureText, Manifest* manifest,
                     std::string* error) const {
     std::string keyID;
-    if (!VerifyManifestSignature(manifestBytes, signatureText, trust(), &keyID,
-                                 error, options.verifier))
-      return false;
-    if (!ParseManifest(manifestBytes, ManifestOrigin::Remote,
+    if (!VerifyManifestSignature(manifestBytes, signatureText, trust(),
+                                 options.verifySignature, &keyID, error) ||
+        !ParseManifest(manifestBytes, ManifestOrigin::Remote,
                        options.supportedFormats, manifest, error))
       return false;
     if (manifest->keyID != keyID)
@@ -740,46 +751,41 @@ class Installer::Impl {
     return true;
   }
 
-  enum RetireResult { Retired, InUse };
-
-  // Out of packages/ in one rename, then deleted, so a half-deleted package
-  // is never something current.json could name.
-  RetireResult retire(int format, const std::string& name) {
+  // False while an engine holds the package. It leaves packages/ in one
+  // rename and is deleted afterwards, so a half-deleted package is never
+  // something current.json could name.
+  bool retire(int format, const std::string& name) {
     const fs::path directory =
         formatDirectory(format) / c_packagesName / ToPath(name);
-    if (!IsDirectory(directory)) return RemoveTree(directory) ? Retired : InUse;
+    if (!IsDirectory(directory)) return RemoveTree(directory);
 
     std::unique_ptr<FileLock> inUse = FileLock::TryAcquire(
         directory / kInUseLockName, FileLock::Exclusive, true);
-    if (!inUse) return InUse;
-
     const fs::path staging = formatDirectory(format) / c_stagingName;
-    if (!MakeDirectories(staging)) return InUse;
-    const fs::path trash = staging / (c_trashPrefix + RandomName());
+    if (!inUse || !MakeDirectories(staging)) return false;
 #if defined(_WIN32)
     // A directory cannot be renamed around an open handle. A host that opens
     // the lock in this gap makes the rename fail, which reads as in use.
     inUse.reset();
 #endif
-    if (!Rename(directory, trash)) return InUse;
+    const fs::path trash = staging / (c_trashPrefix + RandomName());
+    if (!Rename(directory, trash)) return false;
     inUse.reset();
     RemoveTree(trash);
-    return Retired;
+    return true;
   }
 
-  void touchLastUsed(int format) {
-    const fs::path directory = formatDirectory(format);
-    if (!IsDirectory(directory)) return;
-    std::int64_t last;
-    if (readLastUsed(directory, &last) && now() - last < c_secondsPerDay &&
-        now() >= last)
-      return;
-    writeLastUsed(directory);
+  void retireAndReport(int format, const std::string& name,
+                       CleanupReport* report) {
+    const bool retired = retire(format, name);
+    if (report)
+      (retired ? report->removed : report->inUse)
+          .push_back(FormatDirectoryName(format) + "/" + name);
   }
 
   static bool readLastUsed(const fs::path& directory, std::int64_t* seconds) {
     std::string bytes;
-    if (!ReadWholeFile(directory / c_lastUsedName, 64, &bytes)) return false;
+    if (!ReadWholeFile(directory / c_lastUsedName, 32, &bytes)) return false;
     std::int64_t value = 0;
     std::size_t digits = 0;
     for (; digits < bytes.size() && bytes[digits] >= '0' && bytes[digits] <= '9';
@@ -787,63 +793,65 @@ class Installer::Impl {
       if (digits >= 18) return false;
       value = value * 10 + (bytes[digits] - '0');
     }
-    if (!digits) return false;
     *seconds = value;
-    return true;
+    return digits > 0;
   }
 
-  void writeLastUsed(const fs::path& directory) {
-    std::ostringstream text;
-    text << now() << "\n";
-    WriteFileAtomic(directory / c_lastUsedName, text.str());
+  void writeLastUsed(const fs::path& directory) const {
+    WriteFileAtomic(directory / c_lastUsedName, std::to_string(now()) + "\n");
   }
 
   void cleanFormat(int format, CleanupReport* report) {
     const fs::path directory = formatDirectory(format);
     if (!IsDirectory(directory)) return;
 
+    // Written by installers, not engines: a Windows host cannot write here.
+    std::int64_t last;
+    if (!readLastUsed(directory, &last) || now() < last ||
+        now() - last >= c_secondsPerDay)
+      writeLastUsed(directory);
+
+    // Unless the pointer names a package that loads, nothing says which one
+    // is live, and the failure may be passing, so no package is touched.
     std::string current;
-    const bool hasCurrent = ReadCurrent(directory, &current);
-    const std::vector<std::string> packages =
-        ListDirectory(directory / c_packagesName);
-    for (std::size_t i = 0; i < packages.size(); ++i) {
-      const std::string& name = packages[i];
-      if (hasCurrent && name == current) continue;
-      // a developer's local build is theirs to remove
-      Manifest manifest;
-      if (name.compare(0, 4, "dev-") == 0 &&
-          LoadInstalledPackage(directory, format, name, &manifest, nullptr) &&
-          manifest.isDev())
-        continue;
-      const std::string label = FormatDirectoryName(format) + "/" + name;
-      if (retire(format, name) == Retired) {
-        if (report) report->removed.push_back(label);
-      } else if (report) {
-        report->inUse.push_back(label);
+    if (ReadCurrent(directory, &current) &&
+        LoadInstalledPackage(directory, format, current, nullptr, nullptr)) {
+      const bool currentIsDev = current.compare(0, 4, "dev-") == 0;
+      const std::vector<std::string> packages =
+          ListDirectory(directory / c_packagesName);
+      for (std::size_t i = 0; i < packages.size(); ++i) {
+        const std::string& name = packages[i];
+        if (name == current) continue;
+        // A local build outlives release updates; only a newer local build
+        // replaces it.
+        if (name.compare(0, 4, "dev-") == 0 && !currentIsDev) continue;
+        retireAndReport(format, name, report);
       }
     }
 
-    // Trash is always ours to finish; other staging entries may only be
-    // leftovers once they are a day old.
+    // Trash is always ours to finish; anything else under staging/, and any
+    // temporary of an interrupted atomic write, only once it is a day old.
     const fs::path staging = directory / c_stagingName;
-    const std::vector<std::string> staged = ListDirectory(staging);
-    for (std::size_t i = 0; i < staged.size(); ++i) {
-      const fs::path entry = staging / ToPath(staged[i]);
-      if (staged[i].compare(0, std::strlen(c_trashPrefix), c_trashPrefix) == 0 ||
+    const std::vector<std::string> leftovers = ListDirectory(staging);
+    for (std::size_t i = 0; i < leftovers.size(); ++i) {
+      const fs::path entry = staging / ToPath(leftovers[i]);
+      if (staged.count(ToUTF8(entry))) continue;
+      if (leftovers[i].compare(0, std::strlen(c_trashPrefix), c_trashPrefix) ==
+              0 ||
           OlderThan(entry, c_secondsPerDay))
         RemoveTree(entry);
     }
-
-    // temporaries of an atomic write that never reached its rename
     const std::vector<std::string> entries = ListDirectory(directory);
-    for (std::size_t i = 0; i < entries.size(); ++i)
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      const fs::path entry = directory / ToPath(entries[i]);
       if (entries[i].find(c_temporaryMark) != std::string::npos &&
-          OlderThan(directory / ToPath(entries[i]), c_secondsPerDay))
-        RemoveTree(directory / ToPath(entries[i]));
+          OlderThan(entry, c_secondsPerDay))
+        RemoveTree(entry);
+    }
   }
 
-  // A format this build does not read: gone once no engine has used it for
-  // 30 days, which is the only way an outgrown format's lexicon is reclaimed.
+  // A format this build does not read: gone once it has gone unused for 30
+  // days, which is the only way an outgrown format's lexicon is reclaimed.
   void cleanForeignFormat(int format, CleanupReport* report) {
     const fs::path directory = formatDirectory(format);
     std::int64_t last;
@@ -854,24 +862,38 @@ class Installer::Impl {
     }
     if (now() - last <= c_formatRetentionSeconds) return;
 
-    bool busy = false;
     const std::vector<std::string> packages =
         ListDirectory(directory / c_packagesName);
-    for (std::size_t i = 0; i < packages.size(); ++i) {
-      const std::string label = FormatDirectoryName(format) + "/" + packages[i];
-      if (retire(format, packages[i]) == Retired) {
-        if (report) report->removed.push_back(label);
-      } else {
-        busy = true;
-        if (report) report->inUse.push_back(label);
-      }
-    }
-    if (!busy) RemoveTree(directory);
+    for (std::size_t i = 0; i < packages.size(); ++i)
+      retireAndReport(format, packages[i], report);
+    if (ListDirectory(directory / c_packagesName).empty()) RemoveTree(directory);
   }
+
+  void cleanup(CleanupReport* report) {
+    for (std::size_t i = 0; i < options.supportedFormats.size(); ++i)
+      cleanFormat(options.supportedFormats[i], report);
+
+    const std::vector<std::string> entries = ListDirectory(root);
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      const int format = FormatOfDirectoryName(entries[i]);
+      if (format && !supports(format) &&
+          IsDirectory(root / ToPath(entries[i])))
+        cleanForeignFormat(format, report);
+    }
+  }
+
+  InstallStatus install(const std::string& stagingDirectory,
+                        ManifestOrigin origin, std::string* error);
 };
 
 Installer::Installer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
-Installer::~Installer() {}
+
+Installer::~Installer() {
+  // staging directories that were handed out and never installed
+  for (std::map<std::string, int>::const_iterator it = impl_->staged.begin();
+       it != impl_->staged.end(); ++it)
+    RemoveTree(ToPath(it->first));
+}
 
 std::unique_ptr<Installer> Installer::Acquire(const InstallerOptions& options,
                                               std::string* error) {
@@ -893,19 +915,10 @@ std::unique_ptr<Installer> Installer::Acquire(const InstallerOptions& options,
   return std::unique_ptr<Installer>(new Installer(std::move(impl)));
 }
 
-bool Installer::hasUsablePackage() const {
-  for (std::size_t i = 0; i < impl_->options.supportedFormats.size(); ++i)
-    if (impl_->currentPackage(impl_->options.supportedFormats[i], nullptr,
-                              nullptr))
-      return true;
-  return false;
-}
-
 std::string Installer::installedVersion() const {
   for (std::size_t i = 0; i < impl_->options.supportedFormats.size(); ++i) {
     Manifest manifest;
-    if (impl_->currentPackage(impl_->options.supportedFormats[i], nullptr,
-                              &manifest))
+    if (impl_->currentPackage(impl_->options.supportedFormats[i], &manifest))
       return manifest.version;
   }
   return std::string();
@@ -919,18 +932,18 @@ ManifestDecision Installer::checkManifest(const std::string& manifestBytes,
   Manifest parsed;
   if (!impl_->verifyRemote(manifestBytes, signatureText, &parsed, error))
     return ManifestDecision::Rejected;
-  if (impl_->rejectsRollback(parsed, error)) return ManifestDecision::Rejected;
   if (manifest) *manifest = parsed;
 
+  // A validly signed older manifest is a source that lags, not an attack to
+  // report: the caller should not go and try the other source for it.
+  std::string floor;
+  if (impl_->isBelowFloor(parsed, &floor)) return ManifestDecision::NotNewer;
+
   Manifest installed;
-  if (impl_->currentPackage(parsed.format, nullptr, &installed)) {
-    int order;
-    if (installed.isDev()) {
-      if (!policy.replaceDevPackage) return ManifestDecision::NotNewer;
-    } else if (CompareVersions(parsed.version, installed.version, &order) &&
-               order <= 0) {
+  if (impl_->currentPackage(parsed.format, &installed)) {
+    if (installed.isDev() ? !policy.replaceDevPackage
+                          : installed.version == parsed.version)
       return ManifestDecision::NotNewer;
-    }
   }
 
   if (impl_->now() - parsed.publishedAtEpoch < policy.minimumAgeSeconds)
@@ -939,41 +952,44 @@ ManifestDecision Installer::checkManifest(const std::string& manifestBytes,
 }
 
 std::string Installer::createStagingDirectory(int format, std::string* error) {
-  if (!impl_->supports(format)) {
-    Fail(error, "unsupported format");
-    return std::string();
-  }
   const fs::path directory =
       impl_->formatDirectory(format) / c_stagingName / RandomName();
-  if (!MakeDirectories(directory)) {
+  if (!impl_->supports(format) || !MakeDirectories(directory)) {
     Fail(error, "cannot create a staging directory");
     return std::string();
   }
-  return ToUTF8(directory);
+  const std::string path = ToUTF8(directory);
+  impl_->staged[path] = format;
+  return path;
 }
 
 InstallStatus Installer::install(const std::string& stagingDirectory,
-                                 ManifestOrigin origin, std::string* error) {
-  const fs::path staging = ToPath(stagingDirectory);
+                                 std::string* error) {
+  return impl_->install(stagingDirectory, ManifestOrigin::Remote, error);
+}
 
-  // Only a directory of ours is ever deleted or moved: f<format>/staging/<x>.
-  int format = 0;
-  {
-    std::error_code ec;
-    const fs::path parent = staging.parent_path();
-    for (std::size_t i = 0; i < impl_->options.supportedFormats.size(); ++i) {
-      const int candidate = impl_->options.supportedFormats[i];
-      if (fs::equivalent(
-              parent, impl_->formatDirectory(candidate) / c_stagingName, ec) &&
-          !ec)
-        format = candidate;
-    }
-    if (!format || !IsDirectory(staging) || staging.filename().empty()) {
-      Fail(error, "not a staging directory of this store");
-      return InstallStatus::Failed;
-    }
+InstallStatus Installer::installDev(const std::string& stagingDirectory,
+                                    std::string* error) {
+  return impl_->install(stagingDirectory, ManifestOrigin::LocalDev, error);
+}
+
+void Installer::cleanup(CleanupReport* report) { impl_->cleanup(report); }
+
+InstallStatus Installer::Impl::install(const std::string& stagingDirectory,
+                                       ManifestOrigin origin,
+                                       std::string* error) {
+  const std::map<std::string, int>::iterator entry =
+      staged.find(stagingDirectory);
+  if (entry == staged.end()) {
+    Fail(error, "not a staging directory this installer created");
+    return InstallStatus::Failed;
   }
+  const int format = entry->second;
+  const fs::path staging = ToPath(stagingDirectory);
+  const fs::path directory = formatDirectory(format);
+  staged.erase(entry);
 
+  // Whatever happens below, the staging directory does not outlive this call.
   struct Discard {
     fs::path path;
     ~Discard() {
@@ -982,140 +998,91 @@ InstallStatus Installer::install(const std::string& stagingDirectory,
   } discard;
   discard.path = staging;
 
-  if (origin == ManifestOrigin::Installed) {
-    Fail(error, "origin must be Remote or LocalDev");
-    return InstallStatus::Failed;
-  }
-  if (!impl_->options.probes) {
-    Fail(error, "no probe runner: a package cannot be accepted unprobed");
-    return InstallStatus::Failed;
-  }
-
-  std::string manifestBytes;
-  if (!ReadWholeFile(staging / kManifestName, c_maxManifestSize,
-                     &manifestBytes)) {
-    Fail(error, "cannot read manifest.json");
+  const auto reject = [error](const std::string& message) {
+    if (!message.empty()) Fail(error, message);
     return InstallStatus::Rejected;
-  }
+  };
+  const auto fail = [error](const std::string& message) {
+    Fail(error, message);
+    return InstallStatus::Failed;
+  };
 
+  if (!options.probes)
+    return fail("no probe runner: a package cannot be accepted unprobed");
+
+  // 1. The manifest, from the bytes on disk: nothing checked earlier is
+  //    trusted to still hold.
+  std::string manifestBytes, signatureText, floor;
   Manifest manifest;
+  if (!ReadWholeFile(staging / kManifestName, c_maxManifestSize,
+                     &manifestBytes))
+    return reject("cannot read manifest.json");
   if (origin == ManifestOrigin::Remote) {
-    std::string signatureText;
     if (!ReadWholeFile(staging / kSignatureName, c_maxSignatureSize,
-                       &signatureText)) {
-      Fail(error, "cannot read manifest.json.sig");
-      return InstallStatus::Rejected;
-    }
-    if (!impl_->verifyRemote(manifestBytes, signatureText, &manifest, error) ||
-        impl_->rejectsRollback(manifest, error))
-      return InstallStatus::Rejected;
-  } else if (!ParseManifest(manifestBytes, ManifestOrigin::LocalDev,
-                            impl_->options.supportedFormats, &manifest,
-                            error)) {
-    return InstallStatus::Rejected;
+                       &signatureText))
+      return reject("cannot read manifest.json.sig");
+    if (!verifyRemote(manifestBytes, signatureText, &manifest, error))
+      return reject("");
+    if (isBelowFloor(manifest, &floor))
+      return reject("version " + manifest.version +
+                    " is older than one this machine has had, " + floor);
+  } else if (!ParseManifest(manifestBytes, origin, options.supportedFormats,
+                            &manifest, error)) {
+    return reject("");
   }
-  if (manifest.format != format) {
-    Fail(error, "manifest format does not match its staging directory");
-    return InstallStatus::Rejected;
-  }
+  if (manifest.format != format)
+    return reject("manifest format does not match its staging directory");
 
-  if (!VerifyPackageFiles(stagingDirectory, manifest, error) ||
-      !VerifyPackageStructure(stagingDirectory, manifest, error))
-    return InstallStatus::Rejected;
-
+  // 2. The files, then what the real engine makes of them. The file check
+  //    runs again afterwards: loading must not leave a journal behind.
   std::string probeError;
-  if (!impl_->options.probes->run(stagingDirectory, manifest, &probeError)) {
-    Fail(error, "probe failed: " + probeError);
-    return InstallStatus::Rejected;
-  }
-  // again: loading the package must not have left a journal or anything else
-  if (!VerifyPackageFiles(stagingDirectory, manifest, error))
-    return InstallStatus::Rejected;
+  if (!VerifyPackageFiles(staging, manifest, error) ||
+      !VerifyPackageStructure(staging, manifest, error))
+    return reject("");
+  if (!options.probes->run(stagingDirectory, manifest, &probeError))
+    return reject("probe failed: " + probeError);
+  if (!VerifyPackageFiles(staging, manifest, error)) return reject("");
 
-  const fs::path formatDirectory = impl_->formatDirectory(format);
+  // 3. Activation. The mark goes first: a crash after it leaves the mark one
+  //    install ahead, which still admits this same version and nothing older.
   const std::string name = PackageDirectoryName(manifest, manifestBytes);
-  const fs::path packages = formatDirectory / c_packagesName;
-  const fs::path target = packages / ToPath(name);
-
+  const fs::path packages = directory / c_packagesName;
   HighWater mark;
   mark.version = manifest.version;
   mark.keyID = manifest.keyID;
-  // Before activation: a crash in between leaves the mark one install ahead,
-  // which still admits this same version, never an older one.
-  const bool recordsMark = origin == ManifestOrigin::Remote;
+  if (origin == ManifestOrigin::Remote && !WriteHighWater(directory, mark))
+    return fail("cannot write high-water.json");
 
   std::string current;
-  const bool hasCurrent = ReadCurrent(formatDirectory, &current);
-  std::error_code ec;
-  if (fs::exists(fs::symlink_status(target, ec))) {
-    if (hasCurrent && current == name &&
-        LoadInstalledPackage(formatDirectory, format, name, nullptr, nullptr)) {
-      if (recordsMark && !WriteHighWater(formatDirectory, mark)) {
-        Fail(error, "cannot write high-water.json");
-        return InstallStatus::Failed;
-      }
-      return InstallStatus::AlreadyInstalled;
-    }
-    if (impl_->retire(format, name) != Impl::Retired) {
-      Fail(error, "a damaged copy of " + name + " is still in use");
-      return InstallStatus::Failed;
-    }
-  }
+  const bool isCurrent = ReadCurrent(directory, &current) && current == name;
+  if (isCurrent &&
+      LoadInstalledPackage(directory, format, name, nullptr, nullptr))
+    return InstallStatus::AlreadyInstalled;
+  // a leftover or damaged directory of the same name is in the way
+  if (!retire(format, name))
+    return fail("a damaged copy of " + name + " is still in use");
 
-  // Created before the move so the package is never visible without its lock.
-  {
-    std::ofstream lockFile(staging / kInUseLockName,
-                           std::ios::binary | std::ios::app);
-    if (!lockFile) {
-      Fail(error, "cannot create in-use.lock");
-      return InstallStatus::Failed;
-    }
-  }
-  bool synced = SyncFile(staging / kManifestName);
+  // The lock file exists before the move, so the package is never visible
+  // without it.
+  bool flushed = CreateEmptyFile(staging / kInUseLockName) &&
+                 SyncFile(staging / kManifestName);
   for (std::size_t i = 0; i < manifest.files.size(); ++i)
-    synced = SyncFile(staging / ToPath(manifest.files[i].name)) && synced;
+    flushed = flushed && SyncFile(staging / ToPath(manifest.files[i].name));
   SyncDirectory(staging);
-  if (!synced || !MakeDirectories(packages)) {
-    Fail(error, "cannot flush the package to disk");
-    return InstallStatus::Failed;
-  }
+  if (!flushed || !MakeDirectories(packages))
+    return fail("cannot flush the package to disk");
 
-  if (recordsMark && !WriteHighWater(formatDirectory, mark)) {
-    Fail(error, "cannot write high-water.json");
-    return InstallStatus::Failed;
-  }
-  if (!Rename(staging, target)) {
-    Fail(error, "cannot move the package into packages/");
-    return InstallStatus::Failed;
-  }
+  if (!Rename(staging, packages / ToPath(name)))
+    return fail("cannot move the package into packages/");
   discard.path.clear();
   SyncDirectory(packages);
 
-  if (!WriteCurrent(formatDirectory, name)) {
-    // not current, so the next cleanup takes it away
-    Fail(error, "cannot write current.json");
-    return InstallStatus::Failed;
-  }
+  // If this fails the package is not current, and the next install of the
+  // same version finds it in the way and retires it.
+  if (!WriteCurrent(directory, name)) return fail("cannot write current.json");
 
   cleanup(nullptr);
   return InstallStatus::Installed;
-}
-
-void Installer::cleanup(CleanupReport* report) {
-  for (std::size_t i = 0; i < impl_->options.supportedFormats.size(); ++i) {
-    const int format = impl_->options.supportedFormats[i];
-    impl_->touchLastUsed(format);
-    impl_->cleanFormat(format, report);
-  }
-
-  const std::vector<std::string> entries = ListDirectory(impl_->root);
-  for (std::size_t i = 0; i < entries.size(); ++i) {
-    const int format = FormatOfDirectoryName(entries[i]);
-    if (!format || impl_->supports(format) ||
-        !IsDirectory(impl_->root / ToPath(entries[i])))
-      continue;
-    impl_->cleanForeignFormat(format, report);
-  }
 }
 
 }  // namespace LexiconV2
