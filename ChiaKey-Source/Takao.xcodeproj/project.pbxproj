@@ -25,7 +25,6 @@
 		5B1CFB2E299210AA00835F8C /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 5B3CE69229914F3900641F53 /* libsqlite3.tbd */; };
 		5B3CE69429914F7800641F53 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 5B3CE69229914F3900641F53 /* libsqlite3.tbd */; };
 		5B3CE69629914FC100641F53 /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 5B3CE69529914FB900641F53 /* libz.tbd */; };
-		5B9C1A002C06000000ABCD01 /* chiaki.gif in Resources */ = {isa = PBXBuildFile; fileRef = 5B9C1A012C06000000ABCD01 /* chiaki.gif */; };
 		5BC0A1012C2F000100C0D3A1 /* CVCapsLockDelayOverride.m in Sources */ = {isa = PBXBuildFile; fileRef = 5BC0A1002C2F000100C0D3A1 /* CVCapsLockDelayOverride.m */; };
 		5BC0A1022C2F000100C0D3A1 /* CVCapsLockDelayOverride.m in Sources */ = {isa = PBXBuildFile; fileRef = 5BC0A1002C2F000100C0D3A1 /* CVCapsLockDelayOverride.m */; };
 		63D55976855B25C8D036E0F4 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 204CCC3B9B257E240F738062 /* Cocoa.framework */; };
@@ -845,7 +844,6 @@
 		5B3CE6DF2991588400641F53 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = PreferenceApplications/OSX/en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		5B3CE6E42991588400641F53 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = Utilities/PhraseEditor/OSX/en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		5B3CE6E52991588500641F53 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = Utilities/PhraseEditor/OSX/en.lproj/Localizable.strings; sourceTree = "<group>"; };
-		5B9C1A012C06000000ABCD01 /* chiaki.gif */ = {isa = PBXFileReference; lastKnownFileType = image.gif; name = chiaki.gif; path = "Loaders/OSX-IMK/Images/chiaki.gif"; sourceTree = "<group>"; };
 		5BAD29D02B7E14410013D695 /* PhraseEditorRelease.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PhraseEditorRelease.entitlements; sourceTree = "<group>"; };
 		5BC0A0FF2C2F000100C0D3A1 /* CVCapsLockDelayOverride.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = CVCapsLockDelayOverride.h; path = "Loaders/OSX-IMK/CVCapsLockDelayOverride.h"; sourceTree = "<group>"; };
 		5BC0A1002C2F000100C0D3A1 /* CVCapsLockDelayOverride.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = CVCapsLockDelayOverride.m; path = "Loaders/OSX-IMK/CVCapsLockDelayOverride.m"; sourceTree = "<group>"; };
@@ -2191,7 +2189,6 @@
 			isa = PBXGroup;
 			children = (
 				D49CAECC0D8ECE3500738634 /* About.jpg */,
-				5B9C1A012C06000000ABCD01 /* chiaki.gif */,
 				D4112E840D631738001475CB /* FontSmaller.tiff */,
 				D4112E850D631738001475CB /* FontBigger.tiff */,
 				D450DE5A0D5F1117009A9C2A /* ChiaKey.icns */,
@@ -3421,7 +3418,6 @@
 				D4112E860D631738001475CB /* FontSmaller.tiff in Resources */,
 				D4112E870D631738001475CB /* FontBigger.tiff in Resources */,
 				D49CAECD0D8ECE3500738634 /* About.jpg in Resources */,
-				5B9C1A002C06000000ABCD01 /* chiaki.gif in Resources */,
 				D484CF660EC2277E0051B6CA /* AboutWindow.xib in Resources */,
 				D482C3A90ECB41D8005E8D68 /* HorizontalCandidateWindow.xib in Resources */,
 				D482C3AA0ECB41D8005E8D68 /* MainMenu.xib in Resources */,
