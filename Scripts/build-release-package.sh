@@ -288,7 +288,13 @@ RUBY
   echo "  ${checksum_url}"
   download "${lexicon_dir}/${checksum_filename}" "${checksum_url}"
 
-  run "${LEXICON_INSTALL_SCRIPT}" --validate-db "${db_download}"
+  # The exact checks postinstall runs (checksum list included), dry, under an
+  # empty home: the builder's own active lexicon, often a dev build, would make
+  # the installer skip them.
+  run /bin/rm -rf "${WORK_DIR}/lexicon-check-home"
+  run /bin/mkdir -p "${WORK_DIR}/lexicon-check-home"
+  run /usr/bin/env HOME="${WORK_DIR}/lexicon-check-home" \
+    /bin/bash "${LEXICON_INSTALL_SCRIPT}" --from-dir "${lexicon_dir}" --dry-run
 
   RELEASE_LEXICON_DIR="${lexicon_dir}"
   echo "Staged ChiaKey lexicon release ${version} for postinstall."
