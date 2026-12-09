@@ -30,8 +30,9 @@ static const NSTimeInterval kChiaKeyLexiconAutoUpdateNetworkRetryInterval =
 static const int kChiaKeyLexiconInstallerNetworkFailureStatus = 75;
 static const NSInteger kChiaKeyLexiconAutoUpdateMinimumAgeDays = 3;
 // Releases no longer bundle a lexicon, so having none at all leaves Smart
-// Mandarin unusable; retry at the hourly re-arm instead of once a day.
-static const NSTimeInterval kChiaKeyMissingLexiconCheckInterval = 60.0 * 60.0;
+// Mandarin unusable; retry at the hourly re-arm instead of once a day. Kept
+// under the hour because the timer may fire early relative to the last check.
+static const NSTimeInterval kChiaKeyMissingLexiconCheckInterval = 50.0 * 60.0;
 
 static NSString *const ChiaKeyApplicationAutoUpdateLastCheckDefaultsKey =
     @"ChiaKeyApplicationAutoUpdateLastCheck";
@@ -457,15 +458,25 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
 - (BOOL)_hasLexiconOnDisk {
   NSFileManager *fm = [NSFileManager defaultManager];
   NSString *active = [ChiaKeyServiceUserDataDirectory()
-      stringByAppendingPathComponent:@"Lexicons/active/ChiaKeySource.db"];
+      stringByAppendingPathComponent:@"Lexicons/active"];
   NSString *bundled = [[[NSBundle mainBundle] resourcePath]
-      stringByAppendingPathComponent:@"Databases/ChiaKeySource.db"];
-  return [fm fileExistsAtPath:active] || [fm fileExistsAtPath:bundled];
+      stringByAppendingPathComponent:@"Databases"];
+  // Same candidates, legacy names included, that the loader opens.
+  for (NSString *dir in [NSArray arrayWithObjects:active, bundled, nil]) {
+    for (NSString *name in [NSArray arrayWithObjects:@"ChiaKeySource.db",
+                                                     @"KeyKeySource.db", nil]) {
+      if ([fm fileExistsAtPath:[dir stringByAppendingPathComponent:name]])
+        return YES;
+    }
+  }
+  return NO;
 }
 
 // A pending retry, or having no lexicon at all, overrides the daily throttle.
 - (BOOL)_shouldRunSilentLexiconUpdate:(BOOL)lexiconMissing {
-  if (![self _isSilentLexiconUpdateEnabled]) {
+  // The opt-out is about replacing a lexicon; with none installed, fetching
+  // the first one is what keeps Smart Mandarin usable at all.
+  if (![self _isSilentLexiconUpdateEnabled] && !lexiconMissing) {
     return NO;
   }
 
