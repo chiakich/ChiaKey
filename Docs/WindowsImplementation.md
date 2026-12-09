@@ -257,7 +257,9 @@ V2 詞庫的驗證、安裝、啟用、清理是共用 C++，規則見 `LexiconV
 - 鎖是「開著的控制代碼」：引擎以 `FILE_SHARE_READ` 開啟 `in-use.lock`，
   安裝者以不共用的方式開啟來測試是否有人在用。目錄內有開啟的控制代碼時無法改名，
   所以清理時安裝者先關掉自己的控制代碼再改名，改名失敗就當作使用中。
-- `current.json` 以允許共用刪除的方式讀取，否則安裝者的原子替換會失敗。
+- `current.json` 以允許共用刪除的方式讀取。這未必足以讓安裝者在讀取當下完成
+  原子替換（`MoveFileExW`），所以寫入端會重試約半秒；實測若仍失敗，改用
+  `SetFileInformationByHandle` 搭配 `FILE_RENAME_FLAG_POSIX_SEMANTICS`。
 - 宿主行程（含 AppContainer）只用 `ActivePackage::Open`，它不寫任何東西；
   `Installer` 只給 `ChiaKeySettings.exe` 用。設定程式是 C#，需要先在 `ChiaKeyCoreC`
   加上對應的 C 介面。

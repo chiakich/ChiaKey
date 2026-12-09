@@ -126,11 +126,15 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
    在啟用套件之前寫入。它不只從 `current.json` 推得，否則 `current.json` 遺失時舊套件
    又能裝回來；實際門檻取這份紀錄與目前已安裝版本兩者較高者，所以紀錄遺失或損毀時
    仍有已安裝版本把關。版本相同不算回退（遺失的套件靠它裝回來）。
+   檢查剛取得的 manifest 時，低於門檻視為「沒有更新」（落後的來源，不必改試另一個）；
+   安裝時低於門檻則拒絕。
    本機 `dev` 版本不參與比較。
 6. App 內建一份已撤銷的 `key_id` 清單，命中即拒絕。金鑰外洩時的處理方式是發新版 app：
    撤銷舊鑰，並重設最高版本紀錄（外洩者可以簽出極大的版號來卡住之後的更新）。
-   重設不需要額外機制：`high-water.json` 的 `key_id` 已被撤銷時，整筆紀錄作廢；
-   已安裝套件若由已撤銷的金鑰簽出，也不計入門檻。
+   重設不需要額外機制：`high-water.json` 的 `key_id` 已被撤銷時，整筆紀錄作廢。
+   目前套件若由已撤銷的金鑰簽出，安裝者把它當成「沒有可用套件」：不計入門檻、
+   不拿它的版本判斷有沒有更新，並立即下載取代（見「沒有可用套件時」）。
+   引擎在取代完成前繼續使用它，取代後由清理移除。
 7. 簽章驗過之後，資料檔只需比對 manifest 內的 `sha256` 與 `size`。
    V1 的「CDN 與 GitHub 兩邊校驗和交叉比對」在 V2 不再需要。
 8. 橢圓曲線運算使用系統實作（macOS 為 `SecKeyVerifySignature`，Windows 為 CNG 的
@@ -230,7 +234,9 @@ Windows 是背景更新程式（`ChiaKeySettings.exe`）。Windows 上載入引�
 
 1. 下載 manifest 與簽章，驗簽，檢查 `format`、`version`、發布天數。
 2. 下載資料檔到 `staging/`，比對 `size` 與 `sha256`。staging 目錄內除了 manifest、
-   簽章與 manifest 列出的檔案之外不得有任何東西，符號連結不算檔案。
+   簽章與 manifest 列出的檔案之外不得有任何東西（包含 `in-use.lock`，它由安裝流程
+   在搬移前建立），而且每一個都必須是一般檔案，符號連結與目錄一律拒絕。
+   安裝只接受同一個安裝者自己建立的 staging 目錄，不接受任意路徑。
 3. 結構檢查：`bigrams.ckb` 完整檢查（`BigramStore::verify()`）；`lexicon.db` 檔頭的
    檔案格式位元組必須是 rollback journal（WAL 會被拒絕）、`PRAGMA integrity_check`、
    必要資料表（`cooked_information`、`prepopulated_service_data`、`unigrams`、
@@ -245,8 +251,8 @@ Windows 是背景更新程式（`ChiaKeySettings.exe`）。Windows 上載入引�
 同名套件已是目前套件且完好時視為已安裝；已存在但損毀時先移除再安裝。
 
 本機 `dev` 套件走同一個流程的另一個入口：只接受本機目錄、manifest 的 `version`
-必須是 `dev`、不驗簽、不寫 `high-water.json`，其餘檢查相同。遠端更新預設不覆蓋
-目前的 `dev` 套件。
+必須是 `dev`、不驗簽、不寫 `high-water.json`，其餘檢查相同。檢查遠端 manifest 時
+預設不建議覆蓋目前的 `dev` 套件。
 
 引擎必須以唯讀方式開啟套件內的檔案，套件目錄內不得出現 journal 或其他寫入。
 （V1 目前為了 ATTACH 學習資料庫而以可寫方式開啟詞庫；V2 需改成把詞庫 ATTACH 到
@@ -258,13 +264,16 @@ Windows 是背景更新程式（`ChiaKeySettings.exe`）。Windows 上載入引�
 ### 清理
 
 1. 清理對象是 `packages/` 底下所有不是 `current.json` 所指的目錄，
-   而不是「上一次安裝留下的那一個」。
+   而不是「上一次安裝留下的那一個」。前提是 `current.json` 所指的套件確實載得起來；
+   指標讀不到、損毀或指向不完整的套件時，沒有依據判斷哪一份是使用中的，
+   而且讀取失敗可能只是暫時的，這一輪不動任何套件。
 2. 引擎確認已載入目前套件後執行清理；之後每次定時更新檢查都再執行一次。
 3. 刪除前先對該套件的 `in-use.lock` 嘗試取得獨佔鎖；拿不到表示還有引擎在用，
    這一輪跳過，留待下一輪。刪除的做法是先把整個目錄原子改名到 `staging/trash-*`
    再刪，所以 `packages/` 底下不會出現刪到一半的套件。
 4. `staging/` 內超過一天的殘留一併刪除；`trash-*` 與原子寫入留下的暫存檔同樣清掉。
-5. Manifest `version` 為 `dev` 的本機建置不刪。
+5. Manifest `version` 為 `dev` 的本機建置不因為安裝正式版而被刪；
+   只有新的 `dev` 建置成為目前套件時，舊的 `dev` 才會被清掉。
 
 結果是靜止狀態只有一份套件；兩份並存只發生在切換後到舊行程釋放檔案之間。
 
@@ -277,8 +286,9 @@ Windows 是背景更新程式（`ChiaKeySettings.exe`）。Windows 上載入引�
 
 ### 實作狀態
 
-共用 C++ 已完成：`ChiaKeyCore/LexiconPackage.h`（manifest、簽章、套件驗證、
-`ActivePackage` 供引擎唯讀載入、`Installer` 供安裝者使用），測試為
+共用 C++ 已完成：公開介面 `ChiaKeyCore/LexiconPackage.h` 只有兩個類別，
+`ActivePackage` 供引擎唯讀載入、`Installer` 供安裝者檢查 manifest、安裝與清理；
+manifest 解析、簽章與套件驗證是內部實作。測試為
 `Scripts/test-lexicon-package.sh`，並註冊為 CTest `chiakey_lexicon_package`。
 尚未完成、因此還不能上線的部分：
 
@@ -287,7 +297,9 @@ Windows 是背景更新程式（`ChiaKeySettings.exe`）。Windows 上載入引�
    後者要等引擎能載入 V2 套件。
 3. 引擎尚未使用 `ActivePackage`，也還沒有「通知引擎重新載入」。
 4. Windows 分支（CNG 驗簽、檔案鎖、`current.json` 的共用刪除讀取）已寫但尚未編譯，
-   第一次驗證會是 CI；Windows 的設定程式是 C#，還需要 `ChiaKeyCoreC` 的 C 介面。
+   第一次驗證會是 CI。其中「讀取端開著 `current.json` 時能否原子替換」尚未實測：
+   允許共用刪除未必足夠，目前以短暫重試因應，必要時改用 POSIX 語意的改名
+   （`FILE_RENAME_FLAG_POSIX_SEMANTICS`）。Windows 的設定程式是 C#，還需要 `ChiaKeyCoreC` 的 C 介面。
 5. macOS 的 `Takao.xcodeproj` 尚未編入這些檔案。
 
 ### 安裝程式附帶的詞庫
