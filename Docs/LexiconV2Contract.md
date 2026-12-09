@@ -353,11 +353,24 @@ App 本體與系統目錄內不留詞庫。同一台機器的其他使用者第�
 | `unigram_promotion` | 選字後的提升量 | `Node.h` `UnigramPromotion()` |
 | `user_phrase_prior` | 使用者加詞的先驗分數 | 執行時取第 99 百分位 |
 | `max_phrase_syllables` | 組詞最長音節數 | `Graph.h`、補全查詢、前綴上限三處 |
+| `backoff_weight` | 全域 backoff 權重的 log10（λ），使用者加詞讀取時代入 | 無（V1 存在每一列） |
 
 `user_phrase_prior` 改由建置端算好寫入，引擎不再於執行時掃描 unigram 表。
 
-V1 的覆寫分數（100）、UNK 列（`*`，-99）在新刻度下是否仍然合適尚未檢查，
-列入「發佈前必須完成的工作」。
+允許範圍：`phrase_length_bonus` 0 到 3、`learned_bigram_score` -3 到 0、
+`unigram_promotion` 0 到 1、`user_phrase_prior` -8 到 -2、`backoff_weight` -3 到 0
+（`MJSRLexiconParameters.h`）。引擎以 `parameters` 表是否存在判定 V2。
+`max_phrase_syllables` 引擎尚未讀取，仍是寫死的值。
+
+引擎開啟 V2 詞庫時，在 `lexicon.db` 同一個目錄尋找 `bigrams.ckb`，
+並比對兩邊的 `pairing_id`。不相符或檔案不存在時，選字引擎不開啟該檔並記錄，
+此時沒有任何 bigram 可用。這只是最後一道防線：拒用整個套件並退回 V1 是載入器的責任，
+必須在把詞庫交給引擎之前完成（尚未實作）。
+被忽略的參數（非數字或超出範圍）會記錄其 key。
+
+已實測（LINE d1 前 3,000 句、重播兩輪）：學習分數維持 0.0 最好，第二輪手動選字 167 次；
+-1 為 178 次、-2 為 227 次。同一批句子在 V1 詞庫上是 977 次與 330 次，V2 是 709 次與 167 次。
+覆寫分數（100）與 UNK 列（-99）是刻度以外的極端值，兩種刻度下的行為相同，維持不變。
 
 ## `bigrams.ckb`（草案）
 
