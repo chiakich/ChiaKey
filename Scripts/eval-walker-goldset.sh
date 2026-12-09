@@ -20,6 +20,8 @@ set -euo pipefail
 #                      accuracy it never had a chance at. Report absolute
 #                      numbers from 0 only.
 #   --length-prior X   override Node's per-extra-syllable bonus
+#   --bigram-store F   read bigrams from a bigrams.ckb instead of the lexicon's
+#                      bigrams table
 #   --user-db PATH     attach a user learning database and enable it. Read-only
 #                      in the default mode; with --replay it is WRITTEN TO, so
 #                      point that at a scratch copy, never at your live
@@ -70,7 +72,7 @@ while [[ $# -gt 0 ]]; do
     --word-level) WORD_LEVEL="1"; shift ;;
     --pins|--variants|--max-variants|--min-chars|--max-chars|--max-word-chars)
       BUILD_EXTRA+=("$1" "$2"); shift 2 ;;
-    -h|--help) sed -n '3,28p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '3,30p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) EVAL_ARGS+=("$1"); shift ;;
   esac
 done

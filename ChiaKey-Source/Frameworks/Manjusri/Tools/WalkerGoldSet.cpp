@@ -73,6 +73,7 @@ void Usage() {
        << "         reading; words whose reading only context can settle are\n"
        << "         rejected outright rather than guessed.)\n"
        << "  WalkerGoldSet eval --lexicon DB --gold TSV [--length-prior X]\n"
+       << "        [--bigram-store CKB]\n"
        << "        [--unigram-promotion X]\n"
        << "        [--user-db PATH] [--mismatches FILE]\n"
        << "        (eval never writes to --user-db)\n"
@@ -700,6 +701,14 @@ int Eval(const vector<string>& args) {
     lm.loadUserCandidateOverrideCache();
   }
 
+  if (HasArg(args, "--bigram-store")) {
+    string storeError;
+    if (!lm.openBigramStore(ArgValue(args, "--bigram-store"), &storeError)) {
+      cerr << "cannot open bigram store: " << storeError << endl;
+      return 1;
+    }
+  }
+
   Node::SetUNK(lm.UNKUnigram().probability, lm.UNKUnigram().backoff);
   if (HasArg(args, "--length-prior"))
     Node::SetPhraseLengthBonus(
@@ -873,6 +882,14 @@ int Replay(const vector<string>& args) {
   LanguageModel lm(db, 0, true, false, false, true, true);
   lm.loadUserBigramCache();
   lm.loadUserCandidateOverrideCache();
+
+  if (HasArg(args, "--bigram-store")) {
+    string storeError;
+    if (!lm.openBigramStore(ArgValue(args, "--bigram-store"), &storeError)) {
+      cerr << "cannot open bigram store: " << storeError << endl;
+      return 1;
+    }
+  }
 
   Node::SetUNK(lm.UNKUnigram().probability, lm.UNKUnigram().backoff);
   if (HasArg(args, "--length-prior"))

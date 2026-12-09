@@ -502,9 +502,8 @@ inline void Graph::build(StringFilter* filter) {
          pniter != precedingNodes.end(); ++pniter) {
       const Node& pnode = **pniter;
 
-      node.addSortedBigrams(m_LM->findBigrams(
-          m_LM->combineBigramQueryString(pnode.queryString(), subblock),
-          filter));
+      node.addSortedBigrams(m_LM->findBigramsForReadings(
+          pnode.queryString(), subblock, filter));
       node.addUnigramBackoffs(
           m_LM->findUnigrams(pnode.queryString(), true, filter));
 

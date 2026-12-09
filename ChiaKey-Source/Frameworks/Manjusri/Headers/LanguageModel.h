@@ -19,6 +19,7 @@ file for terms.
 #include <string>
 #include <vector>
 
+#include "BigramStore.h"
 #include "MJSRLearningCacheTables.h"
 #include "MJSRUserPhrasePrior.h"
 #include "OVDependency.h"
@@ -480,6 +481,14 @@ class LanguageModel {
 
   virtual const BigramVector findBigrams(const string& queryString,
                                          StringFilter* filter = 0);
+  // The two readings kept apart: a store is keyed by reading, and the combined
+  // query string cannot be split back because some readings end in a space.
+  virtual const BigramVector findBigramsForReadings(
+      const string& previousReading, const string& currentReading,
+      StringFilter* filter = 0);
+  // Once a store is open the lexicon's bigrams table is no longer consulted.
+  virtual bool openBigramStore(const string& path, string* error = 0);
+  virtual bool hasBigramStore() const { return m_bigramStore.isOpen(); }
   virtual const UnigramVector findUnigrams(const string& queryString,
                                            bool withExternalData = true,
                                            StringFilter* filter = 0);
@@ -685,6 +694,12 @@ class LanguageModel {
 
   DataCache<string, UnigramVector> m_unigramCache;
   DataCache<string, BigramVector> m_bigramCache;
+  BigramStore m_bigramStore;
+
+  virtual const BigramVector lookUpBigrams(const string& queryString,
+                                           const string* previousReading,
+                                           const string* currentReading,
+                                           StringFilter* filter);
 
   LearningStore<Bigram> m_userBigramCache;
   LearningStore<string> m_candidateOverrideCache;
@@ -1509,10 +1524,31 @@ inline LanguageModel::~LanguageModel() {
   if (m_ownsDBConnection) delete m_connection;
 }
 
+inline bool LanguageModel::openBigramStore(const string& path, string* error) {
+  const bool opened = m_bigramStore.open(path, error);
+  m_bigramCache.flush();
+  return opened;
+}
+
 inline const BigramVector LanguageModel::findBigrams(const string& queryString,
                                                      StringFilter* filter) {
+  return lookUpBigrams(queryString, 0, 0, filter);
+}
+
+inline const BigramVector LanguageModel::findBigramsForReadings(
+    const string& previousReading, const string& currentReading,
+    StringFilter* filter) {
+  return lookUpBigrams(
+      combineBigramQueryString(previousReading, currentReading),
+      &previousReading, &currentReading, filter);
+}
+
+inline const BigramVector LanguageModel::lookUpBigrams(
+    const string& queryString, const string* previousReading,
+    const string* currentReading, StringFilter* filter) {
   BigramVector results;
-  if (!m_selectBigram) return results;
+  const bool useStore = m_bigramStore.isOpen();
+  if (!useStore && !m_selectBigram) return results;
 
   // A learned bigram competes with the lexicon rather than replacing it. It
   // used to be returned alone, which made one selection final regardless of how
@@ -1540,15 +1576,28 @@ inline const BigramVector LanguageModel::findBigrams(const string& queryString,
 
   if (!haveLexiconResults) {
     m_queryCount++;
-    m_selectBigram->reset();
-    m_selectBigram->bindTextToColumn(queryString, 1);
+    if (useStore) {
+      // without the separate readings there is nothing to key the store by
+      if (previousReading && currentReading) {
+        vector<BigramStore::Row> rows;
+        m_bigramStore.lookup(*previousReading, *currentReading, rows);
+        for (vector<BigramStore::Row>::const_iterator riter = rows.begin();
+             riter != rows.end(); ++riter)
+          if (!filter || filter->shouldPass((*riter).current))
+            results.push_back(Bigram(queryString, (*riter).previous,
+                                     (*riter).current, (*riter).score));
+      }
+    } else {
+      m_selectBigram->reset();
+      m_selectBigram->bindTextToColumn(queryString, 1);
 
-    while (m_selectBigram->step() == SQLITE_ROW) {
-      const string previous = SafeColumnText(m_selectBigram.get(), 1);
-      const string current = SafeColumnText(m_selectBigram.get(), 2);
-      if (!filter || filter->shouldPass(current))
-        results.push_back(Bigram(queryString, previous, current,
-                                 m_selectBigram->doubleOfColumn(3)));
+      while (m_selectBigram->step() == SQLITE_ROW) {
+        const string previous = SafeColumnText(m_selectBigram.get(), 1);
+        const string current = SafeColumnText(m_selectBigram.get(), 2);
+        if (!filter || filter->shouldPass(current))
+          results.push_back(Bigram(queryString, previous, current,
+                                   m_selectBigram->doubleOfColumn(3)));
+      }
     }
 
     // Sort before caching, not after merging: what goes in the cache has to be
