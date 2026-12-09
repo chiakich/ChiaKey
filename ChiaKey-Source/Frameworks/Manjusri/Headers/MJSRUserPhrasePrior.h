@@ -35,6 +35,16 @@ inline double UserPhrasePriorProbability(sqlite3* db,
   double prior = 0.0;
   if (!db) return kFallbackUserPhrasePrior;
 
+  // A V2 lexicon (it has a parameters table) reads user phrases at its own
+  // prior and never stores one: the user database is shared with V1 engines,
+  // and this is the value they rewrite onto their own scale.
+  sqlite3_stmt* probe = NULL;
+  const bool realProbabilities =
+      sqlite3_prepare_v2(db, "SELECT 1 FROM parameters LIMIT 1", -1, &probe,
+                         NULL) == SQLITE_OK;
+  sqlite3_finalize(probe);
+  if (realProbabilities) return kFallbackUserPhrasePrior;
+
   // Over real words only: punctuation and marker rows sit at 0 or above.
   long long count = 0;
   sqlite3_stmt* statement = NULL;

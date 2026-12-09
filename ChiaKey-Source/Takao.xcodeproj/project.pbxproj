@@ -297,10 +297,12 @@
 		CE00000000000000000000C2 /* MJSRExportCipher.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000C1 /* MJSRExportCipher.h */; };
 		CE00000000000000000000D2 /* MJSRLearningCacheTables.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000D1 /* MJSRLearningCacheTables.h */; };
 		CE00000000000000000000F2 /* MJSRUserPhrasePrior.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000F1 /* MJSRUserPhrasePrior.h */; };
+		CE00000000000000B16A0012 /* MJSRLexiconParameters.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0011 /* MJSRLexiconParameters.h */; };
 		CE00000000000000B16A0002 /* BigramStore.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0001 /* BigramStore.h */; };
 		CE00000000000000000000C3 /* MJSRExportCipher.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000C1 /* MJSRExportCipher.h */; };
 		CE00000000000000000000D3 /* MJSRLearningCacheTables.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000D1 /* MJSRLearningCacheTables.h */; };
 		CE00000000000000000000F3 /* MJSRUserPhrasePrior.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000F1 /* MJSRUserPhrasePrior.h */; };
+		CE00000000000000B16A0013 /* MJSRLexiconParameters.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0011 /* MJSRLexiconParameters.h */; };
 		CE00000000000000B16A0003 /* BigramStore.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0001 /* BigramStore.h */; };
 		6AC80D921095CFAC00F0B8F0 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6AC80D901095CFAC00F0B8F0 /* InfoPlist.strings */; };
 		6AC80DD21095CFC600F0B8F0 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6AC80DD01095CFC600F0B8F0 /* InfoPlist.strings */; };
@@ -887,6 +889,7 @@
 		CE00000000000000000000C1 /* MJSRExportCipher.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MJSRExportCipher.h; sourceTree = "<group>"; };
 		CE00000000000000000000D1 /* MJSRLearningCacheTables.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MJSRLearningCacheTables.h; sourceTree = "<group>"; };
 		CE00000000000000000000F1 /* MJSRUserPhrasePrior.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MJSRUserPhrasePrior.h; sourceTree = "<group>"; };
+		CE00000000000000B16A0011 /* MJSRLexiconParameters.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MJSRLexiconParameters.h; sourceTree = "<group>"; };
 		CE00000000000000B16A0001 /* BigramStore.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = BigramStore.h; sourceTree = "<group>"; };
 		6A428A9F0D741BC600ABCDA1 /* BPMFUserPhraseHelper.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = BPMFUserPhraseHelper.cpp; sourceTree = "<group>"; };
 		6A476EE70D5C48CE00C6C744 /* OpenVanilla.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = OpenVanilla.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1575,6 +1578,7 @@
 				CE00000000000000000000C1 /* MJSRExportCipher.h */,
 				CE00000000000000000000D1 /* MJSRLearningCacheTables.h */,
 				CE00000000000000000000F1 /* MJSRUserPhrasePrior.h */,
+				CE00000000000000B16A0011 /* MJSRLexiconParameters.h */,
 				CE00000000000000B16A0001 /* BigramStore.h */,
 				6A2D56180D5D88AD00E710D6 /* MandarinAlias.h */,
 				6A2D56190D5D88AD00E710D6 /* Manjusri.h */,
@@ -2578,6 +2582,7 @@
 				CE00000000000000000000C2 /* MJSRExportCipher.h in Headers */,
 				CE00000000000000000000D2 /* MJSRLearningCacheTables.h in Headers */,
 				CE00000000000000000000F2 /* MJSRUserPhrasePrior.h in Headers */,
+				CE00000000000000B16A0012 /* MJSRLexiconParameters.h in Headers */,
 				CE00000000000000B16A0002 /* BigramStore.h in Headers */,
 				6A2D56200D5D88AD00E710D6 /* Graph.h in Headers */,
 				6A2D56210D5D88AD00E710D6 /* LanguageModel.h in Headers */,
@@ -2784,6 +2789,7 @@
 				CE00000000000000000000C3 /* MJSRExportCipher.h in Headers */,
 				CE00000000000000000000D3 /* MJSRLearningCacheTables.h in Headers */,
 				CE00000000000000000000F3 /* MJSRUserPhrasePrior.h in Headers */,
+				CE00000000000000B16A0013 /* MJSRLexiconParameters.h in Headers */,
 				CE00000000000000B16A0003 /* BigramStore.h in Headers */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -1527,6 +1527,18 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
   m_LM = new LanguageModel(lmdb, externalBPMFTable, useUserTable, false, false,
                            useUserTable, useUserTable);
 
+  Node::ApplyLexiconParameters(m_LM->lexiconParameters());
+  if (m_LM->lexiconParameters().realProbabilities) {
+    string storeError;
+    if (!m_LM->openPairedBigramStore(&storeError))
+      loaderService->logger(OVIMMANDARIN_IDENTIFIER)
+          << "V2 lexicon has no usable bigram store: " << storeError << endl;
+    if (!m_LM->lexiconParameters().rejected.empty())
+      loaderService->logger(OVIMMANDARIN_IDENTIFIER)
+          << "lexicon parameters ignored: "
+          << m_LM->lexiconParameters().rejected << endl;
+  }
+
   // Suspend user-DB writes while the Phrase Editor holds its editing lock
   // (see ChiaKeyUserPhraseCoordination.h).
   m_LM->setUserPhraseEditingLockPath(OVPathHelper::PathCat(

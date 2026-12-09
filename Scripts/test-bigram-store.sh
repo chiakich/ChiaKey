@@ -33,6 +33,11 @@ build "$MANJUSRI_DIR/Tests/TestBigramStore.cpp" "$TMP_BASE/TestBigramStore" \
   -fsanitize=address,undefined "$MANJUSRI_DIR/Source/Node.cpp"
 "$TMP_BASE/TestBigramStore" "$TMP_BASE"
 
+mkdir -p "$TMP_BASE/v2"
+build "$MANJUSRI_DIR/Tests/TestLexiconV2.cpp" "$TMP_BASE/TestLexiconV2" \
+  -fsanitize=address,undefined "$MANJUSRI_DIR/Source/Node.cpp"
+"$TMP_BASE/TestLexiconV2" "$TMP_BASE/v2"
+
 # With a lexicon at hand, also convert its bigrams table and read every row back.
 LEXICON="${CHIAKEY_LOCAL_LEXICON_DB:-${HOME}/Library/Application Support/ChiaKey/Lexicons/active/ChiaKeySource.db}"
 if [[ -f "$LEXICON" ]]; then

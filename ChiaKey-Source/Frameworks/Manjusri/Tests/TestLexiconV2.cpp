@@ -1,0 +1,195 @@
+// A V2 lexicon is recognised by its parameters table: its tuning values are
+// read with range checks, its bigram store must carry the lexicon's pairing id,
+// and user phrases are read at the lexicon's prior while -1.0 is what is stored.
+#include <cmath>
+#include <cstdio>
+#include <iostream>
+
+#include "BigramStoreWriter.h"
+#include "LanguageModel.h"
+#include "Node.h"
+
+using namespace OpenVanilla;
+using namespace Manjusri;
+
+static int failures = 0;
+#define CHECK(condition) do { if (!(condition)) { \
+  std::cerr << "FAIL " << __LINE__ << ": " << #condition << std::endl; \
+  ++failures; } } while (0)
+
+static const string c_pairing = "0123456789abcdef";
+static const char* c_pairingHex = "30313233343536373839616263646566";
+
+struct NodeProbe : Node {
+  static double bonus() { return (double)c_phraseLengthBonus; }
+};
+
+static bool Near(double a, double b) { return std::fabs(a - b) < 1e-4; }
+
+static OVSQLiteConnection* OpenLexicon(const string& directory, bool v2,
+                                       const char* pairingHex) {
+  const string path = directory + "/lexicon.db";
+  remove(path.c_str());
+  OVSQLiteConnection* db = OVSQLiteConnection::Open(path);
+  if (!db) return 0;
+  db->execute("CREATE TABLE unigrams (qstring, current, probability, backoff)");
+  db->execute("CREATE TABLE chiaki_db_metadata (key, value)");
+  for (const char* key : {"!", "$", "*"})
+    db->execute("INSERT INTO unigrams VALUES(%Q, '', -8, -0.5)", key);
+  db->execute("INSERT INTO unigrams VALUES('a', '甲', -3, -0.5)");
+  if (v2) {
+    db->execute("CREATE TABLE parameters (key TEXT PRIMARY KEY, value TEXT)");
+    db->execute("INSERT INTO parameters VALUES('phrase_length_bonus', '1.2')");
+    db->execute("INSERT INTO parameters VALUES('user_phrase_prior', '-5.0')");
+    db->execute("INSERT INTO parameters VALUES('backoff_weight', '-0.7')");
+    // out of range and not a number: both ignored
+    db->execute("INSERT INTO parameters VALUES('unigram_promotion', '7')");
+    db->execute("INSERT INTO parameters VALUES('learned_bigram_score', 'x')");
+    db->execute("INSERT INTO parameters VALUES('backoff_weight ', '1,5')");
+    db->execute("INSERT INTO chiaki_db_metadata VALUES('pairing_id', %Q)",
+                pairingHex);
+  } else {
+    db->execute(
+        "CREATE TABLE bigrams (qstring, previous, current, probability)");
+  }
+  const string userPath = directory + "/user.db";
+  remove(userPath.c_str());
+  db->execute("ATTACH DATABASE %Q AS userdb", userPath.c_str());
+  db->execute(
+      "CREATE TABLE userdb.user_unigrams (qstring, current, probability, "
+      "backoff)");
+  db->execute("INSERT INTO userdb.user_unigrams VALUES('b', '乙', -0.89, 0)");
+  // what builds before the p99 prior wrote
+  db->execute("INSERT INTO userdb.user_unigrams VALUES('d', '丁', 0.001, 0)");
+  return db;
+}
+
+static double Stored(OVSQLiteConnection* db, const char* column,
+                     const char* text) {
+  const string sql = string("SELECT ") + column +
+                     " FROM userdb.user_unigrams WHERE current = ?";
+  OVSQLiteStatementRef select = db->prepare(sql.c_str());
+  select->bindTextToColumn(text, 1);
+  double value = 1.0;
+  while (select->step() == SQLITE_ROW) value = select->doubleOfColumn(0);
+  return value;
+}
+
+static void TestV2(const string& directory) {
+  BigramStoreWriter writer(-12, 0);
+  writer.addEntry("a", "甲");
+  writer.addEntry("b", "乙");
+  CHECK(writer.addRow("a", "甲", "b", "乙", -1.0));
+  CHECK(writer.write(directory + "/bigrams.ckb", c_pairing));
+
+  OVSQLiteConnection* db = OpenLexicon(directory, true, c_pairingHex);
+  CHECK(db);
+  if (!db) return;
+  {
+    LanguageModel lm(db, 0, true, false, false);
+    const LexiconParameters& parameters = lm.lexiconParameters();
+    CHECK(parameters.realProbabilities);
+    CHECK(Near(parameters.phraseLengthBonus, 1.2));
+    CHECK(Near(parameters.userPhrasePrior, -5.0));
+    CHECK(Near(parameters.unigramPromotion, 1.0));
+    CHECK(Near(parameters.learnedBigramScore, 0.0));
+    CHECK(parameters.rejected.find("unigram_promotion") != string::npos);
+    CHECK(parameters.rejected.find("learned_bigram_score") != string::npos);
+
+    Node::ApplyLexiconParameters(parameters);
+    CHECK(Near(NodeProbe::bonus(), 1.2));
+
+    // the shared helper the editors call must never hand out a V2 value
+    CHECK(Near(UserPhrasePriorProbability(db->connection(), "unigrams"), -1.0));
+
+    // the stored -0.89 is a V1-scale value and must not be used
+    UnigramVector found = lm.findUnigrams("b");
+    CHECK(found.size() == 1);
+    if (found.size() == 1) {
+      CHECK(Near(found[0].probability, -5.0));
+      CHECK(Near(found[0].backoff, -0.7));
+    }
+
+    CHECK(lm.addUserUnigram("c", "丙"));
+    CHECK(Near(Stored(db, "probability", "丙"), -1.0));
+    // the lexicon's own backoff (-0.5 here) must not reach the shared database
+    CHECK(Near(Stored(db, "backoff", "丙"), 0.0));
+    found = lm.findUnigrams("c");
+    CHECK(found.size() == 1 && Near(found[0].probability, -5.0));
+
+    // migration must not move stored values onto the V2 scale
+    CHECK(!lm.migrateUserPhrasePriors());
+    CHECK(Near(Stored(db, "probability", "乙"), -0.89));
+    CHECK(Near(Stored(db, "probability", "丙"), -1.0));
+    CHECK(Near(Stored(db, "probability", "丁"), 0.001));
+
+    string error;
+    CHECK(lm.openPairedBigramStore(&error));
+    CHECK(lm.hasBigramStore());
+    CHECK(lm.findBigramsForReadings("a", "b").size() == 1);
+  }
+  delete db;
+
+  db = OpenLexicon(directory, true, "00000000000000000000000000000000");
+  CHECK(db);
+  if (!db) return;
+  {
+    LanguageModel lm(db, 0, true, false, false);
+    string error;
+    CHECK(!lm.openPairedBigramStore(&error));
+    CHECK(!lm.hasBigramStore());
+    CHECK(!error.empty());
+    // nothing to answer from, and no bigrams table to fall back on
+    CHECK(lm.findBigramsForReadings("a", "b").empty());
+  }
+  delete db;
+
+  remove((directory + "/bigrams.ckb").c_str());
+  db = OpenLexicon(directory, true, c_pairingHex);
+  CHECK(db);
+  if (!db) return;
+  {
+    LanguageModel lm(db, 0, true, false, false);
+    string error;
+    CHECK(!lm.openPairedBigramStore(&error));
+    CHECK(!lm.hasBigramStore());
+  }
+  delete db;
+}
+
+static void TestV1(const string& directory) {
+  OVSQLiteConnection* db = OpenLexicon(directory, false, "");
+  CHECK(db);
+  if (!db) return;
+  {
+    LanguageModel lm(db, 0, true, false, false);
+    CHECK(!lm.lexiconParameters().realProbabilities);
+    // a V1 lexicon loaded after a V2 one puts the built-in values back
+    LanguageModel::SetLearnedBigramScore(-2.0);
+    Node::ApplyLexiconParameters(lm.lexiconParameters());
+    CHECK(Near(NodeProbe::bonus(), 1.0));
+    CHECK(Near(LanguageModel::LearnedBigramScore(), 0.0));
+
+    UnigramVector found = lm.findUnigrams("b");
+    CHECK(found.size() == 1 && Near(found[0].probability, -0.89));
+
+    string error;
+    CHECK(!lm.openPairedBigramStore(&error));
+    CHECK(lm.addUserUnigram("c", "丙"));
+    // the only real word sits at -3, so that is the V1 prior
+    CHECK(Near(Stored(db, "probability", "丙"), -3.0));
+    CHECK(Near(Stored(db, "backoff", "丙"), -0.5));
+    CHECK(lm.migrateUserPhrasePriors());
+    CHECK(Near(Stored(db, "probability", "丁"), -3.0));
+  }
+  delete db;
+}
+
+int main(int argc, char** argv) {
+  const string directory = argc > 1 ? argv[1] : ".";
+  TestV2(directory);
+  TestV1(directory);
+  if (failures) return 1;
+  std::cout << "TestLexiconV2 passed." << std::endl;
+  return 0;
+}

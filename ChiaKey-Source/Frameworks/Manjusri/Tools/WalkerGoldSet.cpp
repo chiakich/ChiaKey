@@ -707,7 +707,14 @@ int Eval(const vector<string>& args) {
       cerr << "cannot open bigram store: " << storeError << endl;
       return 1;
     }
+  } else if (lm.lexiconParameters().realProbabilities) {
+    string storeError;
+    if (!lm.openPairedBigramStore(&storeError)) {
+      cerr << "cannot open the lexicon's bigram store: " << storeError << endl;
+      return 1;
+    }
   }
+  Node::ApplyLexiconParameters(lm.lexiconParameters());
 
   Node::SetUNK(lm.UNKUnigram().probability, lm.UNKUnigram().backoff);
   if (HasArg(args, "--length-prior"))
@@ -889,7 +896,14 @@ int Replay(const vector<string>& args) {
       cerr << "cannot open bigram store: " << storeError << endl;
       return 1;
     }
+  } else if (lm.lexiconParameters().realProbabilities) {
+    string storeError;
+    if (!lm.openPairedBigramStore(&storeError)) {
+      cerr << "cannot open the lexicon's bigram store: " << storeError << endl;
+      return 1;
+    }
   }
+  Node::ApplyLexiconParameters(lm.lexiconParameters());
 
   Node::SetUNK(lm.UNKUnigram().probability, lm.UNKUnigram().backoff);
   if (HasArg(args, "--length-prior"))

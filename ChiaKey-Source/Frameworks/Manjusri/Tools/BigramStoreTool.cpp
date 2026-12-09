@@ -2,7 +2,7 @@
 // against the table it came from. A development tool: release stores are
 // written by the lexicon builder.
 //
-//   BigramStoreTool build --lexicon DB --out CKB [--score-min X] [--score-max X]
+//   BigramStoreTool build --lexicon DB --out CKB [--score-min X] [--score-max X] [--pairing-id HEX]
 //   BigramStoreTool verify --lexicon DB --store CKB
 
 #include <sqlite3.h>
@@ -121,9 +121,20 @@ int Build(const vector<string>& args) {
   }
   sqlite3_finalize(statement);
 
-  // A development store pairs with nothing, so the id is left zeroed.
+  // Zeroed unless --pairing-id gives the 32 hex digits the lexicon carries.
+  string pairingID(BigramStore::c_pairingIDSize, '\0');
+  const string hex = ArgValue(args, "--pairing-id");
+  if (!hex.empty()) {
+    if (hex.size() != pairingID.size() * 2 ||
+        hex.find_first_not_of("0123456789abcdef") != string::npos) {
+      cerr << "--pairing-id must be 32 lowercase hex digits" << endl;
+      return 1;
+    }
+    for (size_t i = 0; i < pairingID.size(); ++i)
+      pairingID[i] = (char)strtol(hex.substr(i * 2, 2).c_str(), 0, 16);
+  }
   string error;
-  if (!writer.write(out, string(BigramStore::c_pairingIDSize, '\0'), &error)) {
+  if (!writer.write(out, pairingID, &error)) {
     cerr << "cannot write " << out << ": " << error << endl;
     return 1;
   }

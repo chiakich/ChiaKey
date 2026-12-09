@@ -21,6 +21,7 @@ file for terms.
 
 #include "BigramStore.h"
 #include "MJSRLearningCacheTables.h"
+#include "MJSRLexiconParameters.h"
 #include "MJSRUserPhrasePrior.h"
 #include "OVDependency.h"
 #include "STLDependency.h"
@@ -489,6 +490,10 @@ class LanguageModel {
   // Once a store is open the lexicon's bigrams table is no longer consulted.
   virtual bool openBigramStore(const string& path, string* error = 0);
   virtual bool hasBigramStore() const { return m_bigramStore.isOpen(); }
+  // Opens bigrams.ckb beside a V2 lexicon and checks the two were built
+  // together. False for a V1 lexicon, which keeps its bigrams in SQLite.
+  virtual bool openPairedBigramStore(string* error = 0);
+  const LexiconParameters& lexiconParameters() const { return m_parameters; }
   virtual const UnigramVector findUnigrams(const string& queryString,
                                            bool withExternalData = true,
                                            StringFilter* filter = 0);
@@ -680,6 +685,10 @@ class LanguageModel {
 
   double m_maxUnigramProbability;
   double m_userPhrasePriorProbability;
+  LexiconParameters m_parameters;
+
+  // user_unigrams columns as the walker should see them
+  string userUnigramColumns() const;
 
   Unigram m_UNK;
   Unigram m_BOS;
@@ -1475,6 +1484,8 @@ inline LanguageModel::LanguageModel(
       ;
   }
 
+  m_parameters = ReadLexiconParameters(m_connection->connection());
+
   if (m_cfgUseUserTable)
     m_insertUserUnigram = m_connection->prepare(
         "INSERT INTO userdb.user_unigrams VALUES(?, ?, ?, ?)");
@@ -1486,8 +1497,8 @@ inline LanguageModel::LanguageModel(
     selectUnigramCommand = "SELECT * FROM ";
     selectUnigramCommand += m_unigramTableName;
     selectUnigramCommand +=
-        " WHERE qstring = ? UNION SELECT * from userdb.user_unigrams WHERE "
-        "qstring = ?";
+        " WHERE qstring = ? UNION SELECT " + userUnigramColumns() +
+        " from userdb.user_unigrams WHERE qstring = ?";
     /* " ORDER BY probability DESC, current" */ /*, m_unigramTableName.c_str()
                                                  */
   } else {
@@ -1528,6 +1539,53 @@ inline bool LanguageModel::openBigramStore(const string& path, string* error) {
   const bool opened = m_bigramStore.open(path, error);
   m_bigramCache.flush();
   return opened;
+}
+
+inline bool LanguageModel::openPairedBigramStore(string* error) {
+  if (!m_parameters.realProbabilities) return false;
+
+  string directory = m_connection->filename();
+  const size_t slash = directory.find_last_of("/\\");
+  directory = slash == string::npos ? "" : directory.substr(0, slash + 1);
+  if (!openBigramStore(directory + "bigrams.ckb", error)) return false;
+
+  string expected;
+  OVSQLiteStatementRef select = m_connection->prepare(
+      "SELECT value FROM chiaki_db_metadata WHERE key = 'pairing_id'");
+  if (select && select->step() == SQLITE_ROW) {
+    const char* value = select->textOfColumn(0);
+    if (value) expected = value;
+    while (select->step() == SQLITE_ROW)
+      ;
+  }
+
+  static const char digits[] = "0123456789abcdef";
+  const string raw = m_bigramStore.pairingID();
+  string actual;
+  for (size_t i = 0; i < raw.size(); ++i) {
+    actual += digits[((unsigned char)raw[i]) >> 4];
+    actual += digits[((unsigned char)raw[i]) & 15];
+  }
+  if (expected.empty() || expected != actual) {
+    m_bigramStore.close();
+    m_bigramCache.flush();
+    if (error) *error = "bigrams.ckb does not belong to this lexicon";
+    return false;
+  }
+  return true;
+}
+
+// A V2 lexicon is on a different scale from whatever the user database stored,
+// so its rows are read at the lexicon's own prior.
+inline string LanguageModel::userUnigramColumns() const {
+  if (!m_parameters.realProbabilities)
+    return "qstring, current, probability, backoff";
+  char* columns = sqlite3_mprintf("qstring, current, %.6f, %.6f",
+                                  m_parameters.userPhrasePrior,
+                                  m_parameters.backoffWeight);
+  const string result = columns ? columns : "";
+  sqlite3_free(columns);
+  return result;
 }
 
 inline const BigramVector LanguageModel::findBigrams(const string& queryString,
@@ -1670,7 +1728,7 @@ inline UnigramVector LanguageModel::findPhraseCompletions(
       "length(current) > length(?3) "
       "AND length(current) <= 8" + predicatesSQL;
   if (m_cfgUseUserTable) {
-    sql += " UNION SELECT qstring, current, probability, backoff FROM "
+    sql += " UNION SELECT " + userUnigramColumns() + " FROM "
         "userdb.user_unigrams WHERE qstring >= ?1 AND qstring < ?2 AND " +
         textMatch + "length(current) > length(?3) "
         "AND length(current) <= 8" + predicatesSQL;
@@ -1876,7 +1934,9 @@ inline bool LanguageModel::addUserUnigram(const string& qstring,
   m_insertUserUnigram->bindTextToColumn(current, 2);
   m_insertUserUnigram->bindDoubleToColumn(cachedUserPhrasePriorProbability(),
                                           3);
-  m_insertUserUnigram->bindDoubleToColumn(m_UNK.backoff, 4);
+  // The user database is shared with V1 engines, which read this as stored.
+  m_insertUserUnigram->bindDoubleToColumn(
+      m_parameters.realProbabilities ? 0.0 : m_UNK.backoff, 4);
   // Reporting success regardless let the IME tell the user a phrase was
   // added while the write had failed.
   const bool inserted = m_insertUserUnigram->step() == SQLITE_DONE;
@@ -1906,6 +1966,7 @@ inline double LanguageModel::cachedMaxUnigramProbability() {
 }
 
 inline double LanguageModel::cachedUserPhrasePriorProbability() {
+  if (m_parameters.realProbabilities) return kFallbackUserPhrasePrior;
   if (m_userPhrasePriorProbability == 0.0)
     m_userPhrasePriorProbability = UserPhrasePriorProbability(
         m_connection->connection(), m_unigramTableName);
@@ -1914,6 +1975,8 @@ inline double LanguageModel::cachedUserPhrasePriorProbability() {
 
 inline bool LanguageModel::migrateUserPhrasePriors() {
   if (!m_cfgUseUserTable || userPhraseWritesSuspended()) return false;
+  // Stored values are never read under V2; leave them for a V1 engine to move.
+  if (m_parameters.realProbabilities) return false;
   const bool migrated =
       MigrateUserPhrasePriors(m_connection->connection(), "userdb.user_unigrams",
                               cachedUserPhrasePriorProbability());
