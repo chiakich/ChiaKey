@@ -234,146 +234,53 @@ jobs:
           path: source.bundle
           retention-days: 7
 
-  macos:
+  # GitHub's hosted macos-26 pool can stall without handing out a runner (it
+  # cancelled two dry runs on 2026-12-10), so xcode-27 takes over, but only
+  # when macos-26 never started. A build that failed on a runner is final.
+  macos-on-macos-26:
     needs: prepare
-    runs-on: macos-26
+    uses: ./.github/workflows/release-macos.yml
+    with:
+      runner: macos-26
+      tag: ${{ needs.prepare.outputs.tag }}
+      source_sha: ${{ needs.prepare.outputs.source_sha }}
+      built_sha: ${{ needs.prepare.outputs.built_sha }}
+      dry_run: ${{ inputs.dry_run }}
+      verbose: ${{ inputs.verbose }}
+    secrets: inherit
+
+  macos-on-xcode-27:
+    needs: [prepare, macos-on-macos-26]
+    if: >-
+      ${{ !cancelled()
+        && needs.prepare.result == 'success'
+        && needs.macos-on-macos-26.outputs.acquired != 'true' }}
+    uses: ./.github/workflows/release-macos.yml
+    with:
+      runner: xcode-27
+      tag: ${{ needs.prepare.outputs.tag }}
+      source_sha: ${{ needs.prepare.outputs.source_sha }}
+      built_sha: ${{ needs.prepare.outputs.built_sha }}
+      dry_run: ${{ inputs.dry_run }}
+      verbose: ${{ inputs.verbose }}
+    secrets: inherit
+
+  # The one macOS result publish reads: exactly one runner built the package.
+  macos:
+    needs: [macos-on-macos-26, macos-on-xcode-27]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Checkout (full history for tags)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.prepare.outputs.source_sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: joint-source
-          path: ${{ runner.temp }}/source-snapshot
-      - name: Restore the source both platforms build
-        env:
-          BUILT_SHA: ${{ needs.prepare.outputs.built_sha }}
-          BUNDLE: ${{ runner.temp }}/source-snapshot/source.bundle
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          set -euo pipefail
-          git fetch "$BUNDLE" HEAD
-          git checkout --detach "$BUILT_SHA"
-          test "$(git rev-parse HEAD)" = "$BUILT_SHA"
-
-      - name: Select Xcode
-        run: sudo xcode-select -switch /Applications/Xcode.app
-
-      - name: Verify symbol metadata compatibility
-        run: Scripts/test-symbol-metadata.sh
-
-      # Issue #25: a relocatable component lets PackageKit redirect the payload
-      # onto another copy with the same bundle id, and a postinstall that
-      # quietly registers whatever it finds hides the damage. Gate both before
-      # anything is built.
-      - name: Installer regression tests
-        run: |
-          set -euo pipefail
-          Scripts/test-postinstall-placement.sh
-          Scripts/test-pkg-relocation-metadata.sh
-
-      - name: Build release package
-        id: build
-        env:
-          # Optional here so a dry run can build unsigned; a publishing run
-          # requires them all (see the preflight step).
-          APP_CERT_P12: ${{ secrets.APP_CERT_P12 }}
-          APP_CERT_PASSWORD: ${{ secrets.APP_CERT_PASSWORD }}
-          INSTALLER_CERT_P12: ${{ secrets.INSTALLER_CERT_P12 }}
-          INSTALLER_CERT_PASSWORD: ${{ secrets.INSTALLER_CERT_PASSWORD }}
-          APP_SIGN_IDENTITY: ${{ secrets.APP_SIGN_IDENTITY }}
-          INSTALLER_SIGN_IDENTITY: ${{ secrets.INSTALLER_SIGN_IDENTITY }}
-          NOTARY_API_KEY_P8: ${{ inputs.dry_run == false && secrets.NOTARY_API_KEY_P8 || '' }}
-          NOTARY_API_KEY_ID: ${{ inputs.dry_run == false && secrets.NOTARY_API_KEY_ID || '' }}
-          NOTARY_API_ISSUER_ID: ${{ inputs.dry_run == false && secrets.NOTARY_API_ISSUER_ID || '' }}
-          # When the 'verbose' input is set, surface full xcodebuild output so a
-          # CompileXIB/ibtool failure shows the actual error instead of being
-          # hidden by the script's default quiet mode.
-          VERBOSE: ${{ inputs.verbose && '1' || '0' }}
-        run: |
-          set -euo pipefail
-
-          args=(--pkg-name "ChiaKey-${{ needs.prepare.outputs.tag }}.pkg")
-          args[1]="${args[1]/ChiaKey-v/ChiaKey-}"
-
-          if [[ -n "${APP_CERT_P12}" ]]; then
-            KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
-            KEYCHAIN_PASSWORD="ci-temp-$RANDOM"
-            security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-            security set-keychain-settings -lut 21600 "$KEYCHAIN"
-            security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-
-            echo "$APP_CERT_P12" | base64 --decode > "$RUNNER_TEMP/app_cert.p12"
-            security import "$RUNNER_TEMP/app_cert.p12" -k "$KEYCHAIN" \
-              -P "$APP_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productbuild
-
-            if [[ -n "${INSTALLER_CERT_P12}" ]]; then
-              echo "$INSTALLER_CERT_P12" | base64 --decode > "$RUNNER_TEMP/installer_cert.p12"
-              security import "$RUNNER_TEMP/installer_cert.p12" -k "$KEYCHAIN" \
-                -P "$INSTALLER_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productbuild
-            fi
-
-            security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-            security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-
-            args+=(--app-sign-identity "$APP_SIGN_IDENTITY")
-            [[ -n "${INSTALLER_SIGN_IDENTITY}" ]] && args+=(--installer-sign-identity "$INSTALLER_SIGN_IDENTITY")
-          else
-            echo "No signing secrets configured; building an unsigned (ad-hoc) package."
+          echo "${NEEDS}"
+          built="$(jq -r '[.[] | select(.outputs.built == "true")] | length' <<<"${NEEDS}")"
+          if [ "${built}" -ne 1 ]; then
+            echo "::error::Expected one macOS build to finish, found ${built}."
+            exit 1
           fi
-
-          if [[ -n "${NOTARY_API_KEY_P8}" ]]; then
-            echo "$NOTARY_API_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notary_key.p8"
-            xcrun notarytool store-credentials chiakey-notary \
-              --key "$RUNNER_TEMP/notary_key.p8" \
-              --key-id "$NOTARY_API_KEY_ID" \
-              --issuer "$NOTARY_API_ISSUER_ID"
-            args+=(--notarize --notary-profile chiakey-notary)
-          fi
-
-          Scripts/build-release-package.sh ${args[@]+"${args[@]}"}
-
-          pkg="$(ls -t artifacts/release/*.pkg | head -n1)"
-          echo "Built: $pkg"
-          echo "pkg=$pkg" >>"$GITHUB_OUTPUT"
-
-          # The gate the updater applies. A dry run runs it but only reports,
-          # so the greps are not first executed during a real publish.
-          gate_failed=""
-          pkgutil --check-signature "$pkg" >signature.txt 2>&1 || true
-          cat signature.txt
-          grep -q "Developer ID Installer" signature.txt \
-            || gate_failed="Package is not signed with a Developer ID Installer certificate."
-          /usr/sbin/spctl --assess --type install --verbose=4 "$pkg" >gatekeeper.txt 2>&1 || true
-          cat gatekeeper.txt
-          grep -q "Notarized Developer ID" gatekeeper.txt \
-            || gate_failed="${gate_failed:+${gate_failed} }Package is not notarized or was rejected by Gatekeeper."
-
-          if [[ -n "${gate_failed}" ]]; then
-            if [[ "${{ inputs.dry_run }}" == "true" ]]; then
-              echo "Dry run: ${gate_failed}" >&2
-              echo "Dry run: ${gate_failed}" >>"$GITHUB_STEP_SUMMARY"
-            else
-              echo "${gate_failed}" >&2
-              exit 1
-            fi
-          fi
-
-          # Issue #25 acceptance: the shipped package must not carry PackageKit
-          # relocation metadata. Unsigned dry-run packages can still be gated.
-          Scripts/verify-pkg-no-relocation.sh "$pkg"
-
-          lexicon_version="$(cat artifacts/release/lexicon-version.txt 2>/dev/null || true)"
-          echo "Bundled lexicon: ${lexicon_version:-<unknown>}"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: macos-installer
-          path: artifacts/release/*.pkg
-          if-no-files-found: error
-          retention-days: 7
 
   # The Gemini summaries can take minutes; keep them off both build paths.
   notes:
@@ -453,6 +360,13 @@ jobs:
 
   publish:
     needs: [prepare, macos, windows, notes]
+    # stated outright: a skipped fallback build upstream would otherwise skip this job too
+    if: >-
+      ${{ !cancelled()
+        && needs.prepare.result == 'success'
+        && needs.macos.result == 'success'
+        && needs.windows.result == 'success'
+        && needs.notes.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       # The publishing steps run only for a real release; prove their tools
