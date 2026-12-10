@@ -237,6 +237,9 @@ jobs:
   # GitHub's hosted macos-26 pool can stall without handing out a runner (it
   # cancelled two dry runs on 2026-12-10), so xcode-27 takes over, but only
   # when macos-26 never started. A build that failed on a runner is final.
+  # "Never started" is read from the first step's output, the only signal a
+  # caller gets: a runner that is assigned but dies before its first step looks
+  # the same and also falls back. Nothing of the build has run by then.
   macos-on-macos-26:
     needs: prepare
     uses: ./.github/workflows/release-macos.yml
