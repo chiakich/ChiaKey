@@ -33,6 +33,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
@@ -46,17 +47,41 @@ jobs:
     steps:
       - id: acquired
         run: echo "acquired=true" >> "$GITHUB_OUTPUT"
+      # "Re-run failed jobs" after a fallback release starts this job again on
+      # the runner that was never acquired. The package of this run is already
+      # built and may be published, so it is reused instead of built twice.
+      # Only a package newer than the source snapshot counts: "Re-run all jobs"
+      # makes a new snapshot, and a package from before it must be rebuilt.
+      - id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          newest() {
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=$1" \
+              --jq '[.artifacts[] | select(.expired == false) | .created_at] | max // ""'
+          }
+          package="$(newest macos-installer)"
+          source="$(newest joint-source)"
+          # ISO 8601 UTC timestamps sort as text
+          if [[ -n "${package}" && -n "${source}" && "${package}" > "${source}" ]]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "macos-installer already exists in this run; not building it again." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Checkout (full history for tags)
+        if: ${{ steps.existing.outputs.found != 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.source_sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ steps.existing.outputs.found != 'true' }}
         with:
           name: joint-source
           path: ${{ runner.temp }}/source-snapshot
       - name: Restore the source both platforms build
+        if: ${{ steps.existing.outputs.found != 'true' }}
         env:
           BUILT_SHA: ${{ inputs.built_sha }}
           BUNDLE: ${{ runner.temp }}/source-snapshot/source.bundle
@@ -67,6 +92,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$BUILT_SHA"
 
       - name: Select Xcode
+        if: ${{ steps.existing.outputs.found != 'true' }}
         run: |
           set -euo pipefail
           # the xcode-27 image may keep its Xcode elsewhere, already selected
@@ -76,6 +102,7 @@ jobs:
           xcodebuild -version
 
       - name: Verify symbol metadata compatibility
+        if: ${{ steps.existing.outputs.found != 'true' }}
         run: Scripts/test-symbol-metadata.sh
 
       # Issue #25: a relocatable component lets PackageKit redirect the payload
@@ -83,12 +110,14 @@ jobs:
       # quietly registers whatever it finds hides the damage. Gate both before
       # anything is built.
       - name: Installer regression tests
+        if: ${{ steps.existing.outputs.found != 'true' }}
         run: |
           set -euo pipefail
           Scripts/test-postinstall-placement.sh
           Scripts/test-pkg-relocation-metadata.sh
 
       - name: Build release package
+        if: ${{ steps.existing.outputs.found != 'true' }}
         id: build
         env:
           # Optional here so a dry run can build unsigned; a publishing run
@@ -183,6 +212,7 @@ jobs:
           echo "Bundled lexicon: ${lexicon_version:-<unknown>}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ steps.existing.outputs.found != 'true' }}
         with:
           name: macos-installer
           path: artifacts/release/*.pkg
