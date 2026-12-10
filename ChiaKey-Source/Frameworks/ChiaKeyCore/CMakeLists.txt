@@ -159,6 +159,14 @@ if(BUILD_TESTING)
         "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests/ChiaKeyCoreSmoke.cpp")
     target_link_libraries(chiakey_core_smoke PRIVATE chiakey_core)
 
+    # Not a test: run by hand to measure what a keystroke costs.
+    add_executable(chiakey_keystroke_bench
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tools/KeystrokeBench.cpp")
+    target_link_libraries(chiakey_keystroke_bench PRIVATE chiakey_core)
+    if(WIN32)
+        target_link_libraries(chiakey_keystroke_bench PRIVATE psapi)
+    endif()
+
     # Builds its own packages, so unlike the smoke test it needs no lexicon.
     add_executable(chiakey_lexicon_package_tests
         "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests/LexiconPackageTests.cpp")
