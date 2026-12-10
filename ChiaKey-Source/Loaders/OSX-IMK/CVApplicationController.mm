@@ -5,6 +5,7 @@
 #import "CVNotifyController.h"
 #import "ChiaKeyServiceCoordination.h"
 #import "ChiaKeyUserPhraseCoordination.h"
+#import "OpenVanillaController.h"
 #import "OpenVanillaLoader.h"
 
 #include <libproc.h>
@@ -308,6 +309,32 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
   if (!ChiaKeyReloadQueueTakePending(&_reloadQueue, &settle)) return;
   NSLog(@"ChiaKey: running the reload deferred while boot was in progress");
   [self requestReloadSettlingLexicon:settle];
+}
+
+// Keys typed during a reload reach the client as raw ASCII, so a package
+// switch waits until the keyboard has been quiet this long.
+static const NSTimeInterval kLexiconPackageReloadIdleSeconds = 5.0;
+
+- (void)reloadIfLexiconPackageChanged {
+  [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                           selector:_cmd
+                                             object:nil];
+  BOOL ready = [OpenVanillaLoader waitForLoaderReadyWithTimeout:0];
+  if (ready && ![[OpenVanillaLoader sharedInstance] lexiconPackageChanged])
+    return;
+
+  if (!ready || [OpenVanillaController compositionInProgress] ||
+      [OpenVanillaController secondsSinceLastKeyEvent] <
+          kLexiconPackageReloadIdleSeconds) {
+    // asks again only while a switch is pending
+    [self performSelector:_cmd
+               withObject:nil
+               afterDelay:kLexiconPackageReloadIdleSeconds];
+    return;
+  }
+
+  NSLog(@"ChiaKey: the lexicon package changed; reloading");
+  [self requestReloadSettlingLexicon:NO];
 }
 
 - (NSString *)primaryInputMethod {
@@ -990,6 +1017,10 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
   [self requestReloadSettlingLexicon:NO];
 }
 
+- (void)_lexiconPackageDidChange:(NSNotification *)notification {
+  [self reloadIfLexiconPackageChanged];
+}
+
 - (void)_startObservingPreferencesRequests {
   NSDistributedNotificationCenter *center =
       [NSDistributedNotificationCenter defaultCenter];
@@ -1000,6 +1031,10 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
   [center addObserver:self
              selector:@selector(_moduleBlacklistDidChange:)
                  name:ChiaKeyModuleBlacklistDidChangeNotification
+               object:nil];
+  [center addObserver:self
+             selector:@selector(_lexiconPackageDidChange:)
+                 name:ChiaKeyLexiconPackageDidChangeNotification
                object:nil];
 }
 

@@ -37,6 +37,9 @@ class ActivePackage;
   BOOL _activeUserLexiconFailed;
   // holds the V2 package's in-use lock while its lexicon is open
   ChiaKey::LexiconV2::ActivePackage *_lexiconPackage;
+  NSString *_lexiconPackageRoot;
+  // what current.json named when the databases were last opened
+  NSString *_lexiconPackageState;
 
   OVSQLiteConnection *_userPhraseDB;
 
@@ -95,6 +98,8 @@ class ActivePackage;
 // YES only when an installed lexicon is there and did not open, which is what
 // a rollback repairs; having no installed lexicon at all is not a failure.
 - (BOOL)activeUserLexiconFailed;
+// Main thread, and only while waitForLoaderReadyWithTimeout: answers YES.
+- (BOOL)lexiconPackageChanged;
 
 #pragma mark User Phrase additions
 - (void)userPhraseDBAddNewRow:(NSString *)phrase;

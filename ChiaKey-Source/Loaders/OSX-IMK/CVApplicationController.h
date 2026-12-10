@@ -68,6 +68,9 @@
 - (NSArray *)inputMethodsArray;
 - (NSString *)primaryInputMethod;
 - (NSArray *)dynamicallyLoadedModulePackageInfo;
+// One small file read when nothing changed, so activation can afford it.
+// A reload that is due waits for the keyboard to go quiet.
+- (void)reloadIfLexiconPackageChanged;
 @end
 
 @interface CVApplicationController (AppDelegate)

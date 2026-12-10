@@ -19,6 +19,7 @@
 
 static OpenVanillaController *OVCActiveContext = nil;
 static id OVCActiveContextSender = nil;
+static CFAbsoluteTime OVCLastKeyEventTime = 0;
 static OVCTemporaryEnglishSession OVCTemporaryEnglish;
 
 static void OVCUpdateEnglishSessionInputSource() {
@@ -288,6 +289,21 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
 // a reload (see ensureContextAttached).
 - (BOOL)contextIsUsable {
   return _context && [OpenVanillaLoader waitForLoaderReadyWithTimeout:0];
+}
+
+- (BOOL)_hasUncommittedText {
+  if ([_composingBuffer length]) return YES;
+  if (![self contextIsUsable]) return NO;
+  return !_context->composingText()->isEmpty() ||
+         !_context->readingText()->isEmpty();
+}
+
++ (BOOL)compositionInProgress {
+  return [OVCActiveContext _hasUncommittedText];
+}
+
++ (NSTimeInterval)secondsSinceLastKeyEvent {
+  return CFAbsoluteTimeGetCurrent() - OVCLastKeyEventTime;
 }
 
 // The complete activation sequence, factored out of activateServer: so a
@@ -661,6 +677,9 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
   // once and reuse it for every app-specific check below.
   NSString *clientBundleIdentifier = [sender bundleIdentifier];
 
+  // covers a missed notification; the reload itself waits for an idle moment
+  [(CVApplicationController *)[NSApp delegate] reloadIfLexiconPackageChanged];
+
   // Nothing from here on is safe (or meaningful) without a usable loader: the
   // config, the canned messages and the context itself all live in it.
   // Returning early hands this client raw keys for now; the activation is
@@ -837,6 +856,7 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
   // NSLog(@"commitComposition end");
 }
 - (BOOL)handleEvent:(NSEvent *)event client:(id)sender {
+  OVCLastKeyEventTime = CFAbsoluteTimeGetCurrent();
   // NSLog(@"handleEvent (client %08x), type = %08x, modifier = %08x, event:
   // %@", sender, [event type], [event modifierFlags], event);
 

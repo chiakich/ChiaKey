@@ -356,6 +356,8 @@ using namespace OpenVanilla;
 
   [_mergedCannedMessagesArray release];
   [_pendingUserPhraseAdditions release];
+  [_lexiconPackageRoot release];
+  [_lexiconPackageState release];
 
   if (_userCannedMessagePlist) {
     delete _userCannedMessagePlist;
@@ -438,8 +440,18 @@ using namespace OpenVanilla;
   OVSQLiteConnection *dbc = 0;
   string selectedDBFile;
 
-  _SQLiteDatabaseService = CreateLexiconPackageDatabaseService(
-      OVPathHelper::PathCat(userDataPath, "LexiconV2"), &_lexiconPackage);
+  string packageRoot = OVPathHelper::PathCat(userDataPath, "LexiconV2");
+  // read before the package opens: a switch in between then shows up as a change
+  string packageState = ChiaKey::LexiconV2::CurrentPackageState(
+      packageRoot, ChiaKey::LexiconV2::SupportedFormats());
+  [_lexiconPackageRoot release];
+  _lexiconPackageRoot = [[NSString alloc] initWithUTF8String:packageRoot.c_str()];
+  [_lexiconPackageState release];
+  _lexiconPackageState =
+      [[NSString alloc] initWithUTF8String:packageState.c_str()];
+
+  _SQLiteDatabaseService =
+      CreateLexiconPackageDatabaseService(packageRoot, &_lexiconPackage);
   if (_SQLiteDatabaseService) {
     selectedDBFile = _SQLiteDatabaseService->connection()->filename();
     NSLog(@"Using lexicon package %s", _lexiconPackage->name().c_str());
@@ -1037,6 +1049,13 @@ using namespace OpenVanilla;
 
 - (BOOL)activeUserLexiconFailed {
   return _activeUserLexiconFailed;
+}
+
+- (BOOL)lexiconPackageChanged {
+  if (!_lexiconPackageRoot || !_lexiconPackageState) return NO;
+  string state = ChiaKey::LexiconV2::CurrentPackageState(
+      [_lexiconPackageRoot UTF8String], ChiaKey::LexiconV2::SupportedFormats());
+  return state != [_lexiconPackageState UTF8String];
 }
 
 - (OVSQLiteConnection *)_userPhraseDBConnection {
