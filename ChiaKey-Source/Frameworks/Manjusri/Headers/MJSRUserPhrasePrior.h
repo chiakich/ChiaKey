@@ -20,7 +20,10 @@ file for terms.
 
 #include <sqlite3.h>
 
+#include <algorithm>
+#include <functional>
 #include <string>
+#include <vector>
 
 namespace Manjusri {
 
@@ -46,27 +49,24 @@ inline double UserPhrasePriorProbability(sqlite3* db,
   if (realProbabilities) return kFallbackUserPhrasePrior;
 
   // Over real words only: punctuation and marker rows sit at 0 or above.
-  long long count = 0;
+  // Selected here rather than with ORDER BY ... OFFSET: there is no index on
+  // probability, so SQLite sorted every row on each start (about half a
+  // second on Windows).
+  std::vector<double> probabilities;
   sqlite3_stmt* statement = NULL;
-  std::string sql =
-      "SELECT COUNT(*) FROM " + unigramTable + " WHERE probability < 0";
-  if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, NULL) == SQLITE_OK &&
-      sqlite3_step(statement) == SQLITE_ROW) {
-    count = sqlite3_column_int64(statement, 0);
+  const std::string sql =
+      "SELECT probability FROM " + unigramTable + " WHERE probability < 0";
+  if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, NULL) == SQLITE_OK) {
+    while (sqlite3_step(statement) == SQLITE_ROW)
+      probabilities.push_back(sqlite3_column_double(statement, 0));
   }
   sqlite3_finalize(statement);
 
-  if (count > 0) {
-    statement = NULL;
-    sql = "SELECT probability FROM " + unigramTable +
-          " WHERE probability < 0 ORDER BY probability DESC LIMIT 1 OFFSET ?";
-    if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, NULL) ==
-        SQLITE_OK) {
-      sqlite3_bind_int64(statement, 1, count / 100);
-      if (sqlite3_step(statement) == SQLITE_ROW)
-        prior = sqlite3_column_double(statement, 0);
-    }
-    sqlite3_finalize(statement);
+  if (!probabilities.empty()) {
+    const size_t rank = probabilities.size() / 100;
+    std::nth_element(probabilities.begin(), probabilities.begin() + rank,
+                     probabilities.end(), std::greater<double>());
+    prior = probabilities[rank];
   }
 
   return prior < 0.0 ? prior : kFallbackUserPhrasePrior;
