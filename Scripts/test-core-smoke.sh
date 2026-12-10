@@ -61,6 +61,9 @@ CORE_SOURCES=(
   "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/ChiaKeyCore.cpp"
   "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/ChiaKeyCoreC.cpp"
   "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/UserPhraseStore.cpp"
+  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconPackageManifest.cpp"
+  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconPackageSignature.cpp"
+  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconPackageStore.cpp"
   "$SOURCE_DIR/Frameworks/OpenVanilla/Source/OVFrameworkInfo.cpp"
   "$SOURCE_DIR/Frameworks/PlainVanilla/Source/PVPropertyListExpat.cpp"
   "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp"
@@ -86,6 +89,10 @@ clang++ \
   "$SOURCE_DIR/Frameworks/ChiaKeyCore/Tests/ChiaKeyCoreSmoke.cpp" \
   "${CORE_SOURCES[@]}" \
   -lsqlite3 -lexpat \
+  -framework Security -framework CoreFoundation \
   -o "$SMOKE_BIN"
 
-"$SMOKE_BIN" "$ROOT_DIR" "$TMP_WRITABLE" "$LEXICON_DB"
+# The same lexicon in V2 form, so the package loading path is exercised too.
+"$ROOT_DIR/Scripts/make-dev-lexicon-v2.sh" "$LEXICON_DB" "$TMP_BASE/package" >/dev/null
+
+"$SMOKE_BIN" "$ROOT_DIR" "$TMP_WRITABLE" "$LEXICON_DB" "$TMP_BASE/package"

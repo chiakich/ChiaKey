@@ -3,6 +3,7 @@
 //
 
 #include "ChiaKeyCore/ChiaKeyCore.h"
+#include "ChiaKeyCore/LexiconPackage.h"
 
 #if defined(__APPLE__)
 #include <OpenVanilla/OpenVanilla.h>
@@ -370,6 +371,8 @@ class Runtime::Impl {
           OVPathHelper::NormalizeByExpandingTilde(paths.writablePath);
     }
 
+    if (!paths.lexiconPackageRoot.empty()) openLexiconPackage();
+
     if (paths.lexiconDatabasePath.empty()) {
       if (errorMessage) *errorMessage = "lexiconDatabasePath is required";
       return false;
@@ -408,8 +411,10 @@ class Runtime::Impl {
       }
 
       std::string missingTable;
-      if (!OpenVanilla::ValidateChiaKeySourceDatabase(probe->connection(),
-                                                      &missingTable)) {
+      if (!(package ? OpenVanilla::ValidateChiaKeyPackageDatabase(
+                          probe->connection(), &missingTable)
+                    : OpenVanilla::ValidateChiaKeySourceDatabase(
+                          probe->connection(), &missingTable))) {
         if (errorMessage) {
           *errorMessage = "lexicon database is missing the table '" +
                           missingTable + "': " + paths.lexiconDatabasePath;
@@ -428,6 +433,8 @@ class Runtime::Impl {
       }
       return false;
     }
+    // before any module gets the connection
+    if (package) Manjusri::ProtectLexiconFromWrites(database->connection()->connection());
 
     policy.reset(new CorePolicy(paths.writablePath));
     // An unwritable path would otherwise surface much later as the loader
@@ -519,6 +526,27 @@ class Runtime::Impl {
     return true;
   }
 
+  // Anything wrong with the installed package leaves lexiconDatabasePath as
+  // it was: a bad download must never cost the user their input method.
+  void openLexiconPackage() {
+    std::unique_ptr<LexiconV2::ActivePackage> candidate =
+        LexiconV2::ActivePackage::Open(
+            OVPathHelper::NormalizeByExpandingTilde(paths.lexiconPackageRoot),
+            LexiconV2::SupportedFormats());
+    if (!candidate) return;
+    const std::string lexicon =
+        candidate->pathForRole(LexiconV2::kRoleLexiconDatabase);
+    std::unique_ptr<OVSQLiteDatabaseService> probe(
+        OVSQLiteDatabaseService::CreateReadOnly(lexicon));
+    if (!probe ||
+        !OpenVanilla::ValidateChiaKeyPackageDatabase(probe->connection()) ||
+        !Manjusri::CheckPairedBigramStore(probe->connection()->connection(),
+                                          lexicon))
+      return;
+    package = std::move(candidate);
+    paths.lexiconDatabasePath = lexicon;
+  }
+
   void writeModuleConfig() {
     PVPropertyList plist(
         policy->propertyListPathFromIdentifier(OVIMSMARTMANDARIN_IDENTIFIER));
@@ -531,6 +559,8 @@ class Runtime::Impl {
   RuntimePaths paths;
   EngineConfig config;
 
+  // Holds the package's in-use lock, so it has to outlive the database.
+  std::unique_ptr<LexiconV2::ActivePackage> package;
   // order matters: the loader tears down its modules before the package
   // system, the service and the database go
   std::unique_ptr<OVSQLiteDatabaseService> database;
@@ -682,9 +712,16 @@ std::shared_ptr<Runtime> Runtime::Create(const RuntimePaths& paths,
                                          const EngineConfig& config,
                                          std::string* errorMessage) {
   std::unique_ptr<Impl> impl(new Impl);
-  if (!impl->initialize(paths, config, errorMessage)) {
+  if (impl->initialize(paths, config, errorMessage))
+    return std::shared_ptr<Runtime>(new Runtime(std::move(impl)));
+  if (!impl->package) return std::shared_ptr<Runtime>();
+
+  // The package passed its checks and the engine still would not start on it.
+  RuntimePaths withoutPackage = paths;
+  withoutPackage.lexiconPackageRoot.clear();
+  impl.reset(new Impl);
+  if (!impl->initialize(withoutPackage, config, errorMessage))
     return std::shared_ptr<Runtime>();
-  }
   return std::shared_ptr<Runtime>(new Runtime(std::move(impl)));
 }
 
@@ -835,6 +872,14 @@ std::vector<SymbolCategory> Runtime::symbolCategories() const {
   }
   if (!own.items.empty()) categories.push_back(own);
   return categories;
+}
+
+std::string Runtime::lexiconPackageName() const {
+  return impl_->package ? impl_->package->name() : std::string();
+}
+
+std::string Runtime::lexiconPackageVersion() const {
+  return impl_->package ? impl_->package->manifest().version : std::string();
 }
 
 std::string Runtime::userCannedMessagesPath() const {

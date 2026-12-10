@@ -40,6 +40,9 @@ struct RuntimePaths {
   // user data: learning DB, user phrases, and the core's own preference plists
   std::string writablePath;
   std::string lexiconDatabasePath;
+  // Optional: the LexiconV2 directory. A usable package installed there is
+  // loaded instead of lexiconDatabasePath, which stays the fallback.
+  std::string lexiconPackageRoot;
 };
 
 using EnginePaths = RuntimePaths;
@@ -162,6 +165,11 @@ class Runtime : public std::enable_shared_from_this<Runtime> {
   std::vector<SymbolCategory> symbolCategories() const;
   // UserCannedMessages.txt, created with its header line if missing
   std::string userCannedMessagesPath() const;
+
+  // The V2 package in use (its directory name), empty on the V1 lexicon.
+  std::string lexiconPackageName() const;
+  // manifest version of that package, empty on the V1 lexicon
+  std::string lexiconPackageVersion() const;
 
   // For when a phrase editor has changed the user database (its dirty flag
   // moved): drops what Smart Mandarin cached and reads the user tables again.

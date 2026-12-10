@@ -11,6 +11,7 @@
 
 #include "Diagnostics.h"
 #include "UpdateLexicon.h"
+#include "ChiaKeyCore/LexiconPackage.h"
 #include "OpenVanilla.h"
 #include "PlainVanilla.h"
 
@@ -257,6 +258,18 @@ void ShareWithAppContainers(const std::wstring& directory) {
     SetLowIntegrityLabel(directory);
 }
 
+// always the user's roaming folder: an AppContainer reads it but cannot write
+std::string LexiconPackageRoot() {
+    const std::wstring roaming = RoamingFolder();
+    return roaming.empty() ? std::string() : WideToUtf8(roaming + L"\\ChiaKeyUpdates\\LexiconV2");
+}
+
+std::string LexiconPackageState() {
+    const std::string root = LexiconPackageRoot();
+    return root.empty() ? std::string()
+                        : ChiaKey::LexiconV2::CurrentPackageState(root, ChiaKey::LexiconV2::SupportedFormats());
+}
+
 ChiaKey::RuntimePaths DefaultPaths(const std::wstring& writableRoot, bool shareWithAppContainers) {
     const std::wstring moduleDirectory = ModuleDirectory();
     ChiaKey::RuntimePaths paths;
@@ -271,6 +284,7 @@ ChiaKey::RuntimePaths DefaultPaths(const std::wstring& writableRoot, bool shareW
         }
     }
     paths.lexiconDatabasePath = WideToUtf8(lexicon);
+    paths.lexiconPackageRoot = LexiconPackageRoot();
     if (!writableRoot.empty()) {
         const std::wstring writable = writableRoot + L"\\ChiaKey";
         CreateDirectoryW(writable.c_str(), nullptr);
@@ -296,6 +310,9 @@ struct RuntimeHolder {
     bool privateFallback = false;
     ULONGLONG nextSharedRetry = 0;
     std::vector<std::string> lexiconCandidates;
+    std::string lexiconPackageState;
+    // read before the runtime opens its lexicon: a switch in between then shows up as a change
+    std::string pendingPackageState;
     std::string lexiconDatabasePath;
     bool explicitPaths = false;
 };
@@ -323,6 +340,7 @@ std::string PreferencesPath(const std::string& writablePath) {
 // Create() writes its config back over the module plist, so it gets the saved one
 std::shared_ptr<ChiaKey::Runtime> CreateRuntime(const ChiaKey::RuntimePaths& paths,
                                                 std::string* error, bool allowUpdates = true) {
+    Holder().pendingPackageState = LexiconPackageState();
     // The helper validates before publication; still handle missing/unreadable/corrupt
     // external files here. AppContainer fallback must never prevent offline input.
     for (const auto& candidate : allowUpdates ? UpdateLexiconCandidates(RoamingFolder()) : std::vector<std::string>()) {
@@ -401,6 +419,7 @@ void AdoptLocked(RuntimeHolder& holder, std::shared_ptr<ChiaKey::Runtime> runtim
     holder.userPhrasesDirtyFlag = OVPathHelper::PathCat(writablePath, kUserPhrasesDirtyFlag);
     holder.privateFallback = privateFallback;
     holder.lexiconCandidates = UpdateLexiconCandidates(RoamingFolder());
+    holder.lexiconPackageState = holder.pendingPackageState;
     holder.nextSharedRetry = GetTickCount64() + kSharedRetryIntervalMilliseconds;
     RefreshSettingsLocked(holder, true);
 }
@@ -495,7 +514,9 @@ std::shared_ptr<ChiaKey::Runtime> SharedRuntime(bool throttled = false) {
     } else if (!throttled || GetTickCount64() >= holder.nextRefresh) {
         RetrySharedRuntimeLocked(holder);
         const auto candidates = holder.explicitPaths ? holder.lexiconCandidates : UpdateLexiconCandidates(RoamingFolder());
-        if (candidates != holder.lexiconCandidates) {
+        // a V2 package installed or replaced since this runtime opened its lexicon
+        const bool packageChanged = !holder.explicitPaths && LexiconPackageState() != holder.lexiconPackageState;
+        if (candidates != holder.lexiconCandidates || packageChanged) {
             std::string writablePath;
             bool privateFallback = false;
             if (auto runtime = CreateDefaultRuntime(&writablePath, &privateFallback)) {

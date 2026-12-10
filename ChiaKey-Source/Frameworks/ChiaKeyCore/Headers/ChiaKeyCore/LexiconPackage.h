@@ -81,6 +81,12 @@ class ActivePackage {
   std::unique_ptr<Impl> impl_;
 };
 
+// What every supported format's current.json names, as one opaque string. An
+// engine compares it with an earlier one to notice that it should reload;
+// takes no lock and checks nothing.
+std::string CurrentPackageState(const std::string& root,
+                                const std::vector<int>& supportedFormats);
+
 // --- installing --------------------------------------------------------------
 
 struct PublicKey {

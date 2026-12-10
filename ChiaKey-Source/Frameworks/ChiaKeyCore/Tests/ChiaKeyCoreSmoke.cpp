@@ -4,6 +4,7 @@
 
 #include <ChiaKeyCore/ChiaKeyCore.h>
 #include <ChiaKeyCore/ChiaKeyCoreC.h>
+#include <ChiaKeyCore/LexiconPackage.h>
 #include <ChiaKeyCore/UserPhraseStore.h>
 
 #include <sqlite3.h>
@@ -2017,6 +2018,176 @@ int RunCRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir
 
 }  // namespace
 
+std::string ReadBytes(const std::string& path) {
+  std::ifstream in(path.c_str(), std::ios::binary);
+  std::ostringstream bytes;
+  bytes << in.rdbuf();
+  return bytes.str();
+}
+
+bool WriteBytes(const std::string& path, const std::string& bytes) {
+  std::ofstream out(path.c_str(), std::ios::binary | std::ios::trunc);
+  out.write(bytes.data(), (std::streamsize)bytes.size());
+  return out.good();
+}
+
+// The real probes need the engine this test is checking, so install without.
+class NoProbes : public ChiaKey::LexiconV2::ProbeRunner {
+ public:
+  bool run(const std::string&, const ChiaKey::LexiconV2::Manifest&,
+           std::string*) override {
+    return true;
+  }
+};
+
+// packageDirectory holds a dev package: manifest.json, lexicon.db, bigrams.ckb.
+int RunLexiconPackageSmoke(const std::string& repoRoot,
+                           const std::string& writableDir,
+                           const std::string& lexiconDatabasePath,
+                           const std::string& packageDirectory) {
+  using namespace ChiaKey::LexiconV2;
+  const std::string root = writableDir + "/LexiconV2";
+  const char* const files[] = {"manifest.json", "lexicon.db", "bigrams.ckb"};
+
+  // editManifest makes a second package out of the same files
+  const auto install = [&](const std::string& keyID, std::string* error) {
+    NoProbes probes;
+    InstallerOptions options;
+    options.root = root;
+    options.probes = &probes;
+    std::unique_ptr<Installer> installer = Installer::Acquire(options, error);
+    if (!installer) return false;
+    const std::string staging = installer->createStagingDirectory(2, error);
+    if (staging.empty()) return false;
+    for (const char* name : files) {
+      std::string bytes = ReadBytes(packageDirectory + "/" + name);
+      const std::string original = "\"key_id\": \"dev\"";
+      const std::size_t at = bytes.find(original);
+      if (std::string(name) == "manifest.json" && at != std::string::npos)
+        bytes.replace(at, original.size(), "\"key_id\": \"" + keyID + "\"");
+      if (!WriteBytes(staging + "/" + name, bytes)) return false;
+    }
+    return installer->installDev(staging, error) == InstallStatus::Installed;
+  };
+  {
+    std::string error;
+    if (!install("dev", &error))
+      return Fail("dev package was not installed: " + error);
+  }
+
+  std::string lexicon, store;
+  {
+    std::unique_ptr<ActivePackage> installed =
+        ActivePackage::Open(root, SupportedFormats());
+    if (!installed) return Fail("the installed package cannot be opened");
+    lexicon = installed->pathForRole(kRoleLexiconDatabase);
+    store = installed->pathForRole(kRoleBigramStore);
+  }
+  const std::string lexiconBefore = ReadBytes(lexicon);
+
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = writableDir;
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  paths.lexiconPackageRoot = root;
+
+  {
+    std::string error;
+    auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+    if (!engine) return Fail("engine on a lexicon package: " + error);
+    if (engine->runtime()->lexiconPackageName().empty() ||
+        engine->runtime()->lexiconPackageVersion() != "dev")
+      return Fail("an installed package was not the lexicon in use");
+    if (CurrentPackageState(root, SupportedFormats()).find(
+            engine->runtime()->lexiconPackageName()) == std::string::npos)
+      return Fail("the package state does not name the package in use");
+    engine->runtime()->setPrimaryInputMethod(
+        ChiaKey::Runtime::SmartMandarinIdentifier());
+    engine->reset();
+    // ㄋㄧˇ ㄏㄠˇ, then commit so the learning path writes its database
+    for (char key : std::string("su3cl3")) engine->handleAsciiKey(key);
+    if (engine->snapshot().composingText != "你好")
+      return Fail("lexicon package composed: " +
+                  engine->snapshot().composingText);
+    ChiaKey::KeyEvent enter;
+    enter.keyCode = 13;
+    engine->handleKey(enter);
+
+    // Replaced while in use: the install's own cleanup has to leave the
+    // files this engine holds, and the package state has to show the switch.
+    const std::string stateBefore = CurrentPackageState(root, SupportedFormats());
+    if (!install("dev2", &error))
+      return Fail("second dev package was not installed: " + error);
+    if (CurrentPackageState(root, SupportedFormats()) == stateBefore)
+      return Fail("a new package did not change the package state");
+    if (!std::ifstream(lexicon.c_str()).good() ||
+        !std::ifstream(store.c_str()).good())
+      return Fail("a package in use was removed by an install");
+  }
+
+  // released: now it may go
+  {
+    NoProbes probes;
+    InstallerOptions options;
+    options.root = root;
+    options.probes = &probes;
+    std::string error;
+    std::unique_ptr<Installer> installer = Installer::Acquire(options, &error);
+    if (!installer) return Fail("package installer: " + error);
+    installer->cleanup();
+    if (std::ifstream(lexicon.c_str()).good())
+      return Fail("a replaced package was not cleaned up once released");
+    std::unique_ptr<ActivePackage> current =
+        ActivePackage::Open(root, SupportedFormats());
+    if (!current) return Fail("the second package cannot be opened");
+    lexicon = current->pathForRole(kRoleLexiconDatabase);
+    store = current->pathForRole(kRoleBigramStore);
+  }
+
+  {
+    std::string error;
+    auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+    if (!engine || engine->runtime()->lexiconPackageName().empty())
+      return Fail("the second package was not loaded: " + error);
+  }
+  if (ReadBytes(lexicon) != lexiconBefore)
+    return Fail("the engine wrote into the package's lexicon.db");
+  if (std::ifstream((lexicon + "-journal").c_str()).good())
+    return Fail("the engine left a journal in the package");
+
+  // a store from another build: same size, so only the pairing check sees it
+  std::string foreign = ReadBytes(store);
+  foreign[8] = (char)(foreign[8] ^ 0x5a);
+  if (!WriteBytes(store, foreign)) return Fail("could not rewrite bigrams.ckb");
+  {
+    std::string error;
+    auto runtime =
+        ChiaKey::Runtime::Create(paths, ChiaKey::EngineConfig(), &error);
+    if (!runtime) return Fail("no fallback from an unpaired package: " + error);
+    if (!runtime->lexiconPackageName().empty())
+      return Fail("a package with a foreign bigram store was loaded");
+    auto engine = runtime->createEngine(&error);
+    if (!engine) return Fail("no engine after falling back: " + error);
+    runtime->setPrimaryInputMethod(ChiaKey::Runtime::SmartMandarinIdentifier());
+    engine->reset();
+    for (char key : std::string("su3cl3")) engine->handleAsciiKey(key);
+    if (engine->snapshot().composingText != "你好")
+      return Fail("fallback lexicon composed: " +
+                  engine->snapshot().composingText);
+  }
+
+  // A package's lexicon.db at the V1 path has no store beside it to pair with.
+  {
+    ChiaKey::RuntimePaths misplaced = paths;
+    misplaced.lexiconPackageRoot.clear();
+    misplaced.lexiconDatabasePath = lexicon;
+    std::string error;
+    if (ChiaKey::Runtime::Create(misplaced, ChiaKey::EngineConfig(), &error))
+      return Fail("a V2 lexicon.db was accepted as a V1 lexicon");
+  }
+  return 0;
+}
+
 int main(int argc, char* argv[]) {
   if (argc < 4) {
     return Fail(
@@ -2046,6 +2217,13 @@ int main(int argc, char* argv[]) {
   if (int result =
           RunTeardownLearningSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
+
+  // optional: a dev package built by Scripts/make-dev-lexicon-v2.sh
+  if (argc > 4) {
+    if (int result = RunLexiconPackageSmoke(repoRoot, writableDir,
+                                            lexiconDatabasePath, argv[4]))
+      return result;
+  }
 
   std::cout << "ChiaKeyCoreSmoke: OK" << std::endl;
   return 0;

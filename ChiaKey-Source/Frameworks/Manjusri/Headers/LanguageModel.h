@@ -21,6 +21,7 @@ file for terms.
 
 #include "BigramStore.h"
 #include "MJSRLearningCacheTables.h"
+#include "MJSRLexiconPairing.h"
 #include "MJSRLexiconParameters.h"
 #include "MJSRUserPhrasePrior.h"
 #include "OVDependency.h"
@@ -1485,6 +1486,8 @@ inline LanguageModel::LanguageModel(
   }
 
   m_parameters = ReadLexiconParameters(m_connection->connection());
+  if (m_parameters.realProbabilities)
+    ProtectLexiconFromWrites(m_connection->connection());
 
   if (m_cfgUseUserTable)
     m_insertUserUnigram = m_connection->prepare(
@@ -1544,29 +1547,10 @@ inline bool LanguageModel::openBigramStore(const string& path, string* error) {
 inline bool LanguageModel::openPairedBigramStore(string* error) {
   if (!m_parameters.realProbabilities) return false;
 
-  string directory = m_connection->filename();
-  const size_t slash = directory.find_last_of("/\\");
-  directory = slash == string::npos ? "" : directory.substr(0, slash + 1);
-  if (!openBigramStore(directory + "bigrams.ckb", error)) return false;
+  if (!openBigramStore(PairedBigramStorePath(m_connection->filename()), error))
+    return false;
 
-  string expected;
-  OVSQLiteStatementRef select = m_connection->prepare(
-      "SELECT value FROM chiaki_db_metadata WHERE key = 'pairing_id'");
-  if (select && select->step() == SQLITE_ROW) {
-    const char* value = select->textOfColumn(0);
-    if (value) expected = value;
-    while (select->step() == SQLITE_ROW)
-      ;
-  }
-
-  static const char digits[] = "0123456789abcdef";
-  const string raw = m_bigramStore.pairingID();
-  string actual;
-  for (size_t i = 0; i < raw.size(); ++i) {
-    actual += digits[((unsigned char)raw[i]) >> 4];
-    actual += digits[((unsigned char)raw[i]) & 15];
-  }
-  if (expected.empty() || expected != actual) {
+  if (!BigramStoreBelongsToLexicon(m_connection->connection(), m_bigramStore)) {
     m_bigramStore.close();
     m_bigramCache.flush();
     if (error) *error = "bigrams.ckb does not belong to this lexicon";

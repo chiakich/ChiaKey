@@ -206,6 +206,29 @@ inline bool ValidateChiaKeySourceDatabase(OVSQLiteConnection* connection,
   return true;
 }
 
+// The lexicon.db of a V2 package, whose bigrams live in bigrams.ckb beside it.
+// Only for a file reached through a package: at a V1 path it has no store to
+// pair with and would run with no bigrams at all.
+inline bool ValidateChiaKeyPackageDatabase(OVSQLiteConnection* connection,
+                                           string* missingTable = 0) {
+  if (!connection) return false;
+
+  const char* requiredTables[] = {
+      "cooked_information", "prepopulated_service_data", "unigrams",
+      "chiaki_db_metadata", "parameters",
+  };
+
+  for (size_t index = 0;
+       index < sizeof(requiredTables) / sizeof(requiredTables[0]); index++) {
+    if (!connection->hasTable(requiredTables[index])) {
+      if (missingTable) *missingTable = requiredTables[index];
+      return false;
+    }
+  }
+
+  return true;
+}
+
 inline const vector<string> OVSQLiteKeyValueDataTable::valuesForKey(
     const string& key) {
   vector<string> result;

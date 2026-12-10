@@ -14,6 +14,12 @@
 using namespace OpenVanilla;
 using namespace CareService;
 
+namespace ChiaKey {
+namespace LexiconV2 {
+class ActivePackage;
+}
+}
+
 @interface OpenVanillaLoader : NSObject {
   OVCINDatabaseService *_CINDatabaseService;
   OVSQLiteDatabaseService *_SQLiteDatabaseService;
@@ -29,6 +35,8 @@ using namespace CareService;
   NSString *_databaseVersion;
   BOOL _activeUserLexiconLoaded;
   BOOL _activeUserLexiconFailed;
+  // holds the V2 package's in-use lock while its lexicon is open
+  ChiaKey::LexiconV2::ActivePackage *_lexiconPackage;
 
   OVSQLiteConnection *_userPhraseDB;
 

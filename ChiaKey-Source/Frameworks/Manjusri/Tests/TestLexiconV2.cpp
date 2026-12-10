@@ -114,6 +114,10 @@ static void TestV2(const string& directory) {
     CHECK(Near(Stored(db, "probability", "丙"), -1.0));
     // the lexicon's own backoff (-0.5 here) must not reach the shared database
     CHECK(Near(Stored(db, "backoff", "丙"), 0.0));
+    // an installed package must stay byte-for-byte what was verified
+    CHECK(db->execute("INSERT INTO unigrams VALUES('z', '贅', -1, 0)") !=
+          SQLITE_OK);
+    CHECK(db->execute("CREATE TABLE bigrams (a)") != SQLITE_OK);
     found = lm.findUnigrams("c");
     CHECK(found.size() == 1 && Near(found[0].probability, -5.0));
 
@@ -179,6 +183,7 @@ static void TestV1(const string& directory) {
     // the only real word sits at -3, so that is the V1 prior
     CHECK(Near(Stored(db, "probability", "丙"), -3.0));
     CHECK(Near(Stored(db, "backoff", "丙"), -0.5));
+    CHECK(db->execute("CREATE TABLE scratch (a)") == SQLITE_OK);
     CHECK(lm.migrateUserPhrasePriors());
     CHECK(Near(Stored(db, "probability", "丁"), -3.0));
   }

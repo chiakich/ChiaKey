@@ -667,6 +667,18 @@ std::unique_ptr<ActivePackage> ActivePackage::Open(
   return nullptr;
 }
 
+std::string CurrentPackageState(const std::string& root,
+                                const std::vector<int>& supportedFormats) {
+  const std::vector<int> formats = DescendingFormats(supportedFormats);
+  std::string state;
+  for (std::size_t i = 0; i < formats.size(); ++i) {
+    std::string name;
+    if (ReadCurrent(ToPath(root) / FormatDirectoryName(formats[i]), &name))
+      state += FormatDirectoryName(formats[i]) + "/" + name + "\n";
+  }
+  return state;
+}
+
 // --- Installer ---------------------------------------------------------------
 
 class Installer::Impl {

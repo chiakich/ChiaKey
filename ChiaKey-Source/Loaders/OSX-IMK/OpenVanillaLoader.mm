@@ -7,6 +7,8 @@
 #include <vector>
 
 #import "BPMFUserPhraseHelper.h"
+#import "ChiaKeyCore/LexiconPackage.h"
+#import "MJSRLexiconPairing.h"
 #import "CVCapsLockDelayOverride.h"
 #import "ChiaKeyServiceCoordination.h"
 #import "ChiaKeyUserPhraseCoordination.h"
@@ -78,6 +80,37 @@ static OVSQLiteDatabaseService *CreateValidatedChiaKeySourceDatabaseService(
   }
 
   return service;
+}
+
+// Null when no V2 package is installed or the installed one is unusable; the
+// caller then carries on with the V1 lexicons.
+static OVSQLiteDatabaseService *CreateLexiconPackageDatabaseService(
+    const string &root, ChiaKey::LexiconV2::ActivePackage **package) {
+  using namespace ChiaKey::LexiconV2;
+  std::unique_ptr<ActivePackage> candidate =
+      ActivePackage::Open(root, SupportedFormats());
+  if (!candidate) return 0;
+
+  const string lexicon = candidate->pathForRole(kRoleLexiconDatabase);
+  string why = "not a V2 lexicon";
+  OVSQLiteDatabaseService *service = OVSQLiteDatabaseService::Create(lexicon);
+  string missingTable;
+  if (service && !ValidateChiaKeyPackageDatabase(service->connection(),
+                                                 &missingTable))
+    why = "missing table " + missingTable;
+  else if (service &&
+           Manjusri::CheckPairedBigramStore(service->connection()->connection(),
+                                            lexicon, &why)) {
+    // before any module gets the connection
+    Manjusri::ProtectLexiconFromWrites(service->connection()->connection());
+    *package = candidate.release();
+    return service;
+  }
+
+  NSLog(@"Falling back from lexicon package %s: %s", candidate->name().c_str(),
+        why.c_str());
+  if (service) delete service;
+  return 0;
 }
 
 static void EnsureInitialPrimaryInputMethod(PVLoaderPolicy *loaderPolicy) {
@@ -345,6 +378,12 @@ using namespace OpenVanilla;
     _SQLiteDatabaseService = 0;
   }
 
+  // after the database: the lock covers the files it had open
+  if (_lexiconPackage) {
+    delete _lexiconPackage;
+    _lexiconPackage = 0;
+  }
+
   string resourcePath = [[[NSBundle mainBundle] resourcePath] UTF8String];
   string cinPath = OVPathHelper::PathCat(resourcePath, "DataTables");
   string dbPath = OVPathHelper::PathCat(resourcePath, "Databases");
@@ -399,9 +438,23 @@ using namespace OpenVanilla;
   OVSQLiteConnection *dbc = 0;
   string selectedDBFile;
 
-  _SQLiteDatabaseService =
-      CreateValidatedChiaKeySourceDatabaseService(userChiaKeySourceDBFile);
+  _SQLiteDatabaseService = CreateLexiconPackageDatabaseService(
+      OVPathHelper::PathCat(userDataPath, "LexiconV2"), &_lexiconPackage);
   if (_SQLiteDatabaseService) {
+    selectedDBFile = _SQLiteDatabaseService->connection()->filename();
+    NSLog(@"Using lexicon package %s", _lexiconPackage->name().c_str());
+
+    // The V1 lexicon keeps updating beside the package, and its rollback and
+    // pruning still wait on whether the active one opens.
+    OVSQLiteDatabaseService *v1 =
+        CreateValidatedChiaKeySourceDatabaseService(userChiaKeySourceDBFile);
+    _activeUserLexiconLoaded = v1 != 0;
+    _activeUserLexiconFailed =
+        !v1 && OVPathHelper::PathExists(userChiaKeySourceDBFile);
+    if (v1) delete v1;
+  } else if ((_SQLiteDatabaseService =
+                  CreateValidatedChiaKeySourceDatabaseService(
+                      userChiaKeySourceDBFile))) {
     selectedDBFile = userChiaKeySourceDBFile;
     _activeUserLexiconLoaded = YES;
     NSLog(@"Using external ChiaKey lexicon database: %s",
@@ -500,7 +553,10 @@ using namespace OpenVanilla;
   }
 
   NSString *mainDBDisplayVersion = nil;
-  if (selectedDBFile == userChiaKeySourceDBFile) {
+  if (_lexiconPackage) {
+    mainDBDisplayVersion = [NSString
+        stringWithUTF8String:_lexiconPackage->manifest().version.c_str()];
+  } else if (selectedDBFile == userChiaKeySourceDBFile) {
     string manifestFile =
         OVPathHelper::PathCat(userLexiconPath, "lexicon-manifest.json");
     mainDBDisplayVersion = FormattedLexiconVersionFromManifestAtPath(

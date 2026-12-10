@@ -1283,7 +1283,9 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
   //     dbPath << endl; return false;
   // }
 
-  if (!lmdb->hasTable("bigrams") || !lmdb->hasTable("unigrams")) {
+  // A V2 lexicon has no bigrams table by design and must not be given one.
+  if (lmdb->hasTable("parameters")) {
+  } else if (!lmdb->hasTable("bigrams") || !lmdb->hasTable("unigrams")) {
     // The lexicon database isn't ready yet (e.g. on first launch before the
     // bundled/downloaded lexicon is in place). Instead of failing to
     // initialize -- which would mark Smart Mandarin as an unusable module, grey

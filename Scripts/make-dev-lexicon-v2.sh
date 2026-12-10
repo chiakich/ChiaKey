@@ -1,6 +1,7 @@
 #!/bin/bash
-# Turn a rescored experiment lexicon (bigrams still in SQLite) into the two V2
-# package files, lexicon.db and bigrams.ckb, for engine development.
+# Turn a rescored experiment lexicon (bigrams still in SQLite) into a local
+# "dev" V2 package: lexicon.db, bigrams.ckb and the manifest.json that
+# Installer::installDev accepts.
 #
 # Usage: Scripts/make-dev-lexicon-v2.sh SOURCE_DB OUT_DIR [key=value ...]
 #   key=value pairs go into the parameters table (e.g. user_phrase_prior=-4.5)
@@ -40,4 +41,16 @@ cp "$SOURCE_DB" "$OUT_DIR/lexicon.db"
 } | sqlite3 "$OUT_DIR/lexicon.db"
 
 "$TOOL" verify --lexicon "$SOURCE_DB" --store "$OUT_DIR/bigrams.ckb"
+
+entry() {
+  printf '    {"role": "%s", "name": "%s", "size": %s, "sha256": "%s"}' "$1" "$2" \
+    "$(stat -f %z "$OUT_DIR/$2")" "$(shasum -a 256 "$OUT_DIR/$2" | cut -d' ' -f1)"
+}
+{
+  printf '{\n  "format": 2,\n  "version": "dev",\n'
+  printf '  "published_at": "%s",\n  "key_id": "dev",\n  "files": [\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  entry lexicon-db lexicon.db; printf ',\n'
+  entry bigram-store bigrams.ckb; printf '\n  ],\n'
+  printf '  "probes": [\n    {"layout": "Standard", "keys": "su3cl3", "expect": "你好"}\n  ]\n}\n'
+} > "$OUT_DIR/manifest.json"
 ls -l "$OUT_DIR"
