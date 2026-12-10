@@ -4,7 +4,12 @@
 //   EditorLexiconTests <scratch directory>
 #include <sqlite3.h>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -63,7 +68,13 @@ static std::map<string, string> Snapshot(const fs::path& directory) {
 // Whether a cleanup could take the package now.
 static bool InUse(const fs::path& package) {
 #if defined(_WIN32)
-  (void)package;
+  // The lock is an open handle; cleanup opens it unshared, which fails with a
+  // sharing violation while any holder has it open.
+  HANDLE file = CreateFileW((package / "in-use.lock").c_str(), GENERIC_READ, 0,
+                            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE)
+    return GetLastError() == ERROR_SHARING_VIOLATION;
+  CloseHandle(file);
   return false;
 #else
   const int fd = open((package / "in-use.lock").c_str(), O_RDONLY);
@@ -124,9 +135,7 @@ int main(int argc, char** argv) {
                          lexicon->connection(), "unigrams") == -1.0);
     CHECK(lexicon && sqlite3_exec(lexicon->connection(),
                                   "DELETE FROM unigrams", 0, 0, 0) != SQLITE_OK);
-#if !defined(_WIN32)
     CHECK(InUse(package));
-#endif
   }
   CHECK(!InUse(package));
   CHECK(Snapshot(root) == before);
