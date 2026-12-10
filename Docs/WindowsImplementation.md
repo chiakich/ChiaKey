@@ -249,8 +249,8 @@ helper 若發現外部 DB 被移除或損壞，會驗證前一版並修正指標
 
 V2 詞庫的驗證、安裝、啟用、清理是共用 C++，規則見 `LexiconV2Contract.md`，
 介面在 `ChiaKeyCore/LexiconPackage.h`。它與上面的 V1 詞庫更新並行，互不影響。
-這部分在 macOS 上寫成並測過，Windows 分支尚未編譯，接手時先看 CI 的
-`chiakey_lexicon_package` 測試：
+這部分在 macOS 上寫成；Windows 分支 2026-12-10 已用 MSVC 編譯，`chiakey_lexicon_package`
+等 CTest 全數通過（片語編輯器改讀套件的部分是之後加的，尚未在 Windows 編譯）：
 
 - 簽章用 CNG（`bcrypt`，已加進 `chiakey_core` 的連結）。測試內嵌一組 OpenSSL
   簽出的固定向量，CNG 的結果對不上時會直接失敗。

@@ -279,10 +279,21 @@ V1 的「降級模式」（缺表時建立空表）對 V2 詞庫不啟動。
 
 - macOS：`OpenVanillaLoader.mm` 的 `createDatabaseServices`。使用套件時仍會試開 V1
   的外部詞庫，讓 V1 的回退與清理流程照常運作；顯示的版本取自 manifest。
+  開啟前記下 `CurrentPackageState`；之後在輸入 session 啟用時，以及收到分散式通知
+  `org.chiakey.inputmethod.LexiconPackageDidChange` 時比對。有變動時不立刻 reload：
+  reload 期間按鍵會以原始英數送進應用程式，所以要等到沒有未送出的組字、且鍵盤
+  安靜滿 5 秒才走既有的 reload，條件不成立就每 5 秒再問一次，只在有切換待處理時才問。
+  安裝者切換 `current.json` 後應發出該通知（目前還沒有任何安裝者會發）。這段尚未在實機上實測。
 - Windows：`RuntimePaths::lexiconPackageRoot` 交給 `Runtime::Create` 處理；
   TSF 每次刷新時比對 `CurrentPackageState`，有變動就重建 runtime。
-  這段尚未在 Windows 上編譯與實測。
-- 片語編輯器（兩個平台）仍然開 V1 詞庫，尚未改成讀套件。
+  2026-12-10 已用 MSVC 編譯並通過 CTest（那台機器沒有安裝套件，走的是 V1 路徑）；
+  套件用 `chiakey_keystroke_bench --package-root` 載入過，TSF 內的切換尚未實測。
+- 片語編輯器（macOS 的片語編輯器與偏好設定、Windows 設定程式）：同一條規則，集中在
+  `ChiaKeyCore/EditorLexicon.h`，以唯讀連線開啟，共享鎖只在連線開著時持有。
+  macOS 的 `PEUserPhraseStore` 在編輯階段結束時關閉詞庫，偏好設定因此不會長期佔住套件。
+  編輯器只要求 V1 詞庫有 `unigrams` 表（比引擎寬鬆，沿用原本行為），
+  但會跳過放在 V1 路徑上的 V2 `lexicon.db`。測試為 `Scripts/test-editor-lexicon.sh`
+  與 CTest `chiakey_editor_lexicon`；Windows 這段尚未編譯。
 
 任何一步失敗都不得改動 `current.json`，並清掉 `staging/`。
 因為驗證發生在啟用之前，V2 不保留「上一版」作為回退用途。
@@ -325,14 +336,17 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
    manifest 視為失敗。它使用獨立的暫存目錄，不碰使用者的學習資料。
    詞庫參數是整個行程共用的，所以它必須在沒有引擎正在使用的行程裡執行：
    macOS 上要由輔助程式執行，不能在輸入法行程內；這個輔助程式尚未接上。
-3. 引擎已使用 `ActivePackage`（見「載入與退回」），但還沒有「通知引擎重新載入」。
+3. 引擎已使用 `ActivePackage`（見「載入與退回」），macOS 與 Windows 都以比對
+   `CurrentPackageState` 的方式察覺切換並重新載入。
    開發時可用 `Scripts/make-dev-lexicon-v2.sh` 產生 `dev` 套件，再用
    `Scripts/install-dev-lexicon-v2.sh` 經由同一套檢查與 probe 安裝。
-4. Windows 分支（CNG 驗簽、檔案鎖、`current.json` 的共用刪除讀取）已寫但尚未編譯，
-   第一次驗證會是 CI。其中「讀取端開著 `current.json` 時能否原子替換」尚未實測：
-   允許共用刪除未必足夠，目前以短暫重試因應，必要時改用 POSIX 語意的改名
-   （`FILE_RENAME_FLAG_POSIX_SEMANTICS`）。Windows 的設定程式是 C#，還需要 `ChiaKeyCoreC` 的 C 介面。
-5. macOS 的 `Takao.xcodeproj` 尚未編入這些檔案。
+4. Windows 分支（CNG 驗簽、檔案鎖、`current.json` 的共用刪除讀取）2026-12-10 已用 MSVC
+   編譯並通過測試。「讀取端開著 `current.json` 時能否原子替換」實測結果：`MoveFileExW`
+   在讀取端開著時回 `ERROR_ACCESS_DENIED`，靠重試才成功（500 次全成功，平均 2.4 次、
+   最差約 150 ms）；POSIX 語意的改名（`FILE_RENAME_FLAG_POSIX_SEMANTICS`）500 次都不必重試。
+   現行重試對引擎自己的短暫讀取足夠，對長時間開檔的防毒或索引程式沒有餘裕，應改用後者。Windows 的設定程式是 C#，還需要 `ChiaKeyCoreC` 的 C 介面。
+5. macOS 的 `Takao.xcodeproj` 已把套件管理的三個 `.cpp` 編進輸入法、片語編輯器與偏好設定；
+   驗收執行器（`LexiconProbes.cpp`）與安裝工具尚未編入任何 app。
 
 ### 安裝程式附帶的詞庫
 
@@ -476,7 +490,7 @@ V1 的 `findBigrams` 收到的是已經接成「前讀音 空白 後讀音」的
 實作狀態：讀取器、寫入器、轉檔與比對工具、測試已完成（`Scripts/test-bigram-store.sh`）。
 把現行詞庫的 117.7 萬列轉檔後逐列讀回 0 筆遺失；gold set 上從 SQLite 讀與從檔案讀的
 結果完全相同。尚未接到輸入法執行時（套件安裝流程還不存在），目前只有 gold-set 工具
-能用 `--bigram-store` 載入。Windows 的 mmap 路徑已寫但尚未編譯驗證。
+能用 `--bigram-store` 載入。Windows 的 mmap 路徑 2026-12-10 已編譯，並以 `chiakey_keystroke_bench` 載入套件實測。
 
 原型量測，1,641 萬列（計數 ≥ 2）：
 
