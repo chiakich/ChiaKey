@@ -190,8 +190,97 @@ static void TestV1(const string& directory) {
   delete db;
 }
 
+static int CountRows(OVSQLiteConnection* db, const char* table) {
+  OVSQLiteStatementRef count = db->prepare("SELECT COUNT(*) FROM %s", table);
+  return count && count->step() == SQLITE_ROW ? count->intOfColumn(0) : -1;
+}
+
+// A key is handled inside one read transaction; a save in the middle of it
+// opens its own, which SQLite refuses to nest.
+static void TestReadBatch(const string& directory) {
+  const string path = directory + "/batch.db";
+  remove(path.c_str());
+  OVSQLiteConnection* db = OVSQLiteConnection::Open(path);
+  CHECK(db != 0);
+  if (!db) return;
+  db->execute("CREATE TABLE t (x)");
+
+  CHECK(db->beginReadBatch());
+  CHECK(!db->beginReadBatch());
+  CHECK(sqlite3_get_autocommit(db->connection()) == 0);
+  CHECK(CountRows(db, "t") == 0);
+  CHECK(db->execute("BEGIN") == SQLITE_OK);
+  CHECK(db->execute("INSERT INTO t VALUES(1)") == SQLITE_OK);
+  CHECK(db->execute("COMMIT") == SQLITE_OK);
+  CHECK(sqlite3_get_autocommit(db->connection()) != 0);
+  db->endReadBatch();
+  CHECK(CountRows(db, "t") == 1);
+
+  {
+    OVSQLiteReadBatch batch(db);
+    {
+      OVSQLiteReadBatch inner(db);
+      CHECK(CountRows(db, "t") == 1);
+    }
+    // an inner batch must not end the outer one
+    CHECK(sqlite3_get_autocommit(db->connection()) == 0);
+  }
+  CHECK(sqlite3_get_autocommit(db->connection()) != 0);
+
+  // SQL on the raw handle ended the batch: the next one must still open
+  CHECK(db->beginReadBatch());
+  CHECK(sqlite3_exec(db->connection(), "COMMIT", 0, 0, 0) == SQLITE_OK);
+  CHECK(db->beginReadBatch());
+  CHECK(sqlite3_get_autocommit(db->connection()) == 0);
+  db->endReadBatch();
+  CHECK(sqlite3_get_autocommit(db->connection()) != 0);
+
+  // a transaction that is not the batch's is left alone
+  CHECK(sqlite3_exec(db->connection(), "BEGIN", 0, 0, 0) == SQLITE_OK);
+  CHECK(!db->beginReadBatch());
+  db->endReadBatch();
+  CHECK(sqlite3_get_autocommit(db->connection()) == 0);
+  CHECK(sqlite3_exec(db->connection(), "COMMIT", 0, 0, 0) == SQLITE_OK);
+
+  // A second connection reading the file makes this COMMIT busy while one of
+  // our own statements is mid-step; the batch must still not stay open.
+  db->execute("INSERT INTO t VALUES(7)");
+  db->execute("INSERT INTO t VALUES(8)");
+  {
+    OVSQLiteConnection* other = OVSQLiteConnection::Open(path);
+    CHECK(other != 0);
+    OVSQLiteStatementRef otherRead = other->prepare("SELECT x FROM t");
+    CHECK(otherRead && otherRead->step() == SQLITE_ROW);
+    CHECK(db->beginReadBatch());
+    OVSQLiteStatementRef ownRead = db->prepare("SELECT x FROM t");
+    CHECK(ownRead && ownRead->step() == SQLITE_ROW);
+    OVSQLiteStatementRef write = db->prepare("INSERT INTO t VALUES(9)");
+    if (write) write->step();
+    db->endReadBatch();
+    CHECK(sqlite3_get_autocommit(db->connection()) != 0);
+    otherRead.reset();
+    delete other;
+    CHECK(db->beginReadBatch());
+    db->endReadBatch();
+    db->execute("DELETE FROM t WHERE x >= 7");
+  }
+
+  {
+    OVSQLiteReadBatch batch(db);
+    CHECK(db->execute("INSERT INTO t VALUES(2)") == SQLITE_OK);
+    CHECK(sqlite3_get_autocommit(db->connection()) != 0);
+  }
+  delete db;
+
+  // what a second connection sees is what reached the file
+  db = OVSQLiteConnection::Open(path);
+  CHECK(db && CountRows(db, "t") == 2);
+  delete db;
+}
+
 int main(int argc, char** argv) {
   const string directory = argc > 1 ? argv[1] : ".";
+  TestReadBatch(directory);
   TestV2(directory);
   TestV1(directory);
   if (failures) return 1;

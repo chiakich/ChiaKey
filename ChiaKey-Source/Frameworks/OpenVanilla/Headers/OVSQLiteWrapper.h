@@ -66,6 +66,13 @@ class OVSQLiteConnection {
   int execute(const char* sqlcmd, ...);
   OVSQLiteStatementRef prepare(const char* sqlcmd, ...);
 
+  // One transaction around a burst of reads: in autocommit every statement
+  // takes and drops the file locks, which costs more than the query.
+  // execute() ends it first; a write stepped from a prepared statement must
+  // call endReadBatch() itself, or it commits only when the batch ends.
+  bool beginReadBatch();
+  void endReadBatch();
+
   // helper for table creation and detection
   bool hasTable(const string& tableName);
   bool dropTable(const string& tableName);
@@ -81,6 +88,7 @@ class OVSQLiteConnection {
  protected:
   sqlite3* m_connection;
   string m_filename;
+  bool m_readBatch;
   OVSQLiteConnection(sqlite3* connection, const string& filename);
 };
 
@@ -143,7 +151,7 @@ inline void OVSQLiteConnection::setBusyTimeout(int milliseconds) {
 
 inline OVSQLiteConnection::OVSQLiteConnection(sqlite3* connection,
                                               const string& filename)
-    : m_connection(connection), m_filename(filename) {}
+    : m_connection(connection), m_filename(filename), m_readBatch(false) {}
 
 inline OVSQLiteConnection::~OVSQLiteConnection() {
   int result = sqlite3_close(m_connection);
@@ -167,7 +175,47 @@ inline const char* OVSQLiteConnection::lastErrorMessage() {
   return sqlite3_errmsg(m_connection);
 }
 
+inline bool OVSQLiteConnection::beginReadBatch() {
+  // autocommit, not the flag, says whether a transaction is open: SQL run
+  // on the raw handle can end the batch or start a transaction of its own
+  if (!sqlite3_get_autocommit(m_connection)) return false;
+  m_readBatch =
+      sqlite3_exec(m_connection, "BEGIN", NULL, NULL, NULL) == SQLITE_OK;
+  return m_readBatch;
+}
+
+inline void OVSQLiteConnection::endReadBatch() {
+  if (!m_readBatch) return;
+  m_readBatch = false;
+  if (sqlite3_get_autocommit(m_connection)) return;
+  if (sqlite3_exec(m_connection, "COMMIT", NULL, NULL, NULL) == SQLITE_OK)
+    return;
+  // A transaction left open makes every later BEGIN fail, and SQLite 3.6
+  // refuses to roll back while a statement is still mid-step.
+  for (sqlite3_stmt* statement = sqlite3_next_stmt(m_connection, NULL);
+       statement; statement = sqlite3_next_stmt(m_connection, statement))
+    sqlite3_reset(statement);
+  sqlite3_exec(m_connection, "ROLLBACK", NULL, NULL, NULL);
+}
+
+// Ends the batch when destroyed, unless a write already ended it.
+class OVSQLiteReadBatch {
+ public:
+  explicit OVSQLiteReadBatch(OVSQLiteConnection* connection)
+      : m_connection(connection && connection->beginReadBatch() ? connection
+                                                                 : 0) {}
+  ~OVSQLiteReadBatch() {
+    if (m_connection) m_connection->endReadBatch();
+  }
+
+ private:
+  OVSQLiteReadBatch(const OVSQLiteReadBatch&);
+  OVSQLiteReadBatch& operator=(const OVSQLiteReadBatch&);
+  OVSQLiteConnection* m_connection;
+};
+
 inline int OVSQLiteConnection::execute(const char* sqlcmd, ...) {
+  endReadBatch();
   va_list l;
   va_start(l, sqlcmd);
   char* cmd = sqlite3_vmprintf(sqlcmd, l);

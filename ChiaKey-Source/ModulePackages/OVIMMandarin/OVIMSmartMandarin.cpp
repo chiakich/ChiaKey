@@ -298,6 +298,8 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
                                          OVTextBuffer* composingText,
                                          OVCandidateService* candidateService,
                                          OVLoaderService* loaderService) {
+  OVSQLiteReadBatch readBatch(m_module->m_LM ? m_module->m_LM->connection()
+                                             : 0);
   OVIMSmartMandarinStringFilter filter(
       m_module->m_cfgUseCharactersSupportedByEncoding,
       loaderService->encodingService());
@@ -1090,6 +1092,8 @@ bool OVIMSmartMandarinContext::candidateSelected(
     OVCandidateService* candidateService, const string& text, size_t index,
     OVTextBuffer* readingText, OVTextBuffer* composingText,
     OVLoaderService* loaderService) {
+  OVSQLiteReadBatch readBatch(m_module->m_LM ? m_module->m_LM->connection()
+                                             : 0);
   if (!m_completions.empty()) {
     OVIMSmartMandarinStringFilter filter(
         m_module->m_cfgUseCharactersSupportedByEncoding,

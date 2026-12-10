@@ -526,6 +526,7 @@ class LanguageModel {
   virtual void resetQueryCount();
   virtual size_t queryCount();
   virtual size_t cachedQueryCount();
+  OVSQLiteConnection* connection() { return m_connection; }
 
   virtual void flushCache();
   // False when nothing was discarded, so the caller can avoid telling the user
@@ -1913,6 +1914,7 @@ inline bool LanguageModel::addUserUnigram(const string& qstring,
 
   if (!m_insertUserUnigram) return false;
 
+  m_connection->endReadBatch();
   m_insertUserUnigram->reset();
   m_insertUserUnigram->bindTextToColumn(qstring, 1);
   m_insertUserUnigram->bindTextToColumn(current, 2);
