@@ -109,6 +109,10 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
 8. `probes` 是安裝前用真引擎執行的驗收條件。至少一筆的答案必須取決於上文，
    也就是只有 bigram 檔正確時才會通過；只驗「你好」擋不住分數全壞的 bigram 檔。
 9. 遠端 manifest 的 `version` 不得為 `dev`，用戶端一律拒絕。
+10. `bigram-store` 的 `name` 必須是 `bigrams.ckb`：引擎以這個固定檔名在 `lexicon.db`
+    旁邊尋找它。
+11. probe 的 `layout` 必須是引擎認得的名稱（`Standard`、`ETen`、`Hsu`、`ETen26`），
+    `keys` 只能是可列印的 ASCII，輸入完不得停在未完成的音節。
 
 ### 簽章
 
@@ -315,9 +319,15 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
 尚未完成、因此還不能上線的部分：
 
 1. 內建公鑰表是空的，任何遠端 manifest 都會被拒絕；要等新 repo 產生簽章金鑰。
-2. 沒有下載程式，也沒有真正的 probe 執行器（介面是 `ProbeRunner`）；
-   後者要等引擎能載入 V2 套件。
-3. 引擎尚未使用 `ActivePackage`，也還沒有「通知引擎重新載入」。
+2. 沒有下載程式。probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
+   `CreateEngineProbeRunner`）：以 `RuntimePaths::stagedPackageLexiconPath` 讓真引擎
+   直接載入 staging 中的套件，逐筆輸入 `keys` 並比對組字結果；沒有任何 probe 的
+   manifest 視為失敗。它使用獨立的暫存目錄，不碰使用者的學習資料。
+   詞庫參數是整個行程共用的，所以它必須在沒有引擎正在使用的行程裡執行：
+   macOS 上要由輔助程式執行，不能在輸入法行程內；這個輔助程式尚未接上。
+3. 引擎已使用 `ActivePackage`（見「載入與退回」），但還沒有「通知引擎重新載入」。
+   開發時可用 `Scripts/make-dev-lexicon-v2.sh` 產生 `dev` 套件，再用
+   `Scripts/install-dev-lexicon-v2.sh` 經由同一套檢查與 probe 安裝。
 4. Windows 分支（CNG 驗簽、檔案鎖、`current.json` 的共用刪除讀取）已寫但尚未編譯，
    第一次驗證會是 CI。其中「讀取端開著 `current.json` 時能否原子替換」尚未實測：
    允許共用刪除未必足夠，目前以短暫重試因應，必要時改用 POSIX 語意的改名
