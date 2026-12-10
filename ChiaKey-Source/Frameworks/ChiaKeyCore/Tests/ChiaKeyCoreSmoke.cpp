@@ -1433,7 +1433,7 @@ int RunRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir,
 
   {
     std::unique_ptr<ChiaKey::UserPhraseStore> store =
-        ChiaKey::UserPhraseStore::Open(writableDir, lexiconDatabasePath, &errorMessage);
+        ChiaKey::UserPhraseStore::Open(writableDir, lexiconDatabasePath, "", &errorMessage);
     if (!store) return Fail("failed to open the user phrase store: " + errorMessage);
     store->beginEditingSession();
     const std::string lockPath = writableDir + "/SmartMandarinUserData.editing";
@@ -2166,6 +2166,21 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
   if (std::ifstream((lexicon + "-journal").c_str()).good())
     return Fail("the engine left a journal in the package");
 
+  // The phrase editor's store follows the engine onto the package, and writes
+  // the placeholder a V1 engine rewrites rather than a V2 number. Its own
+  // directory, so its phrase does not reach the engines here.
+  const std::string editorDir = writableDir + "/editor";
+  std::filesystem::create_directories(editorDir);
+  const auto editorAdds = [&](const std::string& phrase) {
+    std::unique_ptr<ChiaKey::UserPhraseStore> editor =
+        ChiaKey::UserPhraseStore::Open(editorDir, lexiconDatabasePath, root);
+    if (!editor || !editor->add(phrase, "ㄘㄜˋ,ㄘˊ")) return 0.0;
+    return UserUnigramProbability(editorDir + "/SmartMandarinUserData.db",
+                                  phrase);
+  };
+  if (editorAdds("測詞") != Manjusri::kFallbackUserPhrasePrior)
+    return Fail("the editor did not read the installed package");
+
   // a store from another build: same size, so only the pairing check sees it
   std::string foreign = ReadBytes(store);
   foreign[8] = (char)(foreign[8] ^ 0x5a);
@@ -2186,6 +2201,10 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
       return Fail("fallback lexicon composed: " +
                   engine->snapshot().composingText);
   }
+  if (editorAdds("策詞") != LexiconUserPhrasePrior(lexiconDatabasePath))
+    return Fail("the editor did not fall back with the engine");
+  if (ReadBytes(lexicon) != lexiconBefore)
+    return Fail("the editor wrote into the package's lexicon.db");
 
   // Staged mode has no fallback: a bad package must fail its probes, not pass
   // them on the V1 lexicon. The store is still the foreign one here.

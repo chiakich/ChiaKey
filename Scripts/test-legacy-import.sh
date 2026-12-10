@@ -22,8 +22,12 @@ clang++ \
   "$TESTS_DIR/TestLegacyImport.mm" \
   "$EDITOR_DIR/PEUserPhraseStore.mm" \
   "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp" \
+  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconPackageManifest.cpp" \
+  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconPackageSignature.cpp" \
+  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconPackageStore.cpp" \
   -framework Foundation \
   -framework AppKit \
+  -framework Security \
   -lsqlite3 \
   -o "$TMP_BASE/TestLegacyImport"
 

@@ -177,6 +177,15 @@ if(BUILD_TESTING)
     add_test(NAME chiakey_lexicon_package
         COMMAND chiakey_lexicon_package_tests "${CMAKE_CURRENT_BINARY_DIR}")
 
+    # Which lexicon a phrase editor reads; installs its own package too.
+    add_executable(chiakey_editor_lexicon_tests
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests/EditorLexiconTests.cpp")
+    target_link_libraries(chiakey_editor_lexicon_tests PRIVATE chiakey_core)
+    target_include_directories(chiakey_editor_lexicon_tests PRIVATE
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source")
+    add_test(NAME chiakey_editor_lexicon
+        COMMAND chiakey_editor_lexicon_tests "${CMAKE_CURRENT_BINARY_DIR}")
+
     if(EXISTS "${CHIAKEY_LEXICON_DATABASE}")
         # The engine learns into the writable path, so a leftover one would
         # make the run depend on the previous one.

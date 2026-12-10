@@ -252,6 +252,13 @@
 		CE00000000000000B16A0031 /* LexiconPackageManifest.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0041 /* LexiconPackageManifest.cpp */; };
 		CE00000000000000B16A0032 /* LexiconPackageSignature.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0042 /* LexiconPackageSignature.cpp */; };
 		CE00000000000000B16A0033 /* LexiconPackageStore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0043 /* LexiconPackageStore.cpp */; };
+		CE00000000000000ED170051 /* LexiconPackageManifest.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0041 /* LexiconPackageManifest.cpp */; };
+		CE00000000000000ED170052 /* LexiconPackageSignature.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0042 /* LexiconPackageSignature.cpp */; };
+		CE00000000000000ED170053 /* LexiconPackageStore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0043 /* LexiconPackageStore.cpp */; };
+		CE00000000000000ED170061 /* LexiconPackageManifest.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0041 /* LexiconPackageManifest.cpp */; };
+		CE00000000000000ED170062 /* LexiconPackageSignature.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0042 /* LexiconPackageSignature.cpp */; };
+		CE00000000000000ED170063 /* LexiconPackageStore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0043 /* LexiconPackageStore.cpp */; };
+		CE00000000000000ED170070 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D455A7FF106267A200CC2B47 /* Security.framework */; };
 		CE00000000000000B16A0034 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D455A7FF106267A200CC2B47 /* Security.framework */; };
 		CE00000000000000B16A0022 /* MJSRLexiconPairing.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0021 /* MJSRLexiconPairing.h */; };
 		CE00000000000000B16A0023 /* MJSRLexiconPairing.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0021 /* MJSRLexiconPairing.h */; };
@@ -1498,6 +1505,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CE00000000000000000000BC /* Contacts.framework in Frameworks */,
+				CE00000000000000ED170070 /* Security.framework in Frameworks */,
 				CE00000000000000000000A4 /* libsqlite3.tbd in Frameworks */,
 				CE00000000000000000000B1 /* libFormosa.a in Frameworks */,
 			);
@@ -3821,6 +3829,9 @@
 				D42B09F10EBDD36900AB5B7A /* PEPhraseTableView.m in Sources */,
 				D42B09F20EBDD36900AB5B7A /* PEController.m in Sources */,
 				CE00000000000000000000A3 /* PEUserPhraseStore.mm in Sources */,
+				CE00000000000000ED170051 /* LexiconPackageManifest.cpp in Sources */,
+				CE00000000000000ED170052 /* LexiconPackageSignature.cpp in Sources */,
+				CE00000000000000ED170053 /* LexiconPackageStore.cpp in Sources */,
 				D42B09F30EBDD36900AB5B7A /* main.m in Sources */,
 				D42B09F40EBDD36900AB5B7A /* PESettingTableView.m in Sources */,
 				D47D76000ED0409400386753 /* PEDialogWindow.m in Sources */,
@@ -3834,6 +3845,9 @@
 			files = (
 				D47D5E550D5EDDC40093524C /* main.m in Sources */,
 				CE00000000000000000000B6 /* PEUserPhraseStore.mm in Sources */,
+				CE00000000000000ED170061 /* LexiconPackageManifest.cpp in Sources */,
+				CE00000000000000ED170062 /* LexiconPackageSignature.cpp in Sources */,
+				CE00000000000000ED170063 /* LexiconPackageStore.cpp in Sources */,
 				D47D5E560D5EDDC40093524C /* TakaoCangjie.m in Sources */,
 				CK01CIN0000000000000003 /* TakaoCINTable.m in Sources */,
 				D47D5E570D5EDDC40093524C /* TakaoGeneric.m in Sources */,
@@ -5306,6 +5320,10 @@
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = "$(SYSTEM_LIBRARY_DIR)/Frameworks/AppKit.framework/Headers/AppKit.h";
 				GCC_VERSION = "";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Frameworks/HeaderShims",
+				);
 				INFOPLIST_FILE = Utilities/PhraseEditor/OSX/Info.plist;
 				INSTALL_PATH = "$(HOME)/Applications";
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
@@ -5337,6 +5355,10 @@
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = "$(SYSTEM_LIBRARY_DIR)/Frameworks/AppKit.framework/Headers/AppKit.h";
 				GCC_VERSION = "";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Frameworks/HeaderShims",
+				);
 				INFOPLIST_FILE = Utilities/PhraseEditor/OSX/Info.plist;
 				INSTALL_PATH = "$(HOME)/Applications";
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
@@ -5374,6 +5396,7 @@
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"$(SRCROOT)/Utilities/Updater/OSX\"",
+					"$(SRCROOT)/Frameworks/HeaderShims",
 				);
 				INFOPLIST_FILE = PreferenceApplications/OSX/Info.plist;
 				INSTALL_PATH = "$(HOME)/Applications";
@@ -5412,6 +5435,7 @@
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"$(SRCROOT)/Utilities/Updater/OSX\"",
+					"$(SRCROOT)/Frameworks/HeaderShims",
 				);
 				INFOPLIST_FILE = PreferenceApplications/OSX/Info.plist;
 				INSTALL_PATH = "$(HOME)/Applications";
