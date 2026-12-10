@@ -254,9 +254,31 @@ Windows 是背景更新程式（`ChiaKeySettings.exe`）。Windows 上載入引�
 必須是 `dev`、不驗簽、不寫 `high-water.json`，其餘檢查相同。檢查遠端 manifest 時
 預設不建議覆蓋目前的 `dev` 套件。
 
-引擎必須以唯讀方式開啟套件內的檔案，套件目錄內不得出現 journal 或其他寫入。
-（V1 目前為了 ATTACH 學習資料庫而以可寫方式開啟詞庫；V2 需改成把詞庫 ATTACH 到
-學習資料庫的連線上，或其他等價做法，這項尚未驗證。）
+引擎不得寫入套件內的檔案，套件目錄內不得出現 journal 或其他寫入。
+詞庫連線本身無法以唯讀開啟（學習資料庫 ATTACH 在它上面，會繼承唯讀旗標），
+所以引擎在 V2 詞庫的連線上裝一個 SQLite authorizer，拒絕所有對主資料庫的寫入
+（`MJSRLexiconPairing.h` 的 `ProtectLexiconFromWrites`）；ATTACH 的學習資料庫不受影響。
+載入器在開啟套件連線時就裝上，早於任何模組拿到連線。它擋不到 `VACUUM`、`ANALYZE`
+與部分 `PRAGMA`，目前沒有任何程式在詞庫連線上執行這些。
+V1 的「降級模式」（缺表時建立空表）對 V2 詞庫不啟動。
+核心冒煙測試會比對使用前後的 `lexicon.db` 位元組，並確認沒有留下 journal。
+
+### 載入與退回
+
+兩個平台規則相同：有可用的 V2 套件就用，否則照原本的順序使用 V1 詞庫。
+「可用」指 `ActivePackage::Open` 成功、`lexicon.db` 具備 V2 必要資料表、
+`bigrams.ckb` 開得起來且 `pairing_id` 相符。任何一項不成立都退回 V1，
+不會讓使用者停在沒有詞庫的狀態。套件通過檢查但引擎仍起不來時，
+共用核心會不帶套件再試一次。V2 的 `lexicon.db` 只能經由套件載入：
+放在 V1 的詞庫路徑上會被拒絕，因為旁邊沒有可配對的 `bigrams.ckb`。引擎在使用期間持有 `ActivePackage`（也就是共享鎖），
+並且比資料庫連線晚釋放。
+
+- macOS：`OpenVanillaLoader.mm` 的 `createDatabaseServices`。使用套件時仍會試開 V1
+  的外部詞庫，讓 V1 的回退與清理流程照常運作；顯示的版本取自 manifest。
+- Windows：`RuntimePaths::lexiconPackageRoot` 交給 `Runtime::Create` 處理；
+  TSF 每次刷新時比對 `CurrentPackageState`，有變動就重建 runtime。
+  這段尚未在 Windows 上編譯與實測。
+- 片語編輯器（兩個平台）仍然開 V1 詞庫，尚未改成讀套件。
 
 任何一步失敗都不得改動 `current.json`，並清掉 `staging/`。
 因為驗證發生在啟用之前，V2 不保留「上一版」作為回退用途。
@@ -365,7 +387,7 @@ App 本體與系統目錄內不留詞庫。同一台機器的其他使用者第�
 引擎開啟 V2 詞庫時，在 `lexicon.db` 同一個目錄尋找 `bigrams.ckb`，
 並比對兩邊的 `pairing_id`。不相符或檔案不存在時，選字引擎不開啟該檔並記錄，
 此時沒有任何 bigram 可用。這只是最後一道防線：拒用整個套件並退回 V1 是載入器的責任，
-必須在把詞庫交給引擎之前完成（尚未實作）。
+在把詞庫交給引擎之前完成（見「載入與退回」）。
 被忽略的參數（非數字或超出範圍）會記錄其 key。
 
 已實測（LINE d1 前 3,000 句、重播兩輪）：學習分數維持 0.0 最好，第二輪手動選字 167 次；

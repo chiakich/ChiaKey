@@ -245,7 +245,7 @@ helper 若發現外部 DB 被移除或損壞，會驗證前一版並修正指標
 頻道、快取竄改與三天／每日節流；原有 TSF engine test 另測指標解析。
 正式發布前仍須實測網路下載、UAC／取消、登入排程、更新中組字與 AppContainer 載入。
 
-## V2 詞庫套件（尚未接上）
+## V2 詞庫套件
 
 V2 詞庫的驗證、安裝、啟用、清理是共用 C++，規則見 `LexiconV2Contract.md`，
 介面在 `ChiaKeyCore/LexiconPackage.h`。它與上面的 V1 詞庫更新並行，互不影響。
@@ -263,4 +263,10 @@ V2 詞庫的驗證、安裝、啟用、清理是共用 C++，規則見 `LexiconV
 - 宿主行程（含 AppContainer）只用 `ActivePackage::Open`，它不寫任何東西；
   `Installer` 只給 `ChiaKeySettings.exe` 用。設定程式是 C#，需要先在 `ChiaKeyCoreC`
   加上對應的 C 介面。
+- 引擎載入已接上但未在 Windows 編譯：`DefaultPaths` 把
+  `%APPDATA%\ChiaKeyUpdates\LexiconV2` 填進 `RuntimePaths::lexiconPackageRoot`，
+  `Runtime::Create` 有可用套件就用、否則用原本的 `lexiconDatabasePath`；
+  `SharedRuntime` 每次刷新比對 `LexiconPackageState()`，套件換了就重建 runtime。
+  目前沒有任何東西會安裝套件，所以在下載與安裝接上之前行為與現在相同。
+  片語編輯器（`PhraseEditorExports.cpp`）仍拿 V1 詞庫路徑。
 - 測試裡的符號連結案例在沒有建立連結權限時會退化成「檔案不存在」，結果相同。
