@@ -1,0 +1,103 @@
+//
+// LexiconPackageTool.cpp
+//
+// Installs a local dev package the way the input method would install a
+// downloaded one, probes included. For development: Scripts/install-dev-lexicon-v2.sh.
+//
+
+#include <algorithm>
+#include <filesystem>
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "ChiaKeyCore/LexiconPackage.h"
+#include "ChiaKeyCore/LexiconProbes.h"
+
+using namespace ChiaKey::LexiconV2;
+namespace fs = std::filesystem;
+
+static int Usage() {
+  std::cerr << "usage: LexiconPackageTool install-dev --root DIR --from DIR "
+               "--resources DIR --scratch DIR\n"
+               "       LexiconPackageTool status --root DIR\n";
+  return 2;
+}
+
+int main(int argc, char* argv[]) {
+  if (argc < 2) return Usage();
+  const std::string command = argv[1];
+  std::map<std::string, std::string> args;
+  for (int i = 2; i + 1 < argc; i += 2) args[argv[i]] = argv[i + 1];
+  const std::string root = args["--root"];
+  if (root.empty()) return Usage();
+
+  if (command == "status") {
+    std::string error;
+    std::unique_ptr<ActivePackage> package =
+        ActivePackage::Open(root, SupportedFormats(), &error);
+    if (!package) {
+      std::cout << "no usable package: " << error << std::endl;
+      return 1;
+    }
+    std::cout << package->name() << " (version " << package->manifest().version
+              << ")\n"
+              << package->pathForRole(kRoleLexiconDatabase) << "\n"
+              << package->pathForRole(kRoleBigramStore) << std::endl;
+    return 0;
+  }
+
+  if (command != "install-dev" || args["--from"].empty() ||
+      args["--resources"].empty() || args["--scratch"].empty())
+    return Usage();
+
+  std::unique_ptr<ProbeRunner> probes =
+      CreateEngineProbeRunner(args["--resources"], args["--scratch"]);
+  InstallerOptions options;
+  options.root = root;
+  options.probes = probes.get();
+  std::string error;
+  std::unique_ptr<Installer> installer = Installer::Acquire(options, &error);
+  if (!installer) {
+    std::cerr << "cannot start an install: " << error << std::endl;
+    return 1;
+  }
+
+  const std::vector<int> formats = SupportedFormats();
+  const std::string staging = installer->createStagingDirectory(
+      *std::max_element(formats.begin(), formats.end()), &error);
+  if (staging.empty()) {
+    std::cerr << "cannot create a staging directory: " << error << std::endl;
+    return 1;
+  }
+  // Plain visible files only: a .DS_Store would be an unexpected file in the
+  // package, and the installer refuses links anyway.
+  std::error_code failed;
+  for (fs::directory_iterator entry(fs::u8path(args["--from"]), failed), end;
+       !failed && entry != end; entry.increment(failed)) {
+    const std::string name = entry->path().filename().string();
+    if (entry->is_symlink() || !entry->is_regular_file() || name.empty() ||
+        name[0] == '.')
+      continue;
+    fs::copy_file(entry->path(), fs::u8path(staging) / entry->path().filename(),
+                  failed);
+  }
+  if (failed) {
+    std::cerr << "cannot stage the package: " << failed.message() << std::endl;
+    return 1;
+  }
+
+  const InstallStatus status = installer->installDev(staging, &error);
+  if (status == InstallStatus::Installed) {
+    std::cout << "installed" << std::endl;
+    return 0;
+  }
+  if (status == InstallStatus::AlreadyInstalled) {
+    std::cout << "already installed" << std::endl;
+    return 0;
+  }
+  std::cerr << (status == InstallStatus::Rejected ? "rejected: " : "failed: ")
+            << error << std::endl;
+  return 1;
+}

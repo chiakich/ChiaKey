@@ -5,6 +5,7 @@
 #include <ChiaKeyCore/ChiaKeyCore.h>
 #include <ChiaKeyCore/ChiaKeyCoreC.h>
 #include <ChiaKeyCore/LexiconPackage.h>
+#include <ChiaKeyCore/LexiconProbes.h>
 #include <ChiaKeyCore/UserPhraseStore.h>
 
 #include <sqlite3.h>
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -2031,15 +2033,6 @@ bool WriteBytes(const std::string& path, const std::string& bytes) {
   return out.good();
 }
 
-// The real probes need the engine this test is checking, so install without.
-class NoProbes : public ChiaKey::LexiconV2::ProbeRunner {
- public:
-  bool run(const std::string&, const ChiaKey::LexiconV2::Manifest&,
-           std::string*) override {
-    return true;
-  }
-};
-
 // packageDirectory holds a dev package: manifest.json, lexicon.db, bigrams.ckb.
 int RunLexiconPackageSmoke(const std::string& repoRoot,
                            const std::string& writableDir,
@@ -2049,29 +2042,48 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
   const std::string root = writableDir + "/LexiconV2";
   const char* const files[] = {"manifest.json", "lexicon.db", "bigrams.ckb"};
 
-  // editManifest makes a second package out of the same files
-  const auto install = [&](const std::string& keyID, std::string* error) {
-    NoProbes probes;
+  const std::string scratch = writableDir + "/probe-scratch";
+  std::filesystem::create_directories(scratch);
+  // The real probes: every install here loads the staged package with the
+  // engine and types what the manifest asks for.
+  std::unique_ptr<ProbeRunner> probes =
+      CreateEngineProbeRunner(repoRoot + "/ChiaKey-Source", scratch);
+  const auto installer = [&](std::string* error) {
     InstallerOptions options;
     options.root = root;
-    options.probes = &probes;
-    std::unique_ptr<Installer> installer = Installer::Acquire(options, error);
-    if (!installer) return false;
-    const std::string staging = installer->createStagingDirectory(2, error);
-    if (staging.empty()) return false;
+    options.probes = probes.get();
+    return Installer::Acquire(options, error);
+  };
+  // Rewriting part of the manifest makes another package of the same files.
+  const auto install = [&](const std::string& from, const std::string& to,
+                           std::string* error) {
+    std::unique_ptr<Installer> owner = installer(error);
+    if (!owner) return InstallStatus::Failed;
+    const std::string staging = owner->createStagingDirectory(2, error);
+    if (staging.empty()) return InstallStatus::Failed;
     for (const char* name : files) {
       std::string bytes = ReadBytes(packageDirectory + "/" + name);
-      const std::string original = "\"key_id\": \"dev\"";
-      const std::size_t at = bytes.find(original);
+      const std::size_t at = bytes.find(from);
       if (std::string(name) == "manifest.json" && at != std::string::npos)
-        bytes.replace(at, original.size(), "\"key_id\": \"" + keyID + "\"");
-      if (!WriteBytes(staging + "/" + name, bytes)) return false;
+        bytes.replace(at, from.size(), to);
+      if (!WriteBytes(staging + "/" + name, bytes)) return InstallStatus::Failed;
     }
-    return installer->installDev(staging, error) == InstallStatus::Installed;
+    return owner->installDev(staging, error);
   };
   {
     std::string error;
-    if (!install("dev", &error))
+    // a package the engine answers wrongly on never becomes current
+    if (install("你好", "泥好", &error) != InstallStatus::Rejected ||
+        error.find("composed") == std::string::npos)
+      return Fail("a failing probe did not reject the package: " + error);
+    if (ActivePackage::Open(root, SupportedFormats()))
+      return Fail("a rejected package was activated");
+    if (install("\"Standard\"", "\"Etn\"", &error) != InstallStatus::Rejected ||
+        error.find("layout") == std::string::npos)
+      return Fail("a misspelt probe layout did not reject the package: " + error);
+    if (!std::filesystem::is_empty(scratch))
+      return Fail("the probes left their scratch directory behind");
+    if (install("", "", &error) != InstallStatus::Installed)
       return Fail("dev package was not installed: " + error);
   }
 
@@ -2115,8 +2127,11 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
 
     // Replaced while in use: the install's own cleanup has to leave the
     // files this engine holds, and the package state has to show the switch.
+    // Probing beside a live engine is only sound here because both packages
+    // hold the same lexicon, so the process-wide parameters do not move.
     const std::string stateBefore = CurrentPackageState(root, SupportedFormats());
-    if (!install("dev2", &error))
+    if (install("\"key_id\": \"dev\"", "\"key_id\": \"dev2\"", &error) !=
+        InstallStatus::Installed)
       return Fail("second dev package was not installed: " + error);
     if (CurrentPackageState(root, SupportedFormats()) == stateBefore)
       return Fail("a new package did not change the package state");
@@ -2127,14 +2142,10 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
 
   // released: now it may go
   {
-    NoProbes probes;
-    InstallerOptions options;
-    options.root = root;
-    options.probes = &probes;
     std::string error;
-    std::unique_ptr<Installer> installer = Installer::Acquire(options, &error);
-    if (!installer) return Fail("package installer: " + error);
-    installer->cleanup();
+    std::unique_ptr<Installer> owner = installer(&error);
+    if (!owner) return Fail("package installer: " + error);
+    owner->cleanup();
     if (std::ifstream(lexicon.c_str()).good())
       return Fail("a replaced package was not cleaned up once released");
     std::unique_ptr<ActivePackage> current =
@@ -2174,6 +2185,16 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     if (engine->snapshot().composingText != "你好")
       return Fail("fallback lexicon composed: " +
                   engine->snapshot().composingText);
+  }
+
+  // Staged mode has no fallback: a bad package must fail its probes, not pass
+  // them on the V1 lexicon. The store is still the foreign one here.
+  {
+    ChiaKey::RuntimePaths staged = paths;
+    staged.stagedPackageLexiconPath = lexicon;
+    std::string error;
+    if (ChiaKey::Runtime::Create(staged, ChiaKey::EngineConfig(), &error))
+      return Fail("a staged package with a foreign store was loaded");
   }
 
   // A package's lexicon.db at the V1 path has no store beside it to pair with.

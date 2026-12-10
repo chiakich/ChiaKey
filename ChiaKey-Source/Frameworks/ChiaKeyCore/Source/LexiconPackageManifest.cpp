@@ -493,6 +493,9 @@ bool ParseManifest(const std::string& bytes, ManifestOrigin origin,
     if (!known) return Fail(error, "manifest: unknown role " + file.role);
     if (result.fileForRole(file.role))
       return Fail(error, "manifest: duplicate role " + file.role);
+    // the engine looks for the store by this name beside the lexicon
+    if (file.role == kRoleBigramStore && file.name != "bigrams.ckb")
+      return Fail(error, "manifest: the bigram store must be named bigrams.ckb");
 
     const std::string lowered = LowerASCII(file.name);
     if (!IsSafeToken(file.name, 64) || lowered == kManifestName ||

@@ -371,7 +371,11 @@ class Runtime::Impl {
           OVPathHelper::NormalizeByExpandingTilde(paths.writablePath);
     }
 
-    if (!paths.lexiconPackageRoot.empty()) openLexiconPackage();
+    if (!paths.stagedPackageLexiconPath.empty()) {
+      if (!openStagedPackage(errorMessage)) return false;
+    } else if (!paths.lexiconPackageRoot.empty()) {
+      openLexiconPackage();
+    }
 
     if (paths.lexiconDatabasePath.empty()) {
       if (errorMessage) *errorMessage = "lexiconDatabasePath is required";
@@ -411,7 +415,7 @@ class Runtime::Impl {
       }
 
       std::string missingTable;
-      if (!(package ? OpenVanilla::ValidateChiaKeyPackageDatabase(
+      if (!(packageLexicon ? OpenVanilla::ValidateChiaKeyPackageDatabase(
                           probe->connection(), &missingTable)
                     : OpenVanilla::ValidateChiaKeySourceDatabase(
                           probe->connection(), &missingTable))) {
@@ -434,7 +438,7 @@ class Runtime::Impl {
       return false;
     }
     // before any module gets the connection
-    if (package) Manjusri::ProtectLexiconFromWrites(database->connection()->connection());
+    if (packageLexicon) Manjusri::ProtectLexiconFromWrites(database->connection()->connection());
 
     policy.reset(new CorePolicy(paths.writablePath));
     // An unwritable path would otherwise surface much later as the loader
@@ -544,7 +548,29 @@ class Runtime::Impl {
                                           lexicon))
       return;
     package = std::move(candidate);
+    packageLexicon = true;
     paths.lexiconDatabasePath = lexicon;
+  }
+
+  bool openStagedPackage(std::string* errorMessage) {
+    const std::string lexicon = paths.stagedPackageLexiconPath;
+    std::string why = "cannot be opened";
+    std::unique_ptr<OVSQLiteDatabaseService> probe;
+    if (OVPathHelper::PathExists(lexicon))
+      probe.reset(OVSQLiteDatabaseService::CreateReadOnly(lexicon));
+    std::string missingTable;
+    if (probe && !OpenVanilla::ValidateChiaKeyPackageDatabase(
+                     probe->connection(), &missingTable))
+      why = "is missing the table '" + missingTable + "'";
+    else if (probe &&
+             Manjusri::CheckPairedBigramStore(
+                 probe->connection()->connection(), lexicon, &why)) {
+      packageLexicon = true;
+      paths.lexiconDatabasePath = lexicon;
+      return true;
+    }
+    if (errorMessage) *errorMessage = "staged package lexicon " + why + ": " + lexicon;
+    return false;
   }
 
   void writeModuleConfig() {
@@ -561,6 +587,8 @@ class Runtime::Impl {
 
   // Holds the package's in-use lock, so it has to outlive the database.
   std::unique_ptr<LexiconV2::ActivePackage> package;
+  // the lexicon is a package's: validated as one and never written to
+  bool packageLexicon = false;
   // order matters: the loader tears down its modules before the package
   // system, the service and the database go
   std::unique_ptr<OVSQLiteDatabaseService> database;

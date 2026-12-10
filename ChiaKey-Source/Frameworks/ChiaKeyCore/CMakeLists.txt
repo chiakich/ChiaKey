@@ -74,6 +74,7 @@ add_library(chiakey_core STATIC
     "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconPackageManifest.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconPackageSignature.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconPackageStore.cpp"
+    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconProbes.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/UserPhraseStore.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/OpenVanilla/Source/OVFrameworkInfo.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/PlainVanilla/Source/PVPropertyListExpat.cpp"

@@ -1531,10 +1531,16 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
 
   Node::ApplyLexiconParameters(m_LM->lexiconParameters());
   if (m_LM->lexiconParameters().realProbabilities) {
+    // No bigram table to fall back on: failing here lets the host move to
+    // another lexicon rather than run on single-word frequencies alone.
     string storeError;
-    if (!m_LM->openPairedBigramStore(&storeError))
+    if (!m_LM->openPairedBigramStore(&storeError)) {
       loaderService->logger(OVIMMANDARIN_IDENTIFIER)
           << "V2 lexicon has no usable bigram store: " << storeError << endl;
+      delete m_LM;
+      m_LM = 0;
+      return false;
+    }
     if (!m_LM->lexiconParameters().rejected.empty())
       loaderService->logger(OVIMMANDARIN_IDENTIFIER)
           << "lexicon parameters ignored: "

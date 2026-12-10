@@ -3,7 +3,6 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE_DIR="$ROOT_DIR/ChiaKey-Source"
-HEADER_SHIMS="$SOURCE_DIR/Frameworks/HeaderShims"
 ACTIVE_DB="${HOME}/Library/Application Support/ChiaKey/Lexicons/active/ChiaKeySource.db"
 BUNDLED_DB="$SOURCE_DIR/Distributions/Takao/CookedDatabase/ChiaKeySource.db"
 # A sibling of Lexicons, never inside it, so a download here cannot disturb the
@@ -46,50 +45,15 @@ if [[ ! -f "$LEXICON_DB" ]]; then
 fi
 echo "Lexicon: $LEXICON_DB"
 
-# Keep in sync with Scripts/test-ios-core-syntax.sh.
-CORE_DEFINES=(
-  -DOV_USE_SQLITE
-  -DOVIMMANDARIN_IDENTIFIER='"Mandarin"'
-  -DOVIMMANDARIN_PUNCTUATIONS_TABLE_PREFIX='"Punctuations"'
-  -DOVIMSMARTMANDARIN_IDENTIFIER='"SmartMandarin"'
-  -DOVIMTRADITIONALMANDARIN_IDENTIFIER='"TraditionalMandarin"'
-  -DOVIMTRADITIONALMANDARIN_USE_ABSOLUTE_ORDER_QUERY_STRING=1
-  -DOVAFASSOCIATEDPHRASE_IDENTIFIER='"AssociatedPhrase"'
-  -DOVIMGENERIC_IDENTIFIER_PREFIX='"Generic"'
-)
-CORE_SOURCES=(
-  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/ChiaKeyCore.cpp"
-  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/ChiaKeyCoreC.cpp"
-  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/UserPhraseStore.cpp"
-  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconPackageManifest.cpp"
-  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconPackageSignature.cpp"
-  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconPackageStore.cpp"
-  "$SOURCE_DIR/Frameworks/OpenVanilla/Source/OVFrameworkInfo.cpp"
-  "$SOURCE_DIR/Frameworks/PlainVanilla/Source/PVPropertyListExpat.cpp"
-  "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp"
-  "$SOURCE_DIR/Frameworks/Manjusri/Source/Node.cpp"
-  "$SOURCE_DIR/ModulePackages/OVIMMandarin/OVIMSmartMandarin.cpp"
-  "$SOURCE_DIR/ModulePackages/OVIMMandarin/OVIMTraditionalMandarin.cpp"
-  "$SOURCE_DIR/ModulePackages/OVIMMandarin/OVAFAssociatedPhrase.cpp"
-  "$SOURCE_DIR/ModulePackages/OVIMGeneric/OVIMGeneric.cpp"
-  "$SOURCE_DIR/ModulePackages/OVIMGeneric/OVIMGenericPackage.cpp"
-)
+source "$ROOT_DIR/Scripts/core-build-settings.sh"
 
 clang++ \
   -std=c++17 \
   "${CORE_DEFINES[@]}" \
-  -I"$HEADER_SHIMS" \
-  -I"$SOURCE_DIR/Frameworks/OpenVanilla/Headers" \
-  -I"$SOURCE_DIR/Frameworks/PlainVanilla/Headers" \
-  -I"$SOURCE_DIR/Frameworks/Formosa/Headers" \
-  -I"$SOURCE_DIR/Frameworks/Manjusri/Headers" \
-  -I"$SOURCE_DIR/Frameworks/ChiaKeyCore/Headers" \
-  -I"$SOURCE_DIR/ModulePackages/OVIMMandarin" \
-  -I"$SOURCE_DIR/ModulePackages/OVIMGeneric" \
+  "${CORE_INCLUDES[@]}" \
   "$SOURCE_DIR/Frameworks/ChiaKeyCore/Tests/ChiaKeyCoreSmoke.cpp" \
   "${CORE_SOURCES[@]}" \
-  -lsqlite3 -lexpat \
-  -framework Security -framework CoreFoundation \
+  "${CORE_LIBRARIES[@]}" \
   -o "$SMOKE_BIN"
 
 # The same lexicon in V2 form, so the package loading path is exercised too.

@@ -20,7 +20,7 @@ xcrun --sdk iphoneos clang \
   -include "$SOURCE_DIR/Frameworks/ChiaKeyCore/Headers/ChiaKeyCore/ChiaKeyCoreC.h" \
   /dev/null
 
-# Keep in sync with Scripts/test-core-smoke.sh.
+# Keep in sync with Scripts/core-build-settings.sh.
 CORE_DEFINES=(
   -DOV_USE_SQLITE
   -DOVIMMANDARIN_IDENTIFIER='"Mandarin"'
@@ -38,6 +38,7 @@ CORE_SOURCES=(
   "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconPackageManifest.cpp"
   "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconPackageSignature.cpp"
   "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconPackageStore.cpp"
+  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconProbes.cpp"
   "$SOURCE_DIR/Frameworks/OpenVanilla/Source/OVFrameworkInfo.cpp"
   "$SOURCE_DIR/Frameworks/PlainVanilla/Source/PVPropertyListExpat.cpp"
   "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp"

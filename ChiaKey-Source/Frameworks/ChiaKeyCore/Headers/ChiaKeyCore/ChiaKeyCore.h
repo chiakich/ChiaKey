@@ -43,6 +43,10 @@ struct RuntimePaths {
   // Optional: the LexiconV2 directory. A usable package installed there is
   // loaded instead of lexiconDatabasePath, which stays the fallback.
   std::string lexiconPackageRoot;
+  // For an installer's probes only: the lexicon.db of a package that is not
+  // installed yet. Loaded as a package with no fallback and no in-use lock;
+  // lexiconDatabasePath and lexiconPackageRoot are then ignored.
+  std::string stagedPackageLexiconPath;
 };
 
 using EnginePaths = RuntimePaths;
