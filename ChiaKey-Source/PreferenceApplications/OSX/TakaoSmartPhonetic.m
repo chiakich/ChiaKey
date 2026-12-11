@@ -51,6 +51,11 @@ file for terms.
   [_backtickPunctuationPrefixCheckBox
       setIntValue:[backtickPunctuationPrefix isEqualToString:@"true"] ? 1 : 0];
 
+  NSString *learningPaused =
+      [_phoneticDictionary valueForKey:@"LearningPaused"];
+  [_learningPausedCheckBox
+      setIntValue:[learningPaused isEqualToString:@"true"] ? 1 : 0];
+
   NSString *candidateCursorAtEndOfTargetBlock =
       [_phoneticDictionary valueForKey:@"CandidateCursorAtEndOfTargetBlock"];
   if ([candidateCursorAtEndOfTargetBlock isEqualToString:@"true"])
@@ -83,6 +88,7 @@ file for terms.
   [_phoneticDictionary setValue:@"false"
                          forKey:@"ShiftKeyAlwaysCommitUppercaseCharacters"];
   [_phoneticDictionary setValue:@"false" forKey:@"BacktickPunctuationPrefix"];
+  [_phoneticDictionary setValue:@"false" forKey:@"LearningPaused"];
   [_phoneticDictionary setValue:@"false"
                          forKey:@"CandidateCursorAtEndOfTargetBlock"];
   [_phoneticDictionary setValue:@"12345678" forKey:@"CandidateSelectionKeys"];
@@ -136,6 +142,10 @@ file for terms.
   [_phoneticDictionary
       setValue:[_backtickPunctuationPrefixCheckBox intValue] ? @"true" : @"false"
         forKey:@"BacktickPunctuationPrefix"];
+
+  [_phoneticDictionary
+      setValue:[_learningPausedCheckBox intValue] ? @"true" : @"false"
+        forKey:@"LearningPaused"];
 
   if ([[_candidateCursorAtEndOfTargetBlockMatrix selectedCell] tag])
     [_phoneticDictionary setValue:@"true"
