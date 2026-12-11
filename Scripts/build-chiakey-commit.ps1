@@ -19,7 +19,7 @@ $root = Join-Path $Out "LexiconV2"
 $scratch = Join-Path $Out "scratch"
 $resources = Join-Path $repo "ChiaKey-Source"
 
-cmake -S (Join-Path $resources "Frameworks\ChiaKeyCore") -B $build -DBUILD_TESTING=ON
+cmake -S (Join-Path $resources "Frameworks\ChiaKeyCore") -B $build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 cmake --build $build --config Release --target chiakey_commit chiakey_lexicon_package_tool
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -27,7 +27,8 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 # Release\ under Visual Studio generators, the build folder itself under Ninja
 function Find-Built([string]$name) {
   $found = Get-ChildItem -Path $build -Recurse -Filter $name -File |
-    Where-Object { $_.FullName -notmatch "\\CMakeFiles\\" } | Select-Object -First 1
+    Where-Object { $_.FullName -notmatch "\\CMakeFiles\\" } |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if (-not $found) { Write-Error "$name was not built"; exit 1 }
   return $found.FullName
 }

@@ -11,7 +11,7 @@
 // The engine has no preceding-text input, so text_before is accepted and
 // ignored. Nothing is learned: Smart Mandarin learns only from candidate
 // picks, and Space here never opens the candidate window, so rows do not
-// affect each other.
+// affect each other. A Space after a finished syllable is typed as a space.
 //
 #if defined(_WIN32)
 #include <fcntl.h>

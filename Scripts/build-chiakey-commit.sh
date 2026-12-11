@@ -3,8 +3,8 @@
 #
 #   Scripts/build-chiakey-commit.sh [--package DIR] [--out DIR]
 #
-# Needs CMake and a C++17 compiler; on Linux also OpenSSL's libcrypto headers
-# (libssl-dev). Without --package it downloads the latest signed release;
+# Needs CMake and a C++17 compiler; on Linux also the OpenSSL and libcurl
+# headers (Debian/Ubuntu: libssl-dev libcurl4-openssl-dev). Without --package it downloads the latest signed release;
 # --package installs a local dev build (manifest version "dev").
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
