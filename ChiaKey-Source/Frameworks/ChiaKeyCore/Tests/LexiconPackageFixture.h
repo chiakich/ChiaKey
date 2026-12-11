@@ -30,6 +30,19 @@ inline void MakeWritable(const std::string& path) {
                                std::filesystem::perm_options::add, ec);
 }
 
+// remove_all for trees holding installed packages, which Windows refuses
+inline void RemoveAll(const std::filesystem::path& root) {
+  std::error_code ec;
+  for (std::filesystem::recursive_directory_iterator it(root, ec), end;
+       !ec && it != end; it.increment(ec)) {
+    std::error_code ignored;
+    if (it->is_regular_file(ignored))
+      std::filesystem::permissions(it->path(), std::filesystem::perms::owner_write,
+                                   std::filesystem::perm_options::add, ignored);
+  }
+  std::filesystem::remove_all(root, ec);
+}
+
 inline bool WriteAll(const std::string& path, const std::string& bytes) {
   std::ofstream out(path.c_str(), std::ios::binary | std::ios::trunc);
   out.write(bytes.data(), (std::streamsize)bytes.size());

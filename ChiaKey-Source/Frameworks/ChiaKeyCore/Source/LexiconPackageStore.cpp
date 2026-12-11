@@ -97,10 +97,12 @@ bool RemoveTree(const fs::path& path) {
   // Package files carry the read-only attribute, which DeleteFile refuses.
   if (IsDirectory(path))
     for (fs::recursive_directory_iterator it(path, ec), end; !ec && it != end;
-         it.increment(ec))
-      if (it->is_regular_file(ec))
+         it.increment(ec)) {
+      std::error_code each;
+      if (it->is_regular_file(each))
         fs::permissions(it->path(), fs::perms::owner_write,
-                        fs::perm_options::add, ec);
+                        fs::perm_options::add, each);
+    }
   ec.clear();
 #endif
   fs::remove_all(path, ec);
@@ -1072,11 +1074,16 @@ InstallStatus Installer::Impl::install(const std::string& stagingDirectory,
   if (!VerifyPackageFiles(staging, manifest, error) ||
       !VerifyPackageStructure(staging, manifest, error))
     return reject("");
-  // Flushed first: a read-only file cannot be opened for flushing on Windows.
-  // The probes then load the files exactly as engines will.
+  // Flushed first: a read-only file cannot be opened for flushing on Windows,
+  // and one copied from an installed package arrives read-only. The probes
+  // then load the files exactly as engines will.
   for (std::size_t i = 0; i < manifest.files.size(); ++i) {
     const fs::path file = staging / ToPath(manifest.files[i].name);
-    if (!SyncFile(file) || !MakeReadOnly(file))
+    std::error_code ec;
+    fs::permissions(file, fs::perms::owner_write, fs::perm_options::add, ec);
+    if (ec || !SyncFile(file))
+      return fail("cannot flush " + manifest.files[i].name + " to disk");
+    if (!MakeReadOnly(file))
       return fail("cannot make " + manifest.files[i].name + " read-only");
   }
   if (!options.probes->run(stagingDirectory, manifest, &probeError))

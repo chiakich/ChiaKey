@@ -2134,7 +2134,8 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     if (engine->snapshot().composingText != "你好")
       return Fail("lexicon package composed: " +
                   engine->snapshot().composingText);
-    if (std::ofstream(lexicon.c_str(), std::ios::app).good())
+    if ((std::filesystem::status(lexicon).permissions() &
+         std::filesystem::perms::owner_write) != std::filesystem::perms::none)
       return Fail("the installed lexicon.db is writable");
     engine->handleAsciiKey(' ');
     const ChiaKey::EngineState state = engine->snapshot();
