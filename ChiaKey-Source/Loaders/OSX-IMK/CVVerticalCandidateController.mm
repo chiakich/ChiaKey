@@ -138,14 +138,14 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
       }
       if (active && row < [_keyStrings count] &&
           [[_keyStrings objectAtIndex:row] length]) {
-        [_keyCell setObjectValue:
-                      [CVTextDecoration
-                          imageWithACharacterInACircle:[_keyStrings objectAtIndex:row]
-                                            foreground:foreground
-                                            background:[NSColor blackColor]
-                                                  size:[CVTextDecoration
-                                                           keyImageSizeForFontSize:
-                                                               _fontSize]]];
+        CGFloat keySize = [CVTextDecoration keyImageSizeForFontSize:_fontSize];
+        [_keyCell setObjectValue:[CVTextDecoration
+                                     imageWithACharacterInACircle:
+                                         [_keyStrings objectAtIndex:row]
+                                                       foreground:foreground
+                                                       background:[NSColor
+                                                                      blackColor]
+                                                             size:keySize]];
         [_keyCell drawWithFrame:NSOffsetRect(_keyFrame, NSMinX(cell),
                                              NSMinY(cell))
                          inView:self];
@@ -374,8 +374,8 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
 
   [_tableView setRowHeight:fontSize + 6.0];
   CGFloat keySize = [CVTextDecoration keyImageSizeForFontSize:fontSize];
-  // the nib's 20-point key column fits the 16-point badge
-  CGFloat keyColumnWidth = keySize + 4.0;
+  // the nib's 20-point key column fits the 16-point badge and is its minimum
+  CGFloat keyColumnWidth = MAX(20.0, keySize + 4.0);
   [[_tableView tableColumnWithIdentifier:@"key"] setWidth:keyColumnWidth];
   for (index = 0; index < count; index++) {
     string candidate = list->candidateAtIndex(fromIndex + index);

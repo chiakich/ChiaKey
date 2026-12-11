@@ -50,9 +50,8 @@
                             attributes:_candidateAttributes];
   NSSize size = rect.size;
   if (size.width > 100) size.width = 100;
-  size.width += [_keyString length]
-                    ? 14.0 + [CVTextDecoration keyImageSizeForFontSize:_fontHeight]
-                    : 16.0;
+  CGFloat keySize = [CVTextDecoration keyImageSizeForFontSize:_fontHeight];
+  size.width += [_keyString length] ? 14.0 + keySize : 16.0;
   size.height = refSpacing;
   return size;
 }
@@ -83,7 +82,8 @@
                                                   size:keySize];
     NSRect imageRect = NSMakeRect(
         NSMinX(cellFrame) + 4.0,
-        NSMinY(cellFrame) + (_fontHeight - keySize) / 2 + 4.0, keySize, keySize);
+        NSMinY(cellFrame) + (_fontHeight - keySize) / 2 + 4.0, keySize,
+        keySize);
     [keyImage drawInRect:imageRect
                fromRect:NSZeroRect
                operation:NSCompositingOperationSourceOver

@@ -52,7 +52,8 @@
                                    NSForegroundColorAttributeName,
                                    paragraphStyle,
                                    NSParagraphStyleAttributeName, nil];
-  [character drawInRect:NSMakeRect(0, size / 32, size, size) withAttributes:attributes];
+  [character drawInRect:NSMakeRect(0, size / 32, size, size)
+          withAttributes:attributes];
   [image unlockFocus];
   return image;
 }
@@ -76,7 +77,8 @@
                                    NSForegroundColorAttributeName,
                                    paragraphStyle,
                                    NSParagraphStyleAttributeName, nil];
-  [character drawInRect:NSMakeRect(0, size / 32, size, size) withAttributes:attributes];
+  [character drawInRect:NSMakeRect(0, size / 32, size, size)
+          withAttributes:attributes];
   [image unlockFocus];
   return image;
 }
@@ -91,13 +93,15 @@
 
 #if (MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_X_VERSION_10_5)
   NSBezierPath *rectangle =
-      [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0, 0, size, size)
+      [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0, 0, size,
+                                                         size)
                                       xRadius:size / 4
                                       yRadius:size / 4];
 #else
 #warning Gee, they have implemented what we'd done with LFExtensions... here again
   NSBezierPath *rectangle =
-      [NSBezierPath bezelPathWithRect:NSMakeRect(0, 0, size, size) radius:size / 4];
+      [NSBezierPath bezelPathWithRect:NSMakeRect(0, 0, size, size)
+                               radius:size / 4];
 #endif
 
   [rectangle fill];
@@ -110,7 +114,8 @@
                                    NSForegroundColorAttributeName,
                                    paragraphStyle,
                                    NSParagraphStyleAttributeName, nil];
-  [character drawInRect:NSMakeRect(0, size / 32, size, size) withAttributes:attributes];
+  [character drawInRect:NSMakeRect(0, size / 32, size, size)
+          withAttributes:attributes];
   [image unlockFocus];
   return image;
 }
