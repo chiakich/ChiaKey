@@ -80,8 +80,9 @@ struct UpdateOptions {
   UpdatePolicy policy;
   HttpFetcher* fetcher = nullptr;
   ReleaseLocations locations;
-  // A round less than this long after the last completed check is skipped
-  // (NotDue); 0 checks every time. The scheduled tool passes about a day.
+  // A round less than this long after the last completed check, or less than
+  // a quarter of it after any round that went out, is skipped (NotDue); 0
+  // checks every time. The scheduled tool passes about a day.
   std::int64_t minimumIntervalSeconds = 0;
 };
 

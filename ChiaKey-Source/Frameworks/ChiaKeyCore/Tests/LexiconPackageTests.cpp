@@ -1318,16 +1318,25 @@ class FakeFetcher : public HttpFetcher {
                            Validators* received, string* error) override {
     sentValidators[url] = sent;
     auto found = files.find(url);
-    if (found != files.end() && !sent.etag.empty() &&
-        sent.etag == ETag(found->second)) {
+    if (found != files.end() &&
+        ((!sent.etag.empty() && sent.etag == ETag(found->second)) ||
+         (sent.etag.empty() && !sent.lastModified.empty() &&
+          sent.lastModified == LastModified(found->second)))) {
       requested.push_back(url);
       return FetchStatus::NotModified;
     }
     if (!get(url, maxBytes, sink, error)) return FetchStatus::Failed;
-    received->etag = ETag(files[url]);
-    received->lastModified = "Mon, 01 Feb 2027 00:00:00 GMT";
+    if (!dropETags) received->etag = ETag(files[url]);
+    received->lastModified = LastModified(files[url]);
     return FetchStatus::Fetched;
   }
+
+  static string LastModified(const string& body) {
+    return "LM " + std::to_string(std::hash<string>()(body) % 100000);
+  }
+
+  // a server that sends Last-Modified only
+  bool dropETags = false;
 
   static string ETag(const string& body) {
     return "\"" + std::to_string(std::hash<string>()(body)) + "\"";
@@ -1595,15 +1604,44 @@ static void TestDownloadConditional(const fs::path& base) {
   CHECK(fetcher.requested.empty());
   store.now += c_day;
   CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::UpToDate);
-  // a failed round is not a check: the next run tries again
+  // a failed round is not a check, but holds the next off a quarter interval
+  // so a release that fails everywhere is not re-fetched every run
   store.now += c_day;
   fetcher.files.clear();
   CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::Failed);
   Serve(&fetcher, "2027.01.11", third, true, true);
+  CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::NotDue);
+  store.now += c_day / 4;
+  CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::UpToDate);
+  // an unreadable record is no record
+  WriteAll(store.root / "update-state" / "last-check", "soon");
+  CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::NotDue);
+  store.now += c_day / 4;
+  WriteAll(store.root / "update-state" / "last-check", "soon");
   CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::UpToDate);
   // a clock set back does not stop checks until it catches up
   store.now -= 5 * c_day;
   CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::UpToDate);
+
+  // validators go back only to the URL that issued them
+  const fs::path validators = store.root / "update-state" / "f2" / "validators";
+  CHECK(RunUpdate(&store, &fetcher).notModified);
+  string saved = ReadAll(validators);
+  WriteAll(validators, Replaced(saved, c_cdn, "https://old-cdn.test/"));
+  CHECK(!RunUpdate(&store, &fetcher).notModified);
+  CHECK(fetcher.sentValidators[cdnManifest].empty());
+  // nor does a damaged validators file
+  WriteAll(validators, "\"etag-only\"\n");
+  CHECK(!RunUpdate(&store, &fetcher).notModified);
+  CHECK(fetcher.sentValidators[cdnManifest].empty());
+  // Last-Modified alone is enough for a 304
+  fetcher.dropETags = true;
+  WriteAll(validators, "");
+  CHECK(!RunUpdate(&store, &fetcher).notModified);
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.notModified && report.result == UpdateResult::UpToDate);
+  CHECK(fetcher.sentValidators[cdnManifest].etag.empty());
+  fetcher.dropETags = false;
 
   // nothing in the user agent but the version, the platform and the format
 #if defined(_WIN32)

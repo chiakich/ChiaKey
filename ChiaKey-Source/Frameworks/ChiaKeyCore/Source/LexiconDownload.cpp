@@ -29,6 +29,7 @@ const std::uint64_t c_signatureLimit = c_maxSignatureSize;
 // Under the lexicon root, next to the format directories cleanup() owns.
 const char* const c_stateDirectory = "update-state";
 const char* const c_lastCheckName = "last-check";
+const char* const c_lastAttemptName = "last-attempt";
 const char* const c_validatorsName = "validators";
 
 struct Source {
@@ -163,17 +164,19 @@ class ManifestCache {
   ManifestCache(const UpdateOptions& options, int format)
       : directory_(StateDirectory(options) / FormatTag(format)) {}
 
-  bool load(std::string* manifest, std::string* signature,
-            Validators* validators) const {
+  // Validators are only sent back to the URL that issued them: another host
+  // answering 304 to a foreign Last-Modified would pass off the old copy.
+  bool load(const std::string& url, std::string* manifest,
+            std::string* signature, Validators* validators) const {
     std::string text;
-    if (!ReadBytes(directory_ / c_validatorsName, 4096, &text)) return false;
-    const std::size_t newline = text.find('\n');
-    if (newline == std::string::npos) return false;
+    if (!ReadBytes(directory_ / c_validatorsName, 8192, &text)) return false;
+    std::vector<std::string> lines;
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);) lines.push_back(line);
+    if (lines.size() != 3 || lines[0] != url) return false;
     Validators loaded;
-    loaded.etag = text.substr(0, newline);
-    loaded.lastModified = text.substr(newline + 1);
-    if (!loaded.lastModified.empty() && loaded.lastModified.back() == '\n')
-      loaded.lastModified.pop_back();
+    loaded.etag = lines[1];
+    loaded.lastModified = lines[2];
     if (loaded.empty() ||
         !ReadBytes(directory_ / kManifestName, c_manifestLimit, manifest) ||
         !ReadBytes(directory_ / kSignatureName, c_signatureLimit, signature))
@@ -182,34 +185,51 @@ class ManifestCache {
     return true;
   }
 
-  void save(const std::string& manifest, const std::string& signature,
-            const Validators& validators) const {
-    forget();
-    if (validators.empty()) return;
+  void save(const std::string& url, const std::string& manifest,
+            const std::string& signature, const Validators& validators) const {
+    // validators left over would describe bytes that are about to change
+    if (!forget() || validators.empty()) return;
     std::error_code ignored;
     fs::create_directories(directory_, ignored);
     if (WriteBytes(directory_ / kManifestName, manifest) &&
         WriteBytes(directory_ / kSignatureName, signature))
       WriteBytes(directory_ / c_validatorsName,
-                 validators.etag + "\n" + validators.lastModified + "\n");
+                 url + "\n" + validators.etag + "\n" +
+                     validators.lastModified + "\n");
   }
 
-  void forget() const {
-    std::error_code ignored;
-    fs::remove(directory_ / c_validatorsName, ignored);
+  bool forget() const {
+    std::error_code failed;
+    fs::remove(directory_ / c_validatorsName, failed);
+    return !failed;
   }
 
  private:
   fs::path directory_;
 };
 
-// Only a round that ended in a decision counts; a failed one, download or
-// install included, is retried at the next scheduled run.
-void RecordCheck(const UpdateOptions& options) {
+void RecordTime(const UpdateOptions& options, const char* name) {
   std::error_code ignored;
   fs::create_directories(StateDirectory(options), ignored);
-  WriteBytes(StateDirectory(options) / c_lastCheckName,
+  WriteBytes(StateDirectory(options) / name,
              std::to_string(Now(options)) + "\n");
+}
+
+// False while the time recorded in `name` is younger than `interval`.
+bool Elapsed(const UpdateOptions& options, const char* name,
+             std::int64_t interval) {
+  std::string text;
+  if (interval <= 0 || !ReadBytes(StateDirectory(options) / name, 64, &text))
+    return true;
+  std::int64_t last = 0;
+  try {
+    last = std::stoll(text);
+  } catch (...) {
+    return true;
+  }
+  const std::int64_t now = Now(options);
+  // a clock set back must not stop updates until it catches up
+  return last > now || now - last >= interval;
 }
 
 // The installed package of the highest format, when its files still match
@@ -256,8 +276,8 @@ void RunRound(const UpdateOptions& options, Installer* installer,
       std::string cachedManifest, cachedSignature;
       Validators sent, received;
       const bool cached =
-          source.conditional &&
-          cache.load(&cachedManifest, &cachedSignature, &sent);
+          source.conditional && cache.load(source.manifestURL, &cachedManifest,
+                                           &cachedSignature, &sent);
       const FetchStatus fetched =
           source.conditional
               ? FetchTextIfChanged(options.fetcher, source.manifestURL,
@@ -291,7 +311,7 @@ void RunRound(const UpdateOptions& options, Installer* installer,
         continue;
       }
       if (source.conditional && !notModified)
-        cache.save(manifestBytes, signature, received);
+        cache.save(source.manifestURL, manifestBytes, signature, received);
       // A valid signature settles it; the other source holds the same bytes.
       report->manifestSource = source.name;
       report->notModified = notModified;
@@ -382,20 +402,13 @@ std::string UserAgent(const std::string& appVersion, int format) {
          ")";
 }
 
+// A completed check holds the next one off for the whole interval; any round
+// that went out, failed ones included, for a quarter of it, so a release
+// every machine fails on is not re-fetched on every scheduled run.
 bool UpdateIsDue(const UpdateOptions& options) {
-  if (options.minimumIntervalSeconds <= 0) return true;
-  std::string text;
-  if (!ReadBytes(StateDirectory(options) / c_lastCheckName, 64, &text))
-    return true;
-  std::int64_t last = 0;
-  try {
-    last = std::stoll(text);
-  } catch (...) {
-    return true;
-  }
-  const std::int64_t now = Now(options);
-  // a clock set back must not stop updates until it catches up
-  return last > now || now - last >= options.minimumIntervalSeconds;
+  return Elapsed(options, c_lastCheckName, options.minimumIntervalSeconds) &&
+         Elapsed(options, c_lastAttemptName,
+                 options.minimumIntervalSeconds / 4);
 }
 
 UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
@@ -424,10 +437,11 @@ UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
     return report;
   }
   RunRound(options, installer.get(), &report);
+  RecordTime(options, c_lastAttemptName);
   if (report.result == UpdateResult::Installed ||
       report.result == UpdateResult::UpToDate ||
       report.result == UpdateResult::TooRecent)
-    RecordCheck(options);
+    RecordTime(options, c_lastCheckName);
   // every round, installed or not: old packages, trash and stale staging
   installer->cleanup();
   return report;

@@ -180,7 +180,11 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
 2. 兩個來源放的是位元組完全相同的檔案，包含 manifest 與簽章。
 3. 取得 manifest：先試 CDN；連線失敗、HTTP 錯誤或簽章不符才改試 GitHub。
    簽章有效但版本不比已安裝的新，視為「沒有更新」，不再試另一個來源。
-   CDN 在前，是為了讓 Cloudflare 的請求統計能看出大約有多少安裝在用（見第 14 條）。
+   CDN 在前，是為了讓 Cloudflare 的請求統計能看出大約有多少安裝在用（見第 17 條）。
+   因此 CDN 指標成為實際的依據：它若落後（上傳失敗、邊緣快取），用戶端拿到
+   「簽章有效但不比較新」就不會再問 GitHub。發佈流程上傳後必須確認 CDN 的
+   `f<F>/manifest.json` 與 GitHub 指標位元組相同，不同就讓流程失敗；
+   這兩個物件不可被邊緣快取（例如上傳時設 `Cache-Control: no-cache`）。
 4. 取得資料檔：每個檔案各自先試 GitHub 再試 CDN，都以同一份已驗簽的 manifest
    比對 `size` 與 `sha256`。不會因為某個檔案下載失敗而改用另一份 manifest。
    大檔因此平常不經過 CDN。
@@ -203,7 +207,8 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
     非套件的 release（例如 `stats-*`）因此不會被當成套件。
 14. CDN 的 manifest 以條件式請求取得：用戶端把最後一次從 CDN 拿到並驗簽通過的
     manifest、簽章與回應的 `ETag`／`Last-Modified` 存在根目錄的 `update-state/f<F>/`，
-    下次帶 `If-None-Match`／`If-Modified-Since`。回 304 時用存下的那一份重新驗簽與判斷
+    下次只對同一個網址帶 `If-None-Match`／`If-Modified-Since`（驗證值檔記著網址，
+    換了 CDN 位置就改為無條件請求）。回 304 時用存下的那一份重新驗簽與判斷
     （所以「簽章有效但不比較新」仍是「沒有更新」，損壞的安裝也照樣修復），不抓簽章；
     回 200 才抓簽章。這一份驗簽失敗就丟掉驗證值，下次改為無條件請求。
     R2 會回 `ETag` 與 `Last-Modified`，也會回 304。
@@ -211,14 +216,19 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
 16. 檢查只由排程執行的 `LexiconPackageTool update --min-interval 秒 --max-delay 秒`
     發出，輸入法行程（包括 Windows 上載入每個 App 的 TSF DLL）從不自己檢查，
     否則請求數會隨開啟的 App 數膨脹。`--min-interval`（建議 72000，20 小時）內
-    已完成過一次檢查就不送任何請求；完成指的是得到「已安裝／沒有更新／還太新」，
-    失敗的一輪不算，下一次排程再試；時鐘倒退時照常檢查。`--max-delay`
+    已完成過一次檢查就不送任何請求；完成指的是得到「已安裝／沒有更新／還太新」。
+    失敗的一輪不算完成，但送出過請求的任何一輪都會讓下一輪至少等 `--min-interval`
+    的四分之一（`update-state/last-attempt`），所以一個在所有機器上都裝不起來的版本
+    不會在每次排程都被重新下載。時鐘倒退時照常檢查。數值不是純數字時工具拒絕執行，
+    以免排程打錯字等於關掉節流。`--max-delay`
     （建議 3600）是送出前隨機等待的上限，讓同時登入或同一整點觸發的機器錯開；
     節流檢查在等待之前，所以沒到期時不等。最後檢查時間存在 `update-state/last-check`。
 17. User-Agent 是 `ChiaKey/<App 版本> (<macOS|Windows>; f<F>)`，F 是支援的最高格式。
     不送機器 ID、使用者 ID 或任何能區分機器的值，也沒有計數端點、Worker 或遙測：
     安裝數只能從 Cloudflare 對 `f<F>/manifest.json` 的請求統計（200 加 304）粗估，
-    約等於每天有在檢查的機器數。
+    約等於每天有在檢查的安裝數。注意：根目錄是每個使用者一份，所以數的是使用者帳號
+    而非機器；支援尚未發佈格式的版本會對那個格式的路徑多送一個 404，統計要按路徑與
+    狀態碼篩選。`ETag` 會被送回同一個 CDN，這是條件式請求本身的性質，不額外帶任何識別值。
 
 ## 本機安裝（草案）
 

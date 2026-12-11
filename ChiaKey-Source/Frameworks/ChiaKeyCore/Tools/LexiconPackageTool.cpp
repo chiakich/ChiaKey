@@ -59,12 +59,14 @@ static const char* const c_appVersion = CHIAKEY_VERSION_STRING;
 static const char* const c_appVersion = "unknown";
 #endif
 
+// -1 when not a plain non-negative number: a typo in a schedule must not
+// quietly turn the throttle off
 static std::int64_t Seconds(const std::string& text) {
-  try {
-    return text.empty() ? 0 : std::max<std::int64_t>(0, std::stoll(text));
-  } catch (...) {
-    return 0;
-  }
+  if (text.empty()) return 0;
+  if (text.size() > 12 ||
+      text.find_first_not_of("0123456789") != std::string::npos)
+    return -1;
+  return std::stoll(text);
 }
 
 static int Update(const std::string& root, const std::string& resources,
@@ -148,6 +150,8 @@ int main(int argc, char* argv[]) {
 
   if (command == "update") {
     if (args["--resources"].empty() || args["--scratch"].empty())
+      return Usage();
+    if (Seconds(args["--min-interval"]) < 0 || Seconds(args["--max-delay"]) < 0)
       return Usage();
     return Update(root, args["--resources"], args["--scratch"],
                   args["--app-version"].empty() ? c_appVersion

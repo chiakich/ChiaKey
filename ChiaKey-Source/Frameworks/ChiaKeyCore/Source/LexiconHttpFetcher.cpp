@@ -36,6 +36,15 @@ bool IsHeaderSafe(const std::string& value) {
   return true;
 }
 
+// A validator that could not be sent back is no validator.
+Validators Sendable(const Validators& validators) {
+  Validators sendable;
+  if (IsHeaderSafe(validators.etag)) sendable.etag = validators.etag;
+  if (IsHeaderSafe(validators.lastModified))
+    sendable.lastModified = validators.lastModified;
+  return sendable;
+}
+
 std::string Trimmed(const std::string& text) {
   const std::size_t begin = text.find_first_not_of(" \t\r\n");
   if (begin == std::string::npos) return std::string();
@@ -55,10 +64,13 @@ std::wstring Widen(const std::string& text) {
   return wide;
 }
 
+// Header values only; anything outside ASCII makes the value unusable.
 std::string Narrow(const wchar_t* text) {
   std::string narrow;
-  for (; *text; ++text)
-    if (*text < 0x80) narrow += (char)*text;
+  for (; *text; ++text) {
+    if (*text >= 0x80) return std::string();
+    narrow += (char)*text;
+  }
   return narrow;
 }
 
@@ -153,11 +165,12 @@ class WinHttpFetcher : public HttpFetcher {
                                       WINHTTP_NO_REFERER,
                                       WINHTTP_DEFAULT_ACCEPT_TYPES,
                                       WINHTTP_FLAG_SECURE));
+    const Validators conditional = sent ? Sendable(*sent) : Validators();
     std::string conditions;
-    if (sent && IsHeaderSafe(sent->etag) && !sent->etag.empty())
-      conditions += "If-None-Match: " + sent->etag + "\r\n";
-    if (sent && IsHeaderSafe(sent->lastModified) && !sent->lastModified.empty())
-      conditions += "If-Modified-Since: " + sent->lastModified + "\r\n";
+    if (!conditional.etag.empty())
+      conditions += "If-None-Match: " + conditional.etag + "\r\n";
+    if (!conditional.lastModified.empty())
+      conditions += "If-Modified-Since: " + conditional.lastModified + "\r\n";
     const std::wstring headers = Widen(conditions);
     if (!request ||
         !WinHttpSendRequest(request,
@@ -177,7 +190,7 @@ class WinHttpFetcher : public HttpFetcher {
       *error = Failure("WinHttpQueryHeaders");
       return failed;
     }
-    if (status == 304 && sent && !sent->empty()) return FetchStatus::NotModified;
+    if (status == 304 && !conditional.empty()) return FetchStatus::NotModified;
     if (status != 200) {
       *error = "HTTP " + std::to_string(status) + " for " + url;
       return failed;
@@ -185,6 +198,7 @@ class WinHttpFetcher : public HttpFetcher {
     if (received) {
       received->etag = Header(request, WINHTTP_QUERY_ETAG);
       received->lastModified = Header(request, WINHTTP_QUERY_LAST_MODIFIED);
+      *received = Sendable(*received);
     }
     std::uint64_t total = 0;
     char buffer[64 * 1024];
@@ -316,13 +330,14 @@ class CurlFetcher : public HttpFetcher {
       return FetchStatus::Failed;
     }
     Transfer transfer = {&sink, maxBytes, 0, false, Validators()};
+    const Validators conditional = sent ? Sendable(*sent) : Validators();
     struct curl_slist* headers = nullptr;
-    if (sent && !sent->etag.empty() && IsHeaderSafe(sent->etag))
+    if (!conditional.etag.empty())
       headers = curl_slist_append(
-          headers, ("If-None-Match: " + sent->etag).c_str());
-    if (sent && !sent->lastModified.empty() && IsHeaderSafe(sent->lastModified))
+          headers, ("If-None-Match: " + conditional.etag).c_str());
+    if (!conditional.lastModified.empty())
       headers = curl_slist_append(
-          headers, ("If-Modified-Since: " + sent->lastModified).c_str());
+          headers, ("If-Modified-Since: " + conditional.lastModified).c_str());
     char message[CURL_ERROR_SIZE] = {};
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
 #if defined(__clang__) || defined(__GNUC__)
@@ -359,10 +374,10 @@ class CurlFetcher : public HttpFetcher {
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
     curl_easy_cleanup(curl);
     curl_slist_free_all(headers);
-    if (code == CURLE_OK && status == 304 && sent && !sent->empty())
+    if (code == CURLE_OK && status == 304 && !conditional.empty())
       return FetchStatus::NotModified;
     if (code == CURLE_OK && status == 200) {
-      if (received) *received = transfer.validators;
+      if (received) *received = Sendable(transfer.validators);
       return FetchStatus::Fetched;
     }
     if (transfer.tooLarge)
