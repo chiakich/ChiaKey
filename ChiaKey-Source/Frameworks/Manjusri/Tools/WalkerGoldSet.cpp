@@ -704,6 +704,23 @@ class ExplainedGraph : public Graph {
     return reachable.count(gold.size() + 1) ? 0 : furthest;
   }
 
+  // Every span has a node offering the gold text, yet no path: a learned
+  // correction lets its node emit only the pick, so the other texts the node
+  // lists cannot be walked through.
+  string goldBlockedByCorrection(const vector<string>& gold) const {
+    for (NodeSet::const_iterator n = m_nodes.begin(); n != m_nodes.end(); ++n) {
+      const string text = GoldText(gold, *n);
+      if (text.empty() || !(*n).carriesUserCorrection() || !HasText(*n, text))
+        continue;
+      const string shown = (*n).findHighestScorePair("").first;
+      if (shown != text)
+        return "learned correction at position " +
+               to_string((*n).location().first) + " offers only " + shown +
+               ", not " + text;
+    }
+    return string();
+  }
+
   static string GoldText(const vector<string>& gold, const Node& node) {
     const size_t start = node.location().first, length = node.location().second;
     if (start < 1 || start + length > gold.size() + 1) return string();
@@ -838,9 +855,18 @@ string ExplainPath(const FastPath& path, const NodeSet& nodes,
       source = "bigram";
     }
     const double recomputed = base + node.lengthPrior();
-    if (node.isOverridden() || fabs(recomputed - added) > 1e-6) {
+    if (node.isOverridden()) {
       *consistent = false;
-      source += node.isOverridden() ? "+override" : "+other";
+      source += "+override";
+    } else if (fabs(recomputed - added) > 1e-6) {
+      // A learned pick swaps the text and keeps the score of the text it
+      // replaced; that is the walker working, not the breakdown failing.
+      if (node.carriesUserCorrection()) {
+        source += "+correction";
+      } else {
+        *consistent = false;
+        source += "+other";
+      }
     }
 
     if (i) out += ",";
@@ -895,7 +921,8 @@ string ExplainRow(ExplainedGraph& graph, const GoldRow& row,
       const size_t at = graph.goldDeadEnd(gold);
       reason = at ? "no node for " + gold[at - 1] + " at position " +
                         to_string(at)
-                  : "no complete gold path";
+                  : graph.goldBlockedByCorrection(gold);
+      if (reason.empty()) reason = "no complete gold path";
     }
   }
 
