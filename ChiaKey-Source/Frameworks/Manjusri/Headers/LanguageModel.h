@@ -599,6 +599,10 @@ class LanguageModel {
   virtual void saveUserCandidateOverrideCache(bool useTransaction = true);
   virtual bool saveUserBigramCacheAndCandidateOverrideCache(
       bool useTransaction = true, bool forced = false);
+  // Learning no save has written yet: the stores keep it until one lands,
+  // which an editor session or a busy database can put off. Whoever would
+  // drop the model while it still holds some has to keep it instead.
+  bool hasUnsavedLearning();
 
   // Emit the pending changes without touching the stores' dirty state, and stop
   // at the first statement that fails. Only whoever owns the transaction can
@@ -1251,6 +1255,14 @@ inline void LanguageModel::saveUserCandidateOverrideCache(bool useTransaction) {
   noteUserLearningWritten();
 }
 
+inline bool LanguageModel::hasUnsavedLearning() {
+  return m_userBigramCache.hasPendingWrites() ||
+         m_candidateOverrideCache.hasPendingWrites() ||
+         m_contextOverrideCache.hasPendingWrites() ||
+         !m_dirtyContextBreadth.empty() || !m_pendingBreadthDeletes.empty() ||
+         !m_dirtyBreadthContexts.empty() || !m_pendingBreadthContextClears.empty();
+}
+
 inline bool LanguageModel::saveUserBigramCacheAndCandidateOverrideCache(
     bool useTransaction, bool forced) {
   if (!m_cfgUseUserCandidateOverrideCache) return false;
@@ -1270,12 +1282,7 @@ inline bool LanguageModel::saveUserBigramCacheAndCandidateOverrideCache(
   if (m_userCacheTimer.elapsedSeconds() < 3.5 && !forced) return false;
 
   // Writes are incremental now, so an idle save has nothing to do.
-  if (!m_userBigramCache.hasPendingWrites() &&
-      !m_candidateOverrideCache.hasPendingWrites() &&
-      !m_contextOverrideCache.hasPendingWrites() &&
-      m_dirtyContextBreadth.empty() && m_pendingBreadthDeletes.empty() &&
-      m_dirtyBreadthContexts.empty() && m_pendingBreadthContextClears.empty())
-    return false;
+  if (!hasUnsavedLearning()) return false;
 
   m_userCacheTimer.start();
 

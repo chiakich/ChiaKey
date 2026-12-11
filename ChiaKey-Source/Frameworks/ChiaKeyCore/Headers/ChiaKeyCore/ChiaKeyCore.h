@@ -175,6 +175,12 @@ class Runtime : public std::enable_shared_from_this<Runtime> {
   // manifest version of that package, empty on the V1 lexicon
   std::string lexiconPackageVersion() const;
 
+  // Learning Smart Mandarin holds that no save has written yet: an editor
+  // session or a busy database put the save off, and the next one writes it.
+  // Ending the runtime now would lose it, so a host that lets an unused
+  // runtime go keeps this one until this turns false.
+  bool hasUnsavedLearning() const;
+
   // For when a phrase editor has changed the user database (its dirty flag
   // moved): drops what Smart Mandarin cached and reads the user tables again.
   void reloadUserPhrases();
