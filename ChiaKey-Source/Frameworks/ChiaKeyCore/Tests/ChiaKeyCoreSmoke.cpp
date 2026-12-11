@@ -9,6 +9,7 @@
 #include <ChiaKeyCore/UserPhraseStore.h>
 
 #include <sqlite3.h>
+#include "MJSRLearningCacheTables.h"
 #include "MJSRUserPhrasePrior.h"
 #include "BigramStoreWriter.h"
 #include "LexiconPackageInternal.h"
@@ -1999,6 +2000,149 @@ int RunTeardownLearningSmoke(const std::string& repoRoot,
   return 0;
 }
 
+int LearningRows(const std::string& database) {
+  int total = 0;
+  for (std::size_t i = 0; i < Manjusri::kLearningCacheTableCount; ++i) {
+    const int rows = TableRows(database, Manjusri::kLearningCacheTables[i].name);
+    if (rows < 0) return -1;
+    total += rows;
+  }
+  return total;
+}
+
+// Every row of every learning table, so a rewrite of an existing row shows too.
+std::string LearningDump(const std::string& database) {
+  sqlite3* handle = nullptr;
+  std::string dump;
+  if (sqlite3_open_v2(database.c_str(), &handle, SQLITE_OPEN_READONLY, nullptr) ==
+      SQLITE_OK) {
+    for (std::size_t i = 0; i < Manjusri::kLearningCacheTableCount; ++i) {
+      const std::string query = std::string("SELECT * FROM ") +
+                                Manjusri::kLearningCacheTables[i].name +
+                                " ORDER BY 1, 2";
+      sqlite3_stmt* statement = nullptr;
+      if (sqlite3_prepare_v2(handle, query.c_str(), -1, &statement, nullptr) !=
+          SQLITE_OK)
+        continue;
+      while (sqlite3_step(statement) == SQLITE_ROW) {
+        for (int column = 0; column < sqlite3_column_count(statement); ++column) {
+          const unsigned char* text = sqlite3_column_text(statement, column);
+          dump += text ? reinterpret_cast<const char*>(text) : "NULL";
+          dump += '\t';
+        }
+        dump += '\n';
+      }
+      sqlite3_finalize(statement);
+    }
+  }
+  sqlite3_close(handle);
+  return dump;
+}
+
+// Picks 你 + a non-default single character for ㄏㄠˇ and commits it; returns
+// the picked text, or empty on failure.
+std::string PickAndCommit(ChiaKey::Engine* engine) {
+  if (!TypeKeys(engine, "su3cl3 ")) return std::string();
+  ChiaKey::EngineState state = engine->snapshot();
+  std::size_t pick = 0;
+  for (std::size_t index = 1; index < state.candidateState.candidates.size();
+       ++index) {
+    if (state.candidateState.candidates[index].size() == 3) {
+      pick = index;
+      break;
+    }
+  }
+  if (!pick) return std::string();
+  const std::string chosen = state.candidateState.candidates[pick];
+  if (!engine->selectCandidate(pick)) return std::string();
+  ChiaKey::KeyEvent returnKey;
+  returnKey.keyCode = 13;
+  if (!engine->handleKey(returnKey)) return std::string();
+  return chosen;
+}
+
+int RunLearningPauseSmoke(const std::string& repoRoot,
+                          const std::string& writableDir,
+                          const std::string& lexiconDatabasePath) {
+  const std::string learningDir = writableDir + "/learning-paused";
+  const std::string database = learningDir + "/SmartMandarinUserData.db";
+  std::string errorMessage;
+
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = repoRoot + "/ChiaKey-Source";
+  paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = learningDir;
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  ChiaKey::EngineConfig config;
+  config.learningPaused = true;
+  std::shared_ptr<ChiaKey::Runtime> runtime =
+      ChiaKey::Runtime::Create(paths, config, &errorMessage);
+  if (!runtime) return Fail("failed to create runtime: " + errorMessage);
+
+  const int before = LearningRows(database);
+  if (before < 0) return Fail("cannot read the learning tables");
+  {
+    std::unique_ptr<ChiaKey::Engine> engine = runtime->createEngine(&errorMessage);
+    if (!engine) return Fail("failed to create engine: " + errorMessage);
+    if (PickAndCommit(engine.get()).empty()) return Fail("paused pick failed");
+  }
+  const int paused = LearningRows(database);
+  if (paused != before) {
+    std::ostringstream stream;
+    stream << "a pick while learning is paused wrote " << paused - before
+           << " learning rows";
+    return Fail(stream.str());
+  }
+
+  // Unpausing on the live runtime, as a preference change does, resumes
+  // learning without a restart.
+  config.learningPaused = false;
+  runtime->setConfig(config);
+  std::string learned;
+  {
+    std::unique_ptr<ChiaKey::Engine> engine = runtime->createEngine(&errorMessage);
+    if (!engine) return Fail("failed to create engine: " + errorMessage);
+    learned = PickAndCommit(engine.get());
+    if (learned.empty()) return Fail("unpaused pick failed");
+  }
+  const int resumed = LearningRows(database);
+  if (resumed <= paused) return Fail("unpausing did not resume learning");
+  const std::string resumedDump = LearningDump(database);
+
+  // Pausing again keeps what was learned applying, and writes nothing more.
+  config.learningPaused = true;
+  runtime->setConfig(config);
+  {
+    std::unique_ptr<ChiaKey::Engine> engine = runtime->createEngine(&errorMessage);
+    if (!engine) return Fail("failed to create engine: " + errorMessage);
+    if (!TypeKeys(engine.get(), "su3cl3"))
+      return Fail("engine rejected 你好 while paused");
+    const std::string composed = engine->snapshot().composingText;
+    if (composed.find(learned) == std::string::npos)
+      return Fail("learned pick " + learned + " no longer applies while paused (" +
+                  composed + ")");
+    // Any other pick would either learn anew or retract the override.
+    if (!TypeKeys(engine.get(), " ")) return Fail("no candidate list");
+    const std::vector<std::string> candidates =
+        engine->snapshot().candidateState.candidates;
+    std::size_t other = candidates.size();
+    for (std::size_t index = 0; index < candidates.size(); ++index) {
+      if (candidates[index] != learned && candidates[index].size() == 3) {
+        other = index;
+        break;
+      }
+    }
+    if (other == candidates.size()) return Fail("no other candidate to pick");
+    if (!engine->selectCandidate(other)) return Fail("selectCandidate refused");
+    ChiaKey::KeyEvent returnKey;
+    returnKey.keyCode = 13;
+    if (!engine->handleKey(returnKey)) return Fail("return was not handled");
+  }
+  if (LearningDump(database) != resumedDump)
+    return Fail("a pick after pausing again changed the learning tables");
+  return 0;
+}
+
 int RunCRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir,
                      const std::string& lexiconDatabasePath) {
   const std::string sourceDir = repoRoot + "/ChiaKey-Source";
@@ -2423,6 +2567,9 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result =
           RunTeardownLearningSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result =
+          RunLearningPauseSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
 
   // a dev package from Scripts/make-dev-lexicon-v2.sh, or one made here

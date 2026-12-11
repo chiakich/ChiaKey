@@ -612,6 +612,7 @@ class OVIMSmartMandarin : public OVInputMethod {
   bool m_cfgCandidateCursorAtEndOfTargetBlock;
   bool m_cfgShiftKeyAlwaysCommitUppercaseCharacters;
   bool m_cfgBacktickPunctuationPrefix = false;
+  bool m_cfgLearningPaused = false;
 
   size_t m_cfgComposingTextBufferSize;
 };

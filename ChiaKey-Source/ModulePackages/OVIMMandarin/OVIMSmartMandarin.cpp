@@ -1632,6 +1632,10 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
       moduleConfig->hasKey("BacktickPunctuationPrefix") &&
       moduleConfig->isKeyTrue("BacktickPunctuationPrefix");
 
+  m_cfgLearningPaused = moduleConfig->hasKey("LearningPaused") &&
+                        moduleConfig->isKeyTrue("LearningPaused");
+  m_LM->setLearningPaused(m_cfgLearningPaused);
+
   if (m_cfgUseCharactersSupportedByEncoding.length())
     if (!loaderService->encodingService()->isEncodingSupported(
             m_cfgUseCharactersSupportedByEncoding))
@@ -1662,6 +1666,7 @@ void OVIMSmartMandarin::saveConfig(OVKeyValueMap* moduleConfig,
                                 m_cfgShiftKeyAlwaysCommitUppercaseCharacters);
   moduleConfig->setKeyBoolValue("BacktickPunctuationPrefix",
                                 m_cfgBacktickPunctuationPrefix);
+  moduleConfig->setKeyBoolValue("LearningPaused", m_cfgLearningPaused);
 
   moduleConfig->setKeyIntValue("ComposingTextBufferSize",
                                (int)m_cfgComposingTextBufferSize);

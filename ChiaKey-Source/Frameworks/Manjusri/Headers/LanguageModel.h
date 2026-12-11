@@ -592,6 +592,11 @@ class LanguageModel {
 
   virtual double learnedBigramScore(size_t selectionCount);
 
+  // Stops picks from writing to (or retracting from) the learning stores; what
+  // is already learned keeps applying, and explicit phrase adds still work.
+  void setLearningPaused(bool paused) { m_learningPaused = paused; }
+  bool learningPaused() const { return m_learningPaused; }
+
   // @in-research: the candidate-selection cache
   virtual void cacheOverrideSelection(const string& qstring,
                                       const string& current);
@@ -712,6 +717,7 @@ class LanguageModel {
   bool m_cfgCombineBigramQueryString;
   bool m_cfgUseUserBigramCache;
   bool m_cfgUseUserCandidateOverrideCache;
+  bool m_learningPaused = false;
 
   OVSQLiteStatementRef m_selectBigram;
   OVSQLiteStatementRef m_selectUnigram;
@@ -1360,7 +1366,7 @@ inline double LanguageModel::learnedBigramScore(size_t selectionCount) {
 inline void LanguageModel::cacheUserBigram(const string& combinedQueryString,
                                            const string& previous,
                                            const string& current) {
-  if (m_cfgUseUserBigramCache) {
+  if (m_cfgUseUserBigramCache && !m_learningPaused) {
     m_userBigramCache.learn(combinedQueryString,
                             Bigram(combinedQueryString, previous, current,
                                    cachedMaxUnigramProbability()));
@@ -1369,13 +1375,13 @@ inline void LanguageModel::cacheUserBigram(const string& combinedQueryString,
 
 inline void LanguageModel::cacheOverrideSelection(const string& qstring,
                                                   const string& current) {
-  if (m_cfgUseUserCandidateOverrideCache) {
+  if (m_cfgUseUserCandidateOverrideCache && !m_learningPaused) {
     m_candidateOverrideCache.learn(qstring, current);
   }
 }
 
 inline void LanguageModel::removeCachedSelection(const string& qstring) {
-  if (!m_cfgUseUserCandidateOverrideCache) return;
+  if (!m_cfgUseUserCandidateOverrideCache || m_learningPaused) return;
 
   m_candidateOverrideCache.remove(qstring);
 
@@ -1412,7 +1418,7 @@ inline const string LanguageModel::fetchCachedOverrideSelection(
 inline void LanguageModel::cacheContextOverrideSelection(
     const string& previousQString, const string& qstring,
     const string& current) {
-  if (!m_cfgUseUserCandidateOverrideCache) return;
+  if (!m_cfgUseUserCandidateOverrideCache || m_learningPaused) return;
 
   const string key = combineBigramQueryString(previousQString, qstring);
   const string contextKey = BreadthContextKey(previousQString, qstring);
@@ -1459,7 +1465,7 @@ inline bool LanguageModel::breadthContextCounted(const string& contextKey) {
 
 inline void LanguageModel::removeCachedContextSelection(
     const string& previousQString, const string& qstring) {
-  if (m_cfgUseUserCandidateOverrideCache)
+  if (m_cfgUseUserCandidateOverrideCache && !m_learningPaused)
     m_contextOverrideCache.remove(
         combineBigramQueryString(previousQString, qstring));
 }
