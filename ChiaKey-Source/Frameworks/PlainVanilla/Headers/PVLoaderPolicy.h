@@ -93,7 +93,6 @@ inline const vector<string> PVLoaderPolicy::modulePackageFilePatterns() {
 #elif defined(WIN32)
   result.push_back("*.dll");
 #else
-#error Should be so on Linux and FreeBSD--check it out.
   result.push_back("*.so");
 #endif
 
