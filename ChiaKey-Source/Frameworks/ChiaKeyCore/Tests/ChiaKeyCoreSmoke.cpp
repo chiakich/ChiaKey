@@ -2024,11 +2024,18 @@ int RunCRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir
 
 }  // namespace
 
+// One read: MSVC's stream copy of rdbuf() goes a character at a time, which
+// made this most of the smoke's time on 100 MB lexicons.
 std::string ReadBytes(const std::string& path) {
-  std::ifstream in(path.c_str(), std::ios::binary);
-  std::ostringstream bytes;
-  bytes << in.rdbuf();
-  return bytes.str();
+  std::ifstream in(path.c_str(), std::ios::binary | std::ios::ate);
+  if (!in) return std::string();
+  const std::streamoff size = in.tellg();
+  if (size <= 0) return std::string();
+  std::string bytes((std::size_t)size, '\0');
+  in.seekg(0);
+  in.read(&bytes[0], size);
+  bytes.resize((std::size_t)in.gcount());
+  return bytes;
 }
 
 bool WriteBytes(const std::string& path, const std::string& bytes) {
