@@ -1711,12 +1711,12 @@ inline UnigramVector LanguageModel::findPhraseCompletions(
       m_unigramTableName +
       " WHERE qstring >= ?1 AND qstring < ?2 AND " + textMatch +
       "length(current) > length(?3) "
-      "AND length(current) <= 8" + predicatesSQL;
+      "AND length(current) <= ?4" + predicatesSQL;
   if (m_cfgUseUserTable) {
     sql += " UNION SELECT " + userUnigramColumns() + " FROM "
         "userdb.user_unigrams WHERE qstring >= ?1 AND qstring < ?2 AND " +
         textMatch + "length(current) > length(?3) "
-        "AND length(current) <= 8" + predicatesSQL;
+        "AND length(current) <= ?4" + predicatesSQL;
   }
   sql += " ORDER BY probability DESC, current, qstring";
   OVSQLiteStatementRef statement = m_connection->prepare(sql.c_str());
@@ -1724,6 +1724,7 @@ inline UnigramVector LanguageModel::findPhraseCompletions(
   statement->bindTextToColumn(readingPrefix, 1);
   statement->bindTextToColumn(upper, 2);
   statement->bindTextToColumn(textPrefix, 3);
+  statement->bindIntToColumn((int)m_parameters.maxPhraseSyllables, 4);
   // For a fixed prefix, the composer identifies candidates by suffix (or
   // full text for partial readings), so duplicate texts share one slot.
   set<string> seen;

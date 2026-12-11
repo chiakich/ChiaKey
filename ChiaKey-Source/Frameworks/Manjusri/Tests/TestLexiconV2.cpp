@@ -6,6 +6,7 @@
 #include <iostream>
 
 #include "BigramStoreWriter.h"
+#include "Graph.h"
 #include "LanguageModel.h"
 #include "Node.h"
 
@@ -278,11 +279,70 @@ static void TestReadBatch(const string& directory) {
   delete db;
 }
 
+static bool OffersFive(const string& maxSyllables) {
+  OVSQLiteConnection* db = OVSQLiteConnection::Open(":memory:");
+  if (!db) return false;
+  db->execute("CREATE TABLE unigrams (qstring, current, probability, backoff)");
+  db->execute("CREATE TABLE parameters (key, value)");
+  if (!maxSyllables.empty())
+    db->execute("INSERT INTO parameters VALUES('max_phrase_syllables', %Q)",
+                maxSyllables.c_str());
+  for (const char* key : {"!", "$", "*"})
+    db->execute("INSERT INTO unigrams VALUES(%Q, '', -8, 0)", key);
+  const char* const singles[][2] = {
+      {"R1", "甲"}, {"R2", "乙"}, {"R3", "丙"}, {"R4", "丁"}, {"R5", "戊"}};
+  for (const auto& single : singles)
+    db->execute("INSERT INTO unigrams VALUES(%Q, %Q, -6, 0)", single[0],
+                single[1]);
+  db->execute("INSERT INTO unigrams VALUES('R1R2R3R4', '甲乙丙丁', -2, 0)");
+  db->execute("INSERT INTO unigrams VALUES('R1R2R3R4R5', '甲乙丙丁戊', -1, 0)");
+
+  bool inGraph = false, completed = false, fourCompleted = false;
+  {
+    LanguageModel lm(db, 0, false, false, false, false, false);
+    Graph graph(&lm);
+    graph.clear();
+    const char* const readings[] = {"R1", "R2", "R3", "R4", "R5"};
+    for (size_t i = 0; i < 5; ++i)
+      graph.insertQueryBlockAndBuild(readings[i], i + 1);
+    CandidateVector candidates = graph.candidatesAtIndex(1);
+    for (size_t i = 0; i < candidates.size(); ++i)
+      if (candidates[i].first.first == "甲乙丙丁戊") inGraph = true;
+    UnigramVector found = lm.findPhraseCompletions("R1", "甲");
+    for (size_t i = 0; i < found.size(); ++i) {
+      if (found[i].current == "甲乙丙丁戊") completed = true;
+      if (found[i].current == "甲乙丙丁") fourCompleted = true;
+    }
+  }
+  delete db;
+  CHECK(fourCompleted);
+  CHECK(inGraph == completed);
+  return inGraph;
+}
+
+static void TestMaxPhraseSyllables() {
+  LexiconParameters parameters;
+  CHECK(parameters.maxPhraseSyllables == 8);
+  ApplyLexiconParameter(parameters, "max_phrase_syllables", 10);
+  CHECK(parameters.maxPhraseSyllables == 10);
+  for (double bad : {3.0, 13.0, 9.5}) {
+    LexiconParameters rejecting;
+    ApplyLexiconParameter(rejecting, "max_phrase_syllables", bad);
+    CHECK(rejecting.maxPhraseSyllables == 8);
+    CHECK(rejecting.rejected == "max_phrase_syllables ");
+  }
+  // the graph and completion both stop at the lexicon's limit
+  CHECK(OffersFive(""));
+  CHECK(!OffersFive("4"));
+  CHECK(OffersFive("5"));
+}
+
 int main(int argc, char** argv) {
   const string directory = argc > 1 ? argv[1] : ".";
   TestReadBatch(directory);
   TestV2(directory);
   TestV1(directory);
+  TestMaxPhraseSyllables();
   if (failures) return 1;
   std::cout << "TestLexiconV2 passed." << std::endl;
   return 0;
