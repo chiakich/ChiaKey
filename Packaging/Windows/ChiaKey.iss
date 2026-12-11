@@ -75,6 +75,12 @@ Source: "{#X86Dir}\Microsoft.Web.WebView2.WinForms.dll"; DestDir: "{app}\{#Versi
 Source: "{#X86Dir}\WebView2Loader.dll"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: not Is64BitInstallMode
 Source: "{#X64Dir}\ChiaKeyStateHost.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: Is64BitInstallMode
 Source: "{#X86Dir}\ChiaKeyStateHost.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: not Is64BitInstallMode
+Source: "{#X64Dir}\LexiconPackageTool.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: Is64BitInstallMode
+Source: "{#X86Dir}\LexiconPackageTool.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: not Is64BitInstallMode
+; the pinned V2 package (Packaging/LexiconV2); the update helper installs it per user
+#if FileExists(AddBackslash(X64Dir) + "LexiconV2\manifest.json")
+Source: "{#X64Dir}\LexiconV2\*"; DestDir: "{app}\{#Version}\LexiconV2"; Flags: ignoreversion uninsrestartdelete
+#endif
 Source: "{#X64Dir}\WebView2-LICENSE.txt"; DestDir: "{app}\{#Version}"; Flags: ignoreversion
 Source: "{#X64Dir}\phrase-editor.ico"; DestDir: "{app}\{#Version}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}\{#Version}"; DestName: "LICENSE.txt"; Flags: ignoreversion

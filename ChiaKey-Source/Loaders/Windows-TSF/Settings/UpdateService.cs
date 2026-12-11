@@ -631,10 +631,61 @@ namespace ChiaKey.Settings
             AtomicText(Path.Combine(Root, "status.txt"), DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + "  " + value);
         }
 
+        // Only V2 builds ship it, next to this executable.
+        internal string LexiconPackageTool
+        {
+            get { return Path.Combine(Path.GetDirectoryName(Executable), "LexiconPackageTool.exe"); }
+        }
+
+        private Process lexiconPackageRun;
+        private DateTime lexiconPackageLastRun = DateTime.MinValue;
+
+        // Hourly from the background helper. The tool keeps the daily throttle and the random
+        // delay in LexiconV2\update-state, so no TSF host ever checks on its own.
+        internal void RunLexiconPackageTool(bool network)
+        {
+            string tool = LexiconPackageTool;
+            if (!File.Exists(tool)) return;
+            if (lexiconPackageRun != null)
+            {
+                if (!lexiconPackageRun.HasExited) return;
+                lexiconPackageRun.Dispose();
+                lexiconPackageRun = null;
+            }
+            if (DateTime.UtcNow - lexiconPackageLastRun < TimeSpan.FromHours(1)) return;
+            string directory = Path.GetDirectoryName(tool);
+            string bundled = Path.Combine(directory, "LexiconV2");
+            bool hasBundle = File.Exists(Path.Combine(bundled, "manifest.json"));
+            if (!network && !hasBundle) return;
+
+            PrepareRoot();
+            string scratch = Path.Combine(Path.GetTempPath(), "ChiaKeyLexiconProbes");
+            Directory.CreateDirectory(scratch);
+            string common = " --root " + Quote(Path.Combine(Root, "LexiconV2")) +
+                " --resources " + Quote(directory) + " --scratch " + Quote(scratch);
+            string arguments;
+            if (network)
+            {
+                arguments = "update" + common + " --min-interval 72000 --max-delay 3600 --app-version " +
+                    Quote(AppReleaseVersion) + (hasBundle ? " --bundled " + Quote(bundled) : "");
+            }
+            // the opt-out is about the network; the shipped package needs none
+            else arguments = "install-bundled" + common + " --from " + Quote(bundled);
+
+            lexiconPackageLastRun = DateTime.UtcNow;
+            lexiconPackageRun = Process.Start(new ProcessStartInfo(tool, arguments) {
+                UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden });
+        }
+
+        // no path here ends in a backslash, which would escape the closing quote
+        private static string Quote(string value) { return "\"" + value + "\""; }
+
         internal void AutomaticPass()
         {
             Plist options = Preferences;
             bool app = options.GetBool("AutoUpdateApp", true), lexicon = options.GetBool("AutoUpdateLexicon", true);
+            // V2 builds update through LexiconPackageTool and leave the V1 lexicon alone
+            if (File.Exists(LexiconPackageTool)) lexicon = false;
             if (!app && !lexicon) return;
             PrepareRoot();
             UpdateOffer prompt = null;
@@ -729,6 +780,8 @@ namespace ChiaKey.Settings
                     }
                     Plist options = service.Preferences;
                     if (!options.GetBool("AutoUpdateApp", true) && !options.GetBool("AutoUpdateLexicon", true)) return;
+                    try { service.RunLexiconPackageTool(options.GetBool("AutoUpdateLexicon", true)); }
+                    catch (Exception error) { try { service.Status(Ui.Text("更新失敗：") + error.Message); } catch (IOException) { } }
                     try { service.AutomaticPass(); }
                     catch (Exception error) { try { service.Status(Ui.Text("更新失敗：") + error.Message); } catch (IOException) { } }
                     // A one-minute tick notices uninstall/upgrade/opt-out without another network request.

@@ -143,6 +143,30 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 
+      # A V2 build ships the pinned package; checked the way the helper will
+      # install it (signature, hashes, structure, probes) before it is packaged.
+      - name: Bundle the V2 lexicon package
+        if: hashFiles('Packaging/LexiconV2/bundled-package.env') != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $pin = @{}
+          Get-Content Packaging/LexiconV2/bundled-package.env | Where-Object { $_ -match '^([A-Z0-9_]+)=(.*)$' } |
+            ForEach-Object { $pin[$Matches[1]] = $Matches[2] }
+          $out = "build/x64/Release/LexiconV2"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          gh release download $pin.LEXICON_V2_TAG -R $pin.LEXICON_V2_REPO -D $out --clobber `
+            -p manifest.json -p manifest.json.sig -p lexicon.db -p bigrams.ckb
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash "$out/manifest.json" -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $pin.LEXICON_V2_MANIFEST_SHA256) { throw "manifest.json is not the pinned one: $hash" }
+          $check = Join-Path $env:RUNNER_TEMP "lexicon-v2-check"
+          New-Item -ItemType Directory -Force "$check/scratch" | Out-Null
+          & build/x64/Release/LexiconPackageTool.exe install-bundled --root "$check/root" --from $out `
+            --resources build/x64/Release --scratch "$check/scratch"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       # Code signing goes here once SignPath Foundation grants the certificate
       # (see README, Code signing policy): the DLLs and ChiaKeySettings.exe
       # before the installer is built, then the installer itself.

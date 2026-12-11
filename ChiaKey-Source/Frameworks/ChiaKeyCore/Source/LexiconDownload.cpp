@@ -447,5 +447,71 @@ UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
   return report;
 }
 
+UpdateResult InstallBundledPackage(const InstallerOptions& options,
+                                   const std::string& bundleDirectory,
+                                   bool checkHashes, std::string* log) {
+  const auto note = [log](const std::string& line) {
+    if (log) *log += "bundled: " + line + "\n";
+    return UpdateResult::Failed;
+  };
+  std::vector<int> formats = options.supportedFormats;
+  std::sort(formats.rbegin(), formats.rend());
+  const auto usable = [&]() {
+    int format = 0;
+    if (checkHashes)
+      return InstalledPackageIsIntact(options.root, formats, &format);
+    return ActivePackage::Open(options.root, formats, nullptr) != nullptr;
+  };
+  if (usable()) return UpdateResult::UpToDate;
+
+  const fs::path bundle = fs::u8path(bundleDirectory);
+  std::string manifestBytes, error;
+  {
+    std::ifstream in(bundle / kManifestName, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    manifestBytes = text.str();
+    if (!in || manifestBytes.empty() || manifestBytes.size() > c_maxManifestSize)
+      return note("cannot read " + (bundle / kManifestName).u8string());
+  }
+  // the signature is checked by the installer, from the staged copy
+  Manifest manifest;
+  if (!ParseManifest(manifestBytes, ManifestOrigin::Remote, formats, &manifest,
+                     &error))
+    return note(error);
+
+  std::error_code failed;
+  fs::create_directories(fs::u8path(options.root), failed);
+  std::unique_ptr<Installer> installer = Installer::Acquire(options, &error);
+  if (!installer) {
+    note(error);
+    return UpdateResult::Busy;
+  }
+  // another installer may have finished while this one waited
+  if (usable()) return UpdateResult::UpToDate;
+
+  const std::string stagingPath =
+      installer->createStagingDirectory(manifest.format, &error);
+  if (stagingPath.empty()) return note(error);
+  const fs::path staging = fs::u8path(stagingPath);
+  std::vector<std::string> names = {kManifestName, kSignatureName};
+  for (const ManifestFile& file : manifest.files) names.push_back(file.name);
+  for (const std::string& name : names) {
+    if (!fs::is_regular_file(bundle / fs::u8path(name), failed) ||
+        !fs::copy_file(bundle / fs::u8path(name), staging / fs::u8path(name),
+                       failed)) {
+      fs::remove_all(staging, failed);
+      return note("cannot copy " + name);
+    }
+  }
+  const InstallStatus status = installer->installBundled(stagingPath, &error);
+  installer->cleanup();
+  if (status == InstallStatus::Installed) return UpdateResult::Installed;
+  if (status == InstallStatus::AlreadyInstalled) return UpdateResult::UpToDate;
+  return note((status == InstallStatus::Rejected ? "rejected: "
+                                                 : "install failed: ") +
+              error);
+}
+
 }  // namespace LexiconV2
 }  // namespace ChiaKey

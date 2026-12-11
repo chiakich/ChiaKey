@@ -1809,6 +1809,74 @@ static void TestDownloadFormats(const fs::path& base) {
   CHECK(RunUpdate(&store, &fetcher, {2, 3}).result == UpdateResult::UpToDate);
 }
 
+// The package the app ships: installed only when nothing usable is there,
+// below the rollback floor if need be, and never lowering it.
+static void TestBundledPackage(const fs::path& base) {
+  Store store(base / "bundled");
+  const fs::path bundle = base / "bundled-app" / "LexiconV2";
+  BuildPackage(bundle, Version("2027.01.3"));
+  string log;
+
+  CHECK(InstallBundledPackage(store.options(), bundle.u8string(), false,
+                              &log) == UpdateResult::Installed);
+  CHECK(Contains(store.current(), "2027.01.3-"));
+  CHECK(Contains(store.highWater(), "2027.01.3"));
+  // the app's copy is read, never moved
+  CHECK(fs::exists(bundle / "lexicon.db") && fs::exists(bundle / kManifestName));
+  CHECK(InstallBundledPackage(store.options(), bundle.u8string(), true, &log) ==
+        UpdateResult::UpToDate);
+
+  // a newer usable package is left alone
+  CHECK(store.install(Version("2027.02.1")) == InstallStatus::Installed);
+  const string newer = store.current();
+  CHECK(InstallBundledPackage(store.options(), bundle.u8string(), true, &log) ==
+        UpdateResult::UpToDate);
+  CHECK(store.current() == newer);
+
+  // A same-size damaged file only shows with hashes; the older bundle then
+  // replaces it without lowering the mark.
+  const fs::path installed =
+      store.formatDirectory() / "packages" / store.packages().back();
+  // installed files are read-only
+  fs::permissions(installed / "lexicon.db", fs::perms::owner_write,
+                  fs::perm_options::add);
+  {
+    std::fstream file(installed / "lexicon.db",
+                      std::ios::in | std::ios::out | std::ios::binary);
+    file.seekp(200);
+    file.put('\x5a');
+  }
+  CHECK(store.open() != nullptr);
+  CHECK(InstallBundledPackage(store.options(), bundle.u8string(), false,
+                              &log) == UpdateResult::UpToDate);
+  CHECK(InstallBundledPackage(store.options(), bundle.u8string(), true, &log) ==
+        UpdateResult::Installed);
+  CHECK(Contains(store.current(), "2027.01.3-"));
+  CHECK(Contains(store.highWater(), "2027.02.1"));
+  // the floor still holds for anything from the network
+  string error;
+  CHECK(store.install(Version("2027.01.9"), &error) == InstallStatus::Rejected);
+  CHECK(Contains(store.current(), "2027.01.3-"));
+
+  // a bundle that fails its checks changes nothing
+  fs::remove_all(store.formatDirectory() / "packages");
+  fs::remove(store.formatDirectory() / "current.json");
+  const fs::path forged = base / "bundled-forged";
+  PackageSpec spec = Version("2027.03.1");
+  spec.signer = c_keyB;
+  spec.signerSet = true;
+  BuildPackage(forged, spec);
+  log.clear();
+  CHECK(InstallBundledPackage(store.options(), forged.u8string(), false,
+                              &log) == UpdateResult::Failed);
+  CHECK(Contains(log, "rejected"));
+  CHECK(!fs::exists(store.formatDirectory() / "current.json"));
+  CHECK(store.packages().empty());
+  CHECK(InstallBundledPackage(store.options(),
+                              (base / "no-such-bundle").u8string(), false,
+                              &log) == UpdateResult::Failed);
+}
+
 static int VerifyCommand(const string& pointHex, const string& manifestPath,
                          const string& signaturePath) {
   PublicKey key;
@@ -1853,6 +1921,7 @@ int main(int argc, char** argv) {
   TestDownload(base);
   TestDownloadConditional(base);
   TestDownloadFormats(base);
+  TestBundledPackage(base);
 
   if (failures) return 1;
   std::cout << "LexiconPackageTests passed." << std::endl;

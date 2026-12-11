@@ -933,7 +933,8 @@ class Installer::Impl {
   }
 
   InstallStatus install(const std::string& stagingDirectory,
-                        ManifestOrigin origin, std::string* error);
+                        ManifestOrigin origin, bool enforceFloor,
+                        std::string* error);
 };
 
 Installer::Installer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
@@ -1015,19 +1016,26 @@ std::string Installer::createStagingDirectory(int format, std::string* error) {
 
 InstallStatus Installer::install(const std::string& stagingDirectory,
                                  std::string* error) {
-  return impl_->install(stagingDirectory, ManifestOrigin::Remote, error);
+  return impl_->install(stagingDirectory, ManifestOrigin::Remote, true, error);
+}
+
+InstallStatus Installer::installBundled(const std::string& stagingDirectory,
+                                        std::string* error) {
+  return impl_->install(stagingDirectory, ManifestOrigin::Remote, false,
+                        error);
 }
 
 InstallStatus Installer::installDev(const std::string& stagingDirectory,
                                     std::string* error) {
-  return impl_->install(stagingDirectory, ManifestOrigin::LocalDev, error);
+  return impl_->install(stagingDirectory, ManifestOrigin::LocalDev, false,
+                        error);
 }
 
 void Installer::cleanup(CleanupReport* report) { impl_->cleanup(report); }
 
 InstallStatus Installer::Impl::install(const std::string& stagingDirectory,
                                        ManifestOrigin origin,
-                                       std::string* error) {
+                                       bool enforceFloor, std::string* error) {
   const std::map<std::string, int>::iterator entry =
       staged.find(stagingDirectory);
   if (entry == staged.end()) {
@@ -1063,6 +1071,7 @@ InstallStatus Installer::Impl::install(const std::string& stagingDirectory,
   // 1. The manifest, from the bytes on disk: nothing checked earlier is
   //    trusted to still hold.
   std::string manifestBytes, signatureText, floor;
+  bool belowFloor = false;
   Manifest manifest;
   if (!ReadWholeFile(staging / kManifestName, c_maxManifestSize,
                      &manifestBytes))
@@ -1073,9 +1082,12 @@ InstallStatus Installer::Impl::install(const std::string& stagingDirectory,
       return reject("cannot read manifest.json.sig");
     if (!verifyRemote(manifestBytes, signatureText, &manifest, error))
       return reject("");
-    if (isBelowFloor(manifest, &floor))
-      return reject("version " + manifest.version +
-                    " is older than one this machine has had, " + floor);
+    if (isBelowFloor(manifest, &floor)) {
+      if (enforceFloor)
+        return reject("version " + manifest.version +
+                      " is older than one this machine has had, " + floor);
+      belowFloor = true;
+    }
   } else if (!ParseManifest(manifestBytes, origin, options.supportedFormats,
                             &manifest, error)) {
     return reject("");
@@ -1112,7 +1124,9 @@ InstallStatus Installer::Impl::install(const std::string& stagingDirectory,
   HighWater mark;
   mark.version = manifest.version;
   mark.keyID = manifest.keyID;
-  if (origin == ManifestOrigin::Remote && !WriteHighWater(directory, mark))
+  // an older bundled package must not lower the mark
+  if (origin == ManifestOrigin::Remote && !belowFloor &&
+      !WriteHighWater(directory, mark))
     return fail("cannot write high-water.json");
 
   std::string current;

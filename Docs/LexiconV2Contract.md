@@ -408,15 +408,24 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
    （CMake 目標 `chiakey_lexicon_package_tool`）：裝好回 0，沒有更新或還太新回 3，
    另一個安裝者在跑回 4，失敗回 1；在 macOS 上裝好後發出 `LexiconPackageDidChange`。
    流程測試在 `Scripts/test-lexicon-package.sh`，以假的網路層涵蓋兩個來源的各種失敗、
-   條件式請求與節流。工具本身已有每日節流與隨機延遲（第 16 條）；
-   尚未接上：macOS 定時執行這個工具（例如 LaunchAgent，每幾小時一次，靠
-   `--min-interval` 收斂成一天一次）、Windows 更新程式附帶並以排程工作執行它，
-   兩者都要傳 `--app-version`。probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
+   條件式請求與節流。工具本身已有每日節流與隨機延遲（第 16 條）。
+   排程（只有安裝者執行，引擎與 TSF 宿主行程從不執行）：
+   - macOS：輸入法在啟動時與每小時的更新計時器執行
+     `update --min-interval 72000 --max-delay 3600 --bundled <app>/Contents/Resources/LexiconV2`，
+     同一時間只跑一個；偏好設定的「立即檢查」以 `--min-interval 0 --max-delay 0` 執行，
+     開啟面板時的自動檢查仍用 72000。
+   - Windows：背景更新程式（`ChiaKeySettings.exe /update-background`，每位使用者一個）
+     每小時執行一次附帶的 `LexiconPackageTool.exe`，參數相同。
+   - 兩者都傳 `--app-version`；使用者關掉詞庫自動更新時改跑 `install-bundled`，不連網。
+   - 節流狀態在 `LexiconV2/update-state/`，所以同一使用者的正式版與開發版合起來一天一次。
+   - 附帶 V2 套件的版本（工具存在即是）不再執行 V1 詞庫的更新、回退與清理，
+     不寫 `Lexicons/`：那個目錄留給共用同一個 Application Support 的 V1 版本。
+   probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
    `CreateEngineProbeRunner`）：以 `RuntimePaths::stagedPackageLexiconPath` 讓真引擎
    直接載入 staging 中的套件，逐筆輸入 `keys` 並比對組字結果；沒有任何 probe 的
    manifest 視為失敗。它使用獨立的暫存目錄，不碰使用者的學習資料。
    詞庫參數是整個行程共用的，所以它必須在沒有引擎正在使用的行程裡執行：
-   macOS 上要由輔助程式執行，不能在輸入法行程內；這個輔助程式尚未接上。
+   macOS 上由 app 內的 `Contents/MacOS/LexiconPackageTool` 執行，不在輸入法行程內。
 3. 引擎已使用 `ActivePackage`（見「載入與退回」），macOS 與 Windows 都以比對
    `CurrentPackageState` 的方式察覺切換並重新載入。
    開發時可用 `Scripts/make-dev-lexicon-v2.sh` 產生 `dev` 套件，再用
@@ -426,17 +435,35 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
    在讀取端開著時回 `ERROR_ACCESS_DENIED`，靠重試才成功（500 次全成功，平均 2.4 次、
    最差約 150 ms）；POSIX 語意的改名（`FILE_RENAME_FLAG_POSIX_SEMANTICS`）500 次都不必重試。
    現行重試對引擎自己的短暫讀取足夠，對長時間開檔的防毒或索引程式沒有餘裕，應改用後者。Windows 的設定程式是 C#，還需要 `ChiaKeyCoreC` 的 C 介面。
-5. macOS 的 `Takao.xcodeproj` 已把套件管理的三個 `.cpp` 編進輸入法、片語編輯器與偏好設定；
-   驗收執行器（`LexiconProbes.cpp`）與安裝工具尚未編入任何 app。
+5. macOS 的 `Takao.xcodeproj` 已把套件管理的三個 `.cpp` 編進輸入法、片語編輯器與偏好設定。
+   安裝工具不由 Xcode 建置：`Scripts/bundle-lexicon-v2.sh`（`build-release-package.sh
+   --bundle-lexicon-v2`）以 CMake 建出 x86_64 + arm64 的工具，連同附帶的套件放進 app，
+   簽章前先以同一個工具把套件裝進空的根目錄並跑 probe。Windows 由 TSF 的 CMake 一併建出
+   `LexiconPackageTool.exe`。
+6. 回退演練：`Scripts/drill-lexicon-v2-rollback.sh DATA_DIR` 以 `CHIAKEY_LEXICON_DRILL`
+   建出的工具（多了一把本次產生的簽章金鑰與從本機目錄供應網址的網路層；正式建置不含這些）
+   跑過壞簽章、檔案雜湊不符、檔案不完整、缺資料表、probe 不符、中斷的下載、已安裝套件損毀
+   （離線與恢復連線）、套件被整個刪除、另一個行程仍在使用舊套件、節流，每一步都以真引擎
+   載入目前的套件並跑 probe。正式金鑰從不簽演練用的 manifest。
 
 ### 安裝程式附帶的詞庫
 
-macOS 的 .pkg 與 Windows 的安裝程式都附帶一份 V2 套件，安裝時以實際使用者的身分
-走同一條安裝流程裝進使用者目錄，安裝程式的暫存檔隨後移除。
-App 本體與系統目錄內不留詞庫。同一台機器的其他使用者第一次使用時走上一節的下載路徑。
+App 本體附帶一份 V2 套件：macOS 在 `ChiaKey.app/Contents/Resources/LexiconV2/`，
+Windows 在 `{app}\<版本>\LexiconV2\`，內容只有 manifest、簽章與 manifest 列出的檔案。
+它留在 app 裡而不是只在安裝時裝一次，因為兩種情況都需要它：第一個正式 release 發佈前
+沒有任何可下載的套件；已安裝的套件損毀而網路又不通時，也要有東西可退。
 
-共同發版時兩個平台必須附帶同一個詞庫版本，版本號記錄在 release 中。
-（Windows 以原使用者身分執行安裝後步驟的做法尚未實測。）
+1. 附帶哪一版由 `Packaging/LexiconV2/bundled-package.env` 決定（tag 加 manifest 的
+   SHA-256），建置時對不上就失敗。兩個平台同一次發版附帶同一版。
+2. 安裝者在「沒有可用的已安裝套件」時把它裝進使用者目錄（`InstallBundledPackage`）：
+   每次執行先做便宜的檢查（`ActivePackage::Open`），到期的那一輪在連網前再比對雜湊，
+   所以同大小的損毀不必等網路也能修復。走的是同一條安裝流程：驗簽、檔案、結構、probe。
+3. 附帶的套件可以低於 `high-water.json`（`Installer::installBundled`），因為它來自已簽章的
+   app 而不是網路，而且「有詞庫」比「停在 V1」好；這時不改寫 `high-water.json`，
+   網路上的舊版仍然被擋，恢復連線後照常裝回較新的版本。
+4. 已有可用套件時（包括 `dev`）完全不動。
+
+`Scripts/drill-lexicon-v2-rollback.sh` 的第 1、9、10、11 步驗證以上行為。
 
 ## `lexicon.db`（草案）
 
