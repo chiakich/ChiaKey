@@ -4,7 +4,10 @@
 
 namespace OpenVanilla {
 
-CVEncodingService::CVEncodingService() {
+static const UTF32Char kCheckedCodepoints = 0x30000;
+
+CVEncodingService::CVEncodingService()
+    : m_systemFontSupportedCharacters(kCheckedCodepoints, false) {
   NSFont* font = [NSFont fontWithName:@"STHeiti" size:[NSFont systemFontSize]];
   if (!font) {
     font = [NSFont fontWithName:@"AppleGothic" size:[NSFont systemFontSize]];
@@ -15,9 +18,9 @@ CVEncodingService::CVEncodingService() {
   }
 
   NSCharacterSet* charset = [font coveredCharacterSet];
-  for (UTF32Char c = 0; c < 0x30000; c++) {
-    if (!CFCharacterSetIsLongCharacterMember((CFCharacterSetRef)charset, c))
-      m_systemFontUnsupportedCharacters.insert(c);
+  for (UTF32Char c = 0; c < kCheckedCodepoints; c++) {
+    if (CFCharacterSetIsLongCharacterMember((CFCharacterSetRef)charset, c))
+      m_systemFontSupportedCharacters[c] = true;
   }
 
   // NSLog(@"Of %d UTF-32 chars, the number of unsupported chars is %d",
@@ -43,8 +46,7 @@ bool CVEncodingService::codepointSupportedByEncoding(const string& codepoint,
 bool CVEncodingService::codepointSupportedBySystem(const string& codepoint) {
   UTF32Char u32 =
       (UTF32Char)OVUTF8Helper::CodePointFromSingleUTF8String(codepoint);
-  if (m_systemFontUnsupportedCharacters.find(u32) !=
-      m_systemFontUnsupportedCharacters.end())
+  if (u32 < kCheckedCodepoints && !m_systemFontSupportedCharacters[u32])
     return false;
 
   // filter out many private-use sections; they are definitely not supported!
