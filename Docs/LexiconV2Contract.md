@@ -615,6 +615,11 @@ CI：  來源資料 ──現有管線──▶ V1 資料庫 ──▶ 發到 Ch
    的相對強度。
 7. 驗證詞庫可以改為唯讀開啟，以及 Windows 上已 mmap 但沒有開啟控制代碼的檔案
    能否被刪除。
+   mmap 部分已實測（`chiakey_lexicon_package` 的 `TestCleanupWhileMapped`，模擬引擎先放掉
+   `in-use.lock` 才解除對應）：Windows 上 `BigramStore` 仍開著檔案控制代碼時，目錄改名失敗，
+   舊套件完整留在 `packages/`，下一輪再清；只剩對應、控制代碼都已關閉時，改名與刪除都成功，
+   `staging/` 沒有殘留。macOS 兩種情況都立即刪除。所以清理即使遇到沒依序釋放的宿主，
+   最壞只是延後，不會留下刪到一半的套件。
 
 ## 上線順序
 
