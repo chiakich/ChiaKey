@@ -108,18 +108,41 @@ int main(int argc, char** argv) {
 
   // A correction made in this context applies immediately, and the walk must
   // still take the two-character split. Before the scoring fix the node fell to
-  // -4.5 and PHRASE took over the whole span.
+  // -4.5 and PHRASE took over the whole span. R1 sits at index 1, after BOS, so
+  // the pick is kept under BOS plus the reading that follows it.
   {
     LanguageModel lm(db, 0, false, false, false, true, true);
     Node::SetUNK(lm.UNKUnigram().probability, lm.UNKUnigram().backoff);
-    // R1 sits at index 1, so the node preceding it is BOS
-    lm.cacheContextOverrideSelection(lm.BOSQueryString(), "R1", "RARE");
+    lm.cacheContextOverrideSelection(lm.sentenceStartContext("R2"), "R1",
+                                     "RARE");
 
     string text = WalkText(&lm);
     cout << "context learned:  " << text << endl;
     CHECK(text.find("RARE") != string::npos);
     CHECK(text.find("PHRASE") == string::npos);
     CHECK(text.find("COMMON") == string::npos);
+
+    // the same opening followed by another reading is another sentence
+    Graph graph(&lm);
+    graph.clear();
+    graph.insertQueryBlockAndBuild("R1", 1);
+    graph.insertQueryBlockAndBuild("R3", 2);
+    text = FastPathAsString(graph.fastWalk("", Location(0, 0)));
+    cout << "other next:       " << text << endl;
+    CHECK(text.find("COMMON") != string::npos);
+  }
+
+  // A row keyed by BOS alone, as earlier builds stored sentence-start picks,
+  // no longer applies: it would fire at the start of every sentence.
+  {
+    LanguageModel lm(db, 0, false, false, false, true, true);
+    Node::SetUNK(lm.UNKUnigram().probability, lm.UNKUnigram().backoff);
+    lm.cacheContextOverrideSelection(lm.BOSQueryString(), "R1", "RARE");
+
+    string text = WalkText(&lm);
+    cout << "old start row:    " << text << endl;
+    CHECK(text.find("COMMON") != string::npos);
+    CHECK(text.find("RARE") == string::npos);
   }
 
   // A context-free entry alone must NOT fire: one correction is not evidence
@@ -135,7 +158,8 @@ int main(int argc, char** argv) {
   }
 
   // ...until the same correction has been made after enough distinct readings,
-  // at which point it generalises to contexts never visited.
+  // at which point it generalises to contexts never visited. R1 is a single
+  // syllable, where homophones are many: three readings are not enough.
   {
     LanguageModel lm(db, 0, false, false, false, true, true);
     Node::SetUNK(lm.UNKUnigram().probability, lm.UNKUnigram().backoff);
@@ -145,6 +169,12 @@ int main(int argc, char** argv) {
     lm.cacheContextOverrideSelection("Z3", "R1", "RARE");
 
     string text = WalkText(&lm);
+    cout << "three contexts:   " << text << endl;
+    CHECK(text.find("COMMON") != string::npos);
+
+    lm.cacheContextOverrideSelection("Z4", "R1", "RARE");
+    lm.cacheContextOverrideSelection("Z5", "R1", "RARE");
+    text = WalkText(&lm);
     cout << "generalized:      " << text << endl;
     CHECK(text.find("RARE") != string::npos);
     CHECK(text.find("COMMON") == string::npos);

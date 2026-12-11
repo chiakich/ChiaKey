@@ -2,7 +2,7 @@
 
 狀態：設計草案（架構決定已定案，格式細節尚未實作與實測）
 
-最後更新：2026-12-09
+最後更新：2026-12-11
 
 這份文件定義 V2 詞庫套件、它的發佈方式，以及 app 下載、驗證、安裝、清理 V2 詞庫的規則。
 V1 的規則仍以 [LexiconContract.md](LexiconContract.md) 為準；兩者並行期間互不取代。
@@ -34,8 +34,8 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
 ## 架構決定（已決定）
 
 1. V2 詞庫由新 repo `ChiaKey-Lexicon-V2` 發佈。
-2. V1 與 V2 由同一份來源建置。新 repo 是唯一來源，同一條管線同時產出 V1 資料庫
-   與 V2 套件；V1 資料庫發到舊 repo `ChiaKey-Lexicon` 的 release 與舊 CDN 路徑。
+2. V1 與 V2 各自建置、互不依賴。V1 照原本的管線發到舊 repo `ChiaKey-Lexicon` 的
+   release 與舊 CDN 路徑；V2 不讀 V1 的建置結果，V1 也不從 V2 拿資料。
 3. V1 不凍結，並行維護一段時間。
 4. 先發 V2 詞庫，再發讀取 V2 的新版 app。
 5. 發佈格式對 macOS 與 Windows 完全對稱，沒有平台專屬欄位或規則。
@@ -104,7 +104,7 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
    且不分大小寫不得互相重複。
 5. Manifest 不含 URL。下載位置由用戶端依固定規則組出（見下節），
    因此不需要 URL 白名單，也不會有「manifest 指向別處」的問題。
-6. `version` 沿用 `YYYY.MM.N`，與同一次建置產出的 V1 版號相同。
+6. `version` 沿用 `YYYY.MM.N` 的格式，但由 V2 自己編號，與 V1 版號無關。
 7. `published_at` 用於發布天數門檻（目前為 3 天）。
 8. `probes` 是安裝前用真引擎執行的驗收條件。至少一筆的答案必須取決於上文，
    也就是只有 bigram 檔正確時才會通過；只驗「你好」擋不住分數全壞的 bigram 檔。
@@ -173,8 +173,10 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
    比對 `size` 與 `sha256`。不會因為某個檔案下載失敗而改用另一份 manifest。
 5. CDN 上只有各格式的 `manifest.json` 與 `manifest.json.sig` 是可變物件，且最後才更新。
 6. 格式升級後，舊格式的指標繼續存在並停在最後一版；repo 中仍須保留該版 release。
-7. 新 repo 裡不是詞庫套件的 release（例如機率表）必須標成非 latest，
+7. 新 repo 裡不是詞庫套件的 release（例如統計包 `stats-2026.12.11`）必須標成非 latest，
    否則 `releases/latest/download/` 會對所有用戶端回 404。
+   做法是標成 pre-release：`--latest=false` 在 repo 只有這一個 release 時無效，
+   GitHub 仍把它當 latest（2026-12-11 在 `stats-2026.12.11` 實測，已改為 pre-release）。
 8. V2 不得寫入 V1 的 CDN 路徑 `/chiakey/lexicon/`，也不得發到舊 repo。
 
 ## 本機安裝（草案）
@@ -242,11 +244,13 @@ Windows 是背景更新程式（`ChiaKeySettings.exe`）。Windows 上載入引�
    在搬移前建立），而且每一個都必須是一般檔案，符號連結與目錄一律拒絕。
    安裝只接受同一個安裝者自己建立的 staging 目錄，不接受任意路徑。
 3. 結構檢查：`bigrams.ckb` 完整檢查（`BigramStore::verify()`）；`lexicon.db` 檔頭的
-   檔案格式位元組必須是 rollback journal（WAL 會被拒絕）、`PRAGMA integrity_check`、
+   檔案格式位元組必須是 rollback journal（WAL 會被拒絕）、`PRAGMA quick_check`、
    必要資料表（`cooked_information`、`prepopulated_service_data`、`unigrams`、
    `chiaki_db_metadata`、`parameters`）、不得有 `bigrams` 表、`schema_version` 為 `2`、
    `unigrams` 非空、`pairing_id` 相符。
-4. 用真引擎載入 staging 中的套件並執行所有 `probes`。執行後再檢查一次目錄內容，
+4. 把資料檔寫回磁碟後設為唯讀（POSIX 0444、Windows 的唯讀屬性），再用真引擎載入
+   staging 中的套件並執行所有 `probes`，所以 probe 看到的檔案和引擎日後看到的相同。
+   執行後再檢查一次目錄內容，
    引擎若在套件內留下 journal 或其他檔案即拒絕。
 5. 全部通過才依序寫入 `high-water.json`、把目錄移入 `packages/`、更新 `current.json`。
 6. 通知執行中的引擎重新載入。
@@ -264,8 +268,13 @@ Windows 是背景更新程式（`ChiaKeySettings.exe`）。Windows 上載入引�
 （`MJSRLexiconPairing.h` 的 `ProtectLexiconFromWrites`）；ATTACH 的學習資料庫不受影響。
 載入器在開啟套件連線時就裝上，早於任何模組拿到連線。它擋不到 `VACUUM`、`ANALYZE`
 與部分 `PRAGMA`，目前沒有任何程式在詞庫連線上執行這些。
+此外安裝者把套件的資料檔設為唯讀，SQLite 以讀寫要求開啟唯讀檔案時會自動改為唯讀，
+所以主資料庫在檔案層級就無法寫入，而 ATTACH 的學習資料庫依連線要求的旗標開啟，仍可寫入。
+以 root 執行時檔案權限不生效，此時只剩 authorizer 一道保護；安裝者與引擎都不應以 root 執行。
+這和 V1 詞庫放在 Program Files 時的情況相同。移除套件時，Windows 先清掉唯讀屬性再刪除。
 V1 的「降級模式」（缺表時建立空表）對 V2 詞庫不啟動。
-核心冒煙測試會比對使用前後的 `lexicon.db` 位元組，並確認沒有留下 journal。
+核心冒煙測試會比對使用前後的 `lexicon.db` 位元組、確認沒有留下 journal、
+確認安裝後的檔案是唯讀，並確認在唯讀套件上選字後學習資料確實寫入。
 
 ### 載入與退回
 
@@ -330,7 +339,9 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
 尚未完成、因此還不能上線的部分：
 
 1. 內建公鑰表是空的，任何遠端 manifest 都會被拒絕；要等新 repo 產生簽章金鑰。
-2. 沒有下載程式。probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
+2. 沒有下載程式。寫下載程式時應邊寫入 staging 邊計算 SHA-256，省掉安裝時再讀一次整個檔案。
+   SHA-256 在 macOS 與 Windows 使用平台實作（CommonCrypto、CNG），其他平台用內建的實作。
+   probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
    `CreateEngineProbeRunner`）：以 `RuntimePaths::stagedPackageLexiconPath` 讓真引擎
    直接載入 staging 中的套件，逐筆輸入 `keys` 並比對組字結果；沒有任何 probe 的
    manifest 視為失敗。它使用獨立的暫存目錄，不碰使用者的學習資料。
@@ -385,7 +396,9 @@ App 本體與系統目錄內不留詞庫。同一台機器的其他使用者第�
 3. 新增 `parameters` 表（key、value）。
 4. 檔案必須能被引擎內建的 SQLite 3.6.11 開啟：不得使用 WAL 模式、
    `WITHOUT ROWID`、`STRICT` 資料表或該版本之後才有的功能。
-   建置端的 CI 必須用 3.6.11 實際開啟一次作為檢查。
+   建置端的 CI 必須用 3.6.11 實際開啟一次，並跑完整的 `PRAGMA integrity_check`。
+   用戶端安裝時只跑 `quick_check`：位元組已由簽章過的雜湊固定，完整檢查在 Windows 上
+   佔安裝時間 44%（133 MB 套件）。
 5. 選用的 `single_char_order` 表（qstring、current、rank，主鍵 qstring + current）：
    傳統注音模式下單一讀音的候選字順序，rank 0 在最前，目標是接近微軟注音。
    qstring 與 `unigrams` 相同，是 absolute order 的讀音鍵。
@@ -404,15 +417,19 @@ App 本體與系統目錄內不留詞庫。同一台機器的其他使用者第�
 | `learned_bigram_score` | 學習到的 bigram 分數 | `LanguageModel.h` `LearnedBigramScore()` |
 | `unigram_promotion` | 選字後的提升量 | `Node.h` `UnigramPromotion()` |
 | `user_phrase_prior` | 使用者加詞的先驗分數 | 執行時取第 99 百分位 |
-| `max_phrase_syllables` | 組詞最長音節數 | `Graph.h`、補全查詢、前綴上限三處 |
+| `max_phrase_syllables` | 組詞最長音節數（整數） | `Graph.h`、補全查詢、前綴上限三處 |
 | `backoff_weight` | 全域 backoff 權重的 log10（λ），使用者加詞讀取時代入 | 無（V1 存在每一列） |
 
 `user_phrase_prior` 改由建置端算好寫入，引擎不再於執行時掃描 unigram 表。
 
 允許範圍：`phrase_length_bonus` 0 到 3、`learned_bigram_score` -3 到 0、
-`unigram_promotion` 0 到 1、`user_phrase_prior` -8 到 -2、`backoff_weight` -3 到 0
+`unigram_promotion` 0 到 1、`user_phrase_prior` -8 到 -2、`backoff_weight` -3 到 0、
+`max_phrase_syllables` 4 到 12 的整數（預設 8，與 V1 相同）
 （`MJSRLexiconParameters.h`）。引擎以 `parameters` 表是否存在判定 V2。
-`max_phrase_syllables` 引擎尚未讀取，仍是寫死的值。
+`max_phrase_syllables` 同時決定組詞圖的最長詞、補全查詢的最長詞，
+以及補全前綴的最長長度（上限減一，因為補全至少要多一個音節）。
+設成小於 8 時，使用者既有的較長加詞會從組詞與補全中消失（編輯器不限長度，仍可加入），
+所以只應往上調。
 
 引擎開啟 V2 詞庫時，在 `lexicon.db` 同一個目錄尋找 `bigrams.ckb`，
 並比對兩邊的 `pairing_id`。不相符或檔案不存在時，選字引擎不開啟該檔並記錄，
@@ -509,24 +526,23 @@ V1 的 `findBigrams` 收到的是已經接成「前讀音 空白 後讀音」的
 
 差值變長編碼可把列區段再縮約四成，第一版不做；需要時提高檔頭 `format`。
 
-## 建置與同源（草案）
+## 建置（草案）
 
 ```text
-本機：語料 ──統計──▶ 機率表（release 資產，repo 只記版本與雜湊）
+本機：語料 ──統計──▶ 統計包（V2 repo 的 release 資產，repo 只記版本與雜湊）
 
-CI：  來源資料 ──現有管線──▶ V1 資料庫 ──▶ 發到 ChiaKey-Lexicon 與 V1 CDN 路徑
-                                 │
-                 機率表 ─────────┴─重新計分──▶ V2 套件 ──▶ 發到 ChiaKey-Lexicon-V2
+CI：  V2 來源表 + 統計包 ──建置──▶ V2 套件 ──▶ 發到 ChiaKey-Lexicon-V2
+      V1 來源資料 ──現有管線──▶ V1 資料庫 ──▶ 發到 ChiaKey-Lexicon 與 V1 CDN 路徑
 ```
 
 1. 語料文本只在本機，統計層只在本機執行，語料更新時才重算。
-2. 機率表是統計後的結果，存為新 repo 的 release 資產供 CI 下載。
-3. V2 的詞彙、讀音與多音字各讀音的比重取自同一次建置的 V1 資料庫，
-   所以新增詞、排除詞、熱詞與 issue 流程只維護一次。
-4. V1 停發後，V1 資料庫保留為內部中間產物。
-5. 舊 repo 只剩發佈用途。它的 release tag 必須等於版本號、資產檔名不變、
+2. 統計包是統計後的結果，存為 V2 repo 的 release 資產供 CI 下載
+   （目前為 tag `stats-2026.12.11b`，V2 repo 的 `stats.lock` 記 tag、資產名稱與 sha256）。
+3. V1 與 V2 各自建置、互不依賴。V2 的詞彙與讀音在自己的來源表，
+   熱詞與回報補詞在兩邊各自維護。
+4. 舊 repo 繼續建置並發佈 V1。它的 release tag 必須等於版本號、資產檔名不變、
    `releases/latest` 指向最新 V1，因為已出貨的 v1.2.x 安裝器寫死了這些。
-6. 機率表中沒有的新詞只有 unigram 分數，直到下次重算。
+5. 統計包中沒有的新詞只有 unigram 分數，直到下次重算。
 
 ## 與舊引擎、使用者資料的關係（草案）
 
@@ -576,7 +592,9 @@ CI：  來源資料 ──現有管線──▶ V1 資料庫 ──▶ 發到 Ch
      差異全是「臺灣／台灣」這類用字慣例，正確率上沒有訊號，依用字政策決定即可。
      碎片降權清單（277 個碎片不算詞）81.04／75.58／79.85%，沒有幫助；
      該清單自帶的兩份回歸題庫在不套用清單時已是 24/25 與 15/15（V1 為 22/25 與 15/15），
-     V2 不需要這份清單。unigram 排除清單已隨 V1 建置結果生效，不需另外處理。
+     V2 不需要這份清單。unigram 排除清單在原型中隨 V1 建置結果生效；V2 的來源表在
+     2026-12-11 從 V1 `53ffead` 匯出時已套用排除清單，被排除的列不在表中。之後的排除
+     預計用來源表的 `remove` 列（V2 Design 已定義，來源表尚未加 `kind` 欄）。
    - 詞頻順序翻轉（23%）與上下文不同（34%）：換語料模型的正常進出，同類型修好的句子更多
      （修好 967、弄壞 444）。其中「稅＞睡」「逝世＞試試」顯示語料偏正式文體，
      是否調整各來源權重尚未實驗。
@@ -584,7 +602,11 @@ CI：  來源資料 ──現有管線──▶ V1 資料庫 ──▶ 發到 Ch
    掃描給分。需要這些詞的 764 句答對率：沒有該詞 54.1%、−8 時 63.5%、−6 時 77.2%、
    −5 時 80.6%、−4.5 時 81.2%、−4 時 81.8%，再高不再上升；誤插入從 8 句升到
    −4.5 的 20 句、−3 的 36 句。`user_phrase_prior` 取 −4.5。
-   熱詞同樣沒有語料計數，建議以 −4.5 為中心對應 V1 的六個級距（尚未分級實測）。
+   熱詞同樣沒有語料計數，由 V2 自己維護，沿用 V1 的六個狀態但改用新刻度的分數：
+   `strong30` −4.0、`strong14` −4.3、`active` −4.5、`decay` −6、`cooling` −7、
+   `dormant` −8（語料計數較高時用語料的值）。已實測：1,769 個熱詞單獨輸入，
+   一律 −8 時打對 1,641 個，依狀態分級時 1,694 個；11 組一般題庫合計淨變化 −6 句。
+   全部給 −4 單打最多（1,752），但一般題庫淨 −16，所以採分級。
    人工覆寫列已由「人工審查列優先」處理；學習分數尚未檢查。
 3. 語料中沒出現過的 10 萬個詞條：把底分從 −8 提高到 −6.5 或 −6 沒有幫助
    （LINE d1 −4 與 −10 句），維持 −8。這和使用者加詞不同：使用者是刻意加的。
@@ -615,18 +637,49 @@ CI：  來源資料 ──現有管線──▶ V1 資料庫 ──▶ 發到 Ch
    1、1、0.2 為 83.82／79.65／81.43／65.38／79.86%。
    噗浪夠多之後，口語題庫幾乎不再受正式語料權重影響，故暫定新聞 1、立院 1、維基 0.2。
    抓取完成後需重跑確認。
-5. 以 v1.2.x 的實際安裝器確認它們對 V2 的網址與 manifest 一律拒絕。
-   （程式碼中的網址白名單已查證；各版 app 內實際附帶的腳本尚未逐一確認。）
+5. 以 v1.2.x 的實際安裝器確認它們對 V2 的網址與 manifest 一律拒絕。已確認（2026-12-11）：
+   - 網址：v1.2.0 到 v1.2.10 與 Windows win-v0.1.0-beta.1 到 beta.5 的原始碼中，詞庫相關的網址
+     只有 `chiakich/ChiaKey-Lexicon` 的 release 與 CDN 的 `/chiakey/lexicon/`；
+     macOS 的腳本把 repo 寫死、只換 tag（各 app 都不傳 `--repo` 或 `--manifest-url`），
+     Windows 另有網址白名單。v1.2.0 到 v1.2.3 不檢查資料檔網址，下載 manifest 指定的位址，
+     但 manifest 本身只從寫死的 repo 取得。所以只要 V2 遵守
+     「不寫入 V1 的 CDN 路徑、不發到舊 repo」，舊版根本不會連到 V2。
+     `ChiaKey-Lexicon-V2` 是新 repo 而非改名，舊網址不會被 GitHub 轉址過去。
+   - Manifest：V2 manifest 沒有 `artifacts` 與 `database_schema_version`。macOS 腳本在
+     `manifest.fetch("artifacts")` 中止；Windows 的 `CheckLexicon` 在讀
+     `database_schema_version` 時拋出例外。
+   - 實際執行：本機已安裝的 v1.2.9 app 內附的 `install-lexicon-release.sh` 與 tag v1.2.9
+     逐位元組相同，偏好設定程式內的網址字串也只有上述兩個。以它和 tag v1.2.0、v1.2.5、
+     v1.2.10 的腳本分別讀取本文件的 manifest 範例（`--dry-run`，`HOME` 指到暫存目錄），
+     全部在讀取 `artifacts` 時中止，沒有寫入任何檔案。
+   - 未實際執行：Windows 的設定程式（C#）只查了原始碼；其餘 macOS 版本的 app 本體未逐一下載比對。
 6. 檢查詞長加分、學習 bigram 分數（0.0）、覆寫分數（100）與 UNK 列在真實機率刻度下
-   的相對強度。
+   的相對強度。已完成（2026-12-11，k10s3）：
+   - 詞長加分：八份題庫共 24,128 句（neutral／consensus／LINE d1／line-poly／wiki／公報／
+     fair-a／fair-b），答對句數合計為 0 時 21,206、0.25 時 21,307、0.5 時 21,320、0.75 時 21,348、
+     1.0 時 21,326、1.25 時 21,317、1.5 時 21,289、2.0 時 21,195。0.5 到 1.25 是平台，
+     0.75 比 1.0 多 22 句（19 句來自 LINE d1），在誤差範圍內，且題庫方向不一（wiki 在 1.5
+     最好，口語題庫在 0.75）。以打包後的 `lexicon.db` 加 `bigrams.ckb`（量化、`user_phrase_prior`
+     −4.5）重跑 0.5 到 1.25，合計 21,313／21,337／21,323／21,314，結論相同。`phrase_length_bonus`
+     維持 1.0。整個拿掉也只少 0.5%，真實刻度下詞長加分是次要因素，選字主要由 bigram 決定。
+   - 學習 bigram 分數：見上方「參數」一節的重播實測，維持 0.0。
+   - 覆寫（100）與 UNK（−99）：依程式碼推導，未另外實測。覆寫的 100 取代節點分數
+     （`Node.h`），被覆寫的節點不加詞長加分。同一起點的其他節點在走圖時直接被丟掉，
+     所以那裡覆寫一定勝出。從更前面開始、涵蓋被覆寫位置的較長詞不會被丟掉，仍以路徑總分競爭：
+     覆寫側是 100 加上同一段其他節點（每個約 −12 到 0），對手最多拿到詞長加分 3 × 7 = 21
+     （組詞最長 8 音節；#64 之後由 `max_phrase_syllables` 決定，上限 12 時為 33）。
+     只有在其他節點都接近底分的極端情況下，覆寫才可能在理論上輸掉，這和 V1 刻度的結構相同。
+     UNK 列與外部字表、passthru 候選都拿 −99，實務上一定輸給任何真實候選。
 7. 驗證詞庫可以改為唯讀開啟，以及 Windows 上已 mmap 但沒有開啟控制代碼的檔案
    能否被刪除。
+   唯讀部分已完成：連線本身仍不能用 `SQLITE_OPEN_READONLY`（學習資料庫會繼承），
+   改由安裝者把檔案設為唯讀，見「本機安裝」。Windows 上的唯讀檔案刪除與 mmap 刪除尚未實測。
 
 ## 上線順序
 
 1. 引擎在分支實作 `bigrams.ckb` 讀取與新刻度（V2 的 CI 需要真引擎跑 probes）。
 2. 完成上節的工作。
-3. 建立 `ChiaKey-Lexicon-V2`，搬移完整 git 歷史，CI 同時產出 V1 與 V2。
+3. `ChiaKey-Lexicon-V2` 的 CI 產出 V2 套件；V1 繼續由 `ChiaKey-Lexicon` 照原本方式發佈。
 4. 發出第一版 V2。此時沒有 app 讀它。
 5. 發新版 app：共用 C++ 安裝邏輯、V2 讀取、兩個平台都不留內建詞庫。
 6. 並行一段時間後停發 V1。

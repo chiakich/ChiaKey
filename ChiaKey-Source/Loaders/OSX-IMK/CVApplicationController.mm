@@ -65,7 +65,8 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
 @implementation CVApplicationController
 
 - (void)_initializeControllerIfNeeded {
-  if (_plainTextCandidateController) return;
+  if (_controllersInitialized) return;
+  _controllersInitialized = YES;
 
   _loader = nil;
 
@@ -77,15 +78,9 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
              name:OVLBootDidFinishNotification
            object:nil];
 
-  _plainTextCandidateController = [CVPlainTextCandidateController new];
-  _horizontalCandidateController = [CVHorizontalCandidateController new];
-  _verticalCandidateController = [CVVerticalCandidateController new];
-  _searchController = [CVSearchController new];
-  _symbolController = [CVSymbolController new];
-  _tooltipController = [CVToolTipController new];
-  _aboutController = [CVAboutController new];
-  _inputMethodToggleWindowController =
-      [CVInputMethodToggleWindowController new];
+  // Every window loads on first use: loading them all up front held about
+  // 5 MB of a process that stays resident all session, mostly for windows
+  // (symbols, About, the candidate style not in use) never opened.
 
 }
 
@@ -140,27 +135,74 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
 #pragma mark User Interface Controllers
 
 - (CVVerticalCandidateController *)verticalCandidateController {
+  if (!_verticalCandidateController) {
+    _verticalCandidateController = [CVVerticalCandidateController new];
+    if (_candidateTextHeight > 0)
+      [_verticalCandidateController setCandidateTextHeight:_candidateTextHeight];
+  }
   return _verticalCandidateController;
 }
 - (CVHorizontalCandidateController *)horizontalCandidateController {
+  if (!_horizontalCandidateController) {
+    _horizontalCandidateController = [CVHorizontalCandidateController new];
+    if (_candidateTextHeight > 0)
+      [_horizontalCandidateController
+          setCandidateTextHeight:_candidateTextHeight];
+  }
+  return _horizontalCandidateController;
+}
+- (void)setCandidateTextHeight:(float)height {
+  _candidateTextHeight = height;
+  [_verticalCandidateController setCandidateTextHeight:height];
+  [_horizontalCandidateController setCandidateTextHeight:height];
+}
+- (CVVerticalCandidateController *)loadedVerticalCandidateController {
+  return _verticalCandidateController;
+}
+- (CVHorizontalCandidateController *)loadedHorizontalCandidateController {
   return _horizontalCandidateController;
 }
 - (CVPlainTextCandidateController *)plainTextCandidateController {
+  if (!_plainTextCandidateController)
+    _plainTextCandidateController = [CVPlainTextCandidateController new];
   return _plainTextCandidateController;
 }
 - (CVSymbolController *)symbolController {
+  if (!_symbolController) _symbolController = [CVSymbolController new];
   return _symbolController;
 }
 - (CVToolTipController *)tooltipController {
+  if (!_tooltipController) _tooltipController = [CVToolTipController new];
   return _tooltipController;
 }
 - (CVSearchController *)searchController {
+  if (!_searchController) _searchController = [CVSearchController new];
   return _searchController;
 }
 - (CVAboutController *)aboutController {
+  if (!_aboutController) _aboutController = [CVAboutController new];
   return _aboutController;
 }
 - (CVInputMethodToggleWindowController *)inputMethodToggleWindowController {
+  if (!_inputMethodToggleWindowController)
+    _inputMethodToggleWindowController =
+        [CVInputMethodToggleWindowController new];
+  return _inputMethodToggleWindowController;
+}
+// Nil until first shown, so hiding never loads a window just to hide it.
+- (CVPlainTextCandidateController *)loadedPlainTextCandidateController {
+  return _plainTextCandidateController;
+}
+- (CVSymbolController *)loadedSymbolController {
+  return _symbolController;
+}
+- (CVToolTipController *)loadedTooltipController {
+  return _tooltipController;
+}
+- (CVSearchController *)loadedSearchController {
+  return _searchController;
+}
+- (CVInputMethodToggleWindowController *)loadedInputMethodToggleWindowController {
   return _inputMethodToggleWindowController;
 }
 
