@@ -1556,6 +1556,7 @@ inline LanguageModel::~LanguageModel() {
   // Members would otherwise be released after the delete below.
   m_selectUnigram.reset();
   m_selectBigram.reset();
+  m_selectSingleCharacterOrder.reset();
   m_insertUserUnigram.reset();
 
   if (m_ownsDBConnection) delete m_connection;
