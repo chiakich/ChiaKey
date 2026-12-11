@@ -612,7 +612,9 @@ CI：  來源資料 ──現有管線──▶ V1 資料庫 ──▶ 發到 Ch
 5. 以 v1.2.x 的實際安裝器確認它們對 V2 的網址與 manifest 一律拒絕。已確認（2026-12-11）：
    - 網址：v1.2.0 到 v1.2.10 與 Windows win-v0.1.0-beta.1 到 beta.5 的原始碼中，詞庫相關的網址
      只有 `chiakich/ChiaKey-Lexicon` 的 release 與 CDN 的 `/chiakey/lexicon/`；
-     macOS 的腳本把 repo 寫死、只換 tag，Windows 另有網址白名單。所以只要 V2 遵守
+     macOS 的腳本把 repo 寫死、只換 tag（各 app 都不傳 `--repo` 或 `--manifest-url`），
+     Windows 另有網址白名單。v1.2.0 到 v1.2.3 不檢查資料檔網址，下載 manifest 指定的位址，
+     但 manifest 本身只從寫死的 repo 取得。所以只要 V2 遵守
      「不寫入 V1 的 CDN 路徑、不發到舊 repo」，舊版根本不會連到 V2。
      `ChiaKey-Lexicon-V2` 是新 repo 而非改名，舊網址不會被 GitHub 轉址過去。
    - Manifest：V2 manifest 沒有 `artifacts` 與 `database_schema_version`。macOS 腳本在
