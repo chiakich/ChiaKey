@@ -169,6 +169,9 @@ static void TestV1(const string& directory) {
   {
     LanguageModel lm(db, 0, true, false, false);
     CHECK(!lm.lexiconParameters().realProbabilities);
+    // per host process, so kept small; the learning database keeps its own
+    OVSQLiteStatementRef pages = db->prepare("PRAGMA main.cache_size");
+    CHECK(pages && pages->step() == SQLITE_ROW && pages->intOfColumn(0) == 200);
     // a V1 lexicon loaded after a V2 one puts the built-in values back
     LanguageModel::SetLearnedBigramScore(-2.0);
     Node::ApplyLexiconParameters(lm.lexiconParameters());
