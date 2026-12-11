@@ -946,6 +946,14 @@ bool Runtime::hasUnsavedLearning() const {
   return smart && smart->hasUnsavedLearning();
 }
 
+bool Runtime::saveLearning() {
+  // the engines' mutex orders this against any engine's own saves
+  std::lock_guard<std::recursive_mutex> lock(impl_->mutex);
+  auto* smart = dynamic_cast<OpenVanilla::OVIMSmartMandarin*>(
+      impl_->loader->loadedModuleWithName(OVIMSMARTMANDARIN_IDENTIFIER));
+  return !smart || smart->saveLearning();
+}
+
 void Runtime::reloadUserPhrases() {
   std::lock_guard<std::recursive_mutex> lock(impl_->mutex);
   // loadConfig flushes the query cache and reloads the learning caches
