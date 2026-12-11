@@ -420,7 +420,7 @@ static void TestEncodings() {
 // A signature made by OpenSSL, so the platform's curve code is checked
 // against an independent implementation on every platform that has one.
 static void TestPlatformSignature() {
-#if defined(__APPLE__) || defined(_WIN32)
+#if defined(__APPLE__) || defined(_WIN32) || defined(CHIAKEY_OPENSSL_VERIFIER)
   const string message = "{\"format\":2,\"note\":\"known-answer vector\"}";
   const string signature =
       "MEYCIQDooY5U2/ciAJM2Egd2IZHqaLbhbuoKYbbV6QIAYsRe1wIhALzMyTzREr4xa9ZcMi9a"

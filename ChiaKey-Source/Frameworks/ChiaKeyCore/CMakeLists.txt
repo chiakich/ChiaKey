@@ -140,9 +140,15 @@ elseif(APPLE)
     # ECDSA verification of the V2 lexicon manifest.
     target_link_libraries(chiakey_core PUBLIC
         "-framework Security" "-framework CoreFoundation")
-else()
-    message(WARNING
-        "OVFileHelper.h and PVLoaderPolicy.h still have #error stops for Linux.")
+endif()
+
+# Linux has no system ECDSA; ON on a Mac only to test this verifier. Windows keeps CNG.
+option(CHIAKEY_OPENSSL_VERIFIER
+       "Verify V2 lexicon signatures with OpenSSL (always on off Apple and Windows; ignored on Windows)" OFF)
+if(NOT WIN32 AND (CHIAKEY_OPENSSL_VERIFIER OR NOT APPLE))
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    target_link_libraries(chiakey_core PUBLIC OpenSSL::Crypto)
+    target_compile_definitions(chiakey_core PUBLIC CHIAKEY_OPENSSL_VERIFIER)
 endif()
 
 if(MSVC)

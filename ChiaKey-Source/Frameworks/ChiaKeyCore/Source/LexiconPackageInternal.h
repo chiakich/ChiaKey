@@ -123,7 +123,7 @@ bool FilesMatchManifest(const std::string& directory, const Manifest& manifest,
 bool ParseSignatureDER(const std::string& der, std::string* r, std::string* s);
 std::string EncodeSignatureDER(const std::string& r, const std::string& s);
 
-// Security.framework or CNG; false on a platform with neither.
+// Security.framework, CNG or OpenSSL; false on a platform with none.
 bool PlatformVerifySignature(const std::string& point,
                              const std::string& digest, const std::string& r,
                              const std::string& s);
