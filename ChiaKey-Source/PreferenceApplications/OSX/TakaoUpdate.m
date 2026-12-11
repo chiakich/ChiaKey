@@ -506,19 +506,27 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
                             withIntermediateDirectories:YES
                                              attributes:nil
                                                   error:NULL];
-  NSMutableArray *arguments = [NSMutableArray arrayWithArray:@[
-    @"update", @"--root", root, @"--resources", resources, @"--scratch",
-    scratch, @"--min-interval", showAlerts ? @"0" : @"72000", @"--max-delay",
-    @"0"
-  ]];
-  NSString *version = [self _currentApplicationVersion];
-  if ([version length])
-    [arguments addObjectsFromArray:@[ @"--app-version", version ]];
-  if ([[NSFileManager defaultManager]
-          fileExistsAtPath:[bundled stringByAppendingPathComponent:
-                                        @"manifest.json"]])
-    [arguments addObjectsFromArray:@[ @"--bundled", bundled ]];
-
+  BOOL hasBundle = [[NSFileManager defaultManager]
+      fileExistsAtPath:[bundled stringByAppendingPathComponent:@"manifest.json"]];
+  NSMutableArray *arguments;
+  if (!showAlerts && ![self _isAutomaticLexiconUpdateEnabled]) {
+    // opening the pane must not download for a user who turned updates off
+    if (!hasBundle) return;
+    arguments = [NSMutableArray arrayWithArray:@[
+      @"install-bundled", @"--root", root, @"--from", bundled, @"--resources",
+      resources, @"--scratch", scratch
+    ]];
+  } else {
+    arguments = [NSMutableArray arrayWithArray:@[
+      @"update", @"--root", root, @"--resources", resources, @"--scratch",
+      scratch, @"--min-interval", showAlerts ? @"0" : @"72000",
+      @"--max-delay", @"0"
+    ]];
+    NSString *version = [self _currentApplicationVersion];
+    if ([version length])
+      [arguments addObjectsFromArray:@[ @"--app-version", version ]];
+    if (hasBundle) [arguments addObjectsFromArray:@[ @"--bundled", bundled ]];
+  }
   [self _setLexiconBusy:YES];
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
     NSTask *task = [[[NSTask alloc] init] autorelease];

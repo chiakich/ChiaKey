@@ -184,6 +184,12 @@ static int Update(std::map<std::string, std::string>& args,
     std::random_device seed;
     std::uniform_int_distribution<std::int64_t> pick(0, maximumDelay);
     std::this_thread::sleep_for(std::chrono::seconds(pick(seed)));
+    // another tool (release next to dev, a relaunched IME) may have checked
+    // while this one slept
+    if (!UpdateIsDue(options)) {
+      std::cout << "checked by another run meanwhile" << std::endl;
+      return installedBundled ? 0 : 3;
+    }
   }
   // Hashes too, once a round: a same-size damaged file is repaired from the
   // app even when the network is down.
@@ -296,7 +302,7 @@ int main(int argc, char* argv[]) {
     ApplyDrillOptions(args, &options, nullptr);
     std::string log;
     const UpdateResult result =
-        InstallBundledPackage(options, args["--from"], true, &log);
+        InstallBundledPackage(options, args["--from"], false, &log);
     std::cerr << log;
     if (result == UpdateResult::Installed) {
       AnnouncePackageChange();

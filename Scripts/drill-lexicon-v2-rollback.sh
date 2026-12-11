@@ -217,7 +217,7 @@ if [[ "$(current)" == "$GOOD" && -f "$ROOT/f2/packages/$held/lexicon.db" ]]; the
 else
   fail "held package: current $(current); $(ls "$ROOT/f2/packages")"
 fi
-kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null || true
+kill "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true
 run_update
 [[ ! -d "$ROOT/f2/packages/$held" ]] && pass "$held removed once released" ||
   fail "held package not cleaned after release"
