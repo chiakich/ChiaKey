@@ -519,8 +519,10 @@ bool VerifyLexiconDatabase(const fs::path& path, const std::string& pairingHex,
   if (!database.open(ToUTF8(path)))
     return Fail(error, "lexicon.db: cannot open");
 
+  // The signed hash already pins the bytes, so this only guards against a
+  // build that wrote a broken file; integrity_check took ten times as long.
   std::vector<std::string> rows;
-  if (!database.query("PRAGMA integrity_check", &rows) || rows.size() != 1 ||
+  if (!database.query("PRAGMA quick_check", &rows) || rows.size() != 1 ||
       rows[0] != "ok")
     return Fail(error, "lexicon.db: integrity check failed");
 
