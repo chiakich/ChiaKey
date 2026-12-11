@@ -397,7 +397,9 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
 `Scripts/test-lexicon-package.sh`，並註冊為 CTest `chiakey_lexicon_package`。
 尚未完成、因此還不能上線的部分：
 
-1. 內建公鑰表是空的，任何遠端 manifest 都會被拒絕；要等新 repo 產生簽章金鑰。
+1. 內建公鑰表只有 `2026a`（2026-12-11 加入；私鑰在 ChiaKey-Lexicon-V2 的
+   `LEXICON_SIGNING_KEY` secret，公鑰也在該 repo 的 `keys/2026a.pub`）。還沒有備用金鑰：
+   `2026a` 一旦撤銷，要等發新版 app 才能再收到新套件。
 2. 下載程式已有：`ChiaKeyCore/LexiconDownload.h` 的 `UpdateLexiconPackage` 依上面
    「發佈位置」跑完一輪（manifest 先 CDN、資料檔先 GitHub，驗簽、下載、安裝、清理），網路層由
    `CreatePlatformFetcher` 提供（Windows 為 WinHTTP，其他平台為系統的 libcurl），
@@ -467,6 +469,12 @@ App 本體與系統目錄內不留詞庫。同一台機器的其他使用者第�
    建置端的 CI 必須用 3.6.11 實際開啟一次，並跑完整的 `PRAGMA integrity_check`。
    用戶端安裝時只跑 `quick_check`：位元組已由簽章過的雜湊固定，完整檢查在 Windows 上
    佔安裝時間 44%（133 MB 套件）。
+5. 選用的 `single_char_order` 表（qstring、current、rank，主鍵 qstring + current）：
+   傳統注音模式下單一讀音的候選字順序，rank 0 在最前，目標是接近微軟注音。
+   qstring 與 `unigrams` 相同，是 absolute order 的讀音鍵。
+   選單順序為：使用者加的單字詞（`userdb.user_unigrams`，依機率）、表中有列的字、
+   其餘字依 `Mandarin-bpmf-cin` 原本順序。好打注音不讀這張表，選字與組句都不變。
+   不認得這張表的引擎直接忽略它，安裝檢查也不要求它存在。
 
 ### 參數
 
@@ -735,7 +743,12 @@ CI：  V2 來源表 + 統計包 ──建置──▶ V2 套件 ──▶ 發到
 7. 驗證詞庫可以改為唯讀開啟，以及 Windows 上已 mmap 但沒有開啟控制代碼的檔案
    能否被刪除。
    唯讀部分已完成：連線本身仍不能用 `SQLITE_OPEN_READONLY`（學習資料庫會繼承），
-   改由安裝者把檔案設為唯讀，見「本機安裝」。Windows 上的唯讀檔案刪除與 mmap 刪除尚未實測。
+   改由安裝者把檔案設為唯讀，見「本機安裝」。Windows 上的唯讀檔案刪除尚未實測。
+   mmap 部分已實測（`chiakey_lexicon_package` 的 `TestCleanupWhileMapped`，模擬引擎先放掉
+   `in-use.lock` 才解除對應）：Windows 上 `BigramStore` 仍開著檔案控制代碼時，目錄改名失敗，
+   舊套件完整留在 `packages/`，下一輪再清；只剩對應、控制代碼都已關閉時，改名與刪除都成功，
+   `staging/` 沒有殘留。macOS 兩種情況都立即刪除。所以清理即使遇到沒依序釋放的宿主，
+   最壞只是延後，不會留下刪到一半的套件。
 
 ## 上線順序
 
