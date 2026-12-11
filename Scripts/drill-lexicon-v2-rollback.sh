@@ -14,7 +14,7 @@ DATA="$(cd "${1:?directory with lexicon.db and bigrams.ckb}" && pwd)"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE_DIR="$ROOT_DIR/ChiaKey-Source"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/chiakey-v2-drill.XXXXXX")"
-trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$WORK"' EXIT
+trap 'kill $(jobs -p) 2>/dev/null || true; chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 
 cmake -S "$SOURCE_DIR/Frameworks/ChiaKeyCore" -B "$WORK/build" \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
@@ -178,6 +178,7 @@ fi
 echo "== 9. installed package damaged, same size; network down"
 rm -rf "$SERVE" && mkdir -p "$SERVE"
 pkg="$ROOT/f2/packages/$GOOD"
+chmod u+w "$pkg/bigrams.ckb"  # installed files are read-only
 printf 'X' | dd of="$pkg/bigrams.ckb" bs=1 seek=8192 conv=notrunc 2>/dev/null
 run_update --bundled "$BUNDLE"
 # the bundled package is older than the floor 2026.12.2, but beats a damaged one
@@ -197,6 +198,7 @@ run_update --bundled "$BUNDLE"
 
 echo "== 11. package removed entirely, network down"
 rm -rf "$SERVE" && mkdir -p "$SERVE"
+chmod -R u+w "$ROOT/f2/packages"
 rm -rf "$ROOT/f2/packages" "$ROOT/f2/current.json"
 run_update --bundled "$BUNDLE"
 [[ "$(current)" == 2026.12.1-* ]] && engine_ok && pass "bundled package reinstalled" ||

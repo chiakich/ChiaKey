@@ -1837,6 +1837,9 @@ static void TestBundledPackage(const fs::path& base) {
   // replaces it without lowering the mark.
   const fs::path installed =
       store.formatDirectory() / "packages" / store.packages().back();
+  // installed files are read-only
+  fs::permissions(installed / "lexicon.db", fs::perms::owner_write,
+                  fs::perm_options::add);
   {
     std::fstream file(installed / "lexicon.db",
                       std::ios::in | std::ios::out | std::ios::binary);
