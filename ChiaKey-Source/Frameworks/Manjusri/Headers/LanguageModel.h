@@ -1935,8 +1935,9 @@ inline double LanguageModel::cachedMaxUnigramProbability() {
 
   // No index on probability, so this reads the whole table. Through the
   // default 2000-page cache that held 8 MB at once on the first learned
-  // pick, the input method's peak footprint; a small cache for the scan
-  // reads the same rows and the old size comes back before any lookup.
+  // pick, the input method's peak footprint. A 16-page limit reads the same
+  // rows; the old limit is back before any lookup (the pages the scan
+  // evicted were evicted by the full-size scan too).
   const size_t dot = m_unigramTableName.find('.');
   const string schema =
       dot == string::npos ? string() : m_unigramTableName.substr(0, dot + 1);

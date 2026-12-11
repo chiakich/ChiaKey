@@ -1282,6 +1282,7 @@ using namespace OpenVanilla;
 }
 
 - (void)mergeCannedMessagesData {
+  _cannedMessagesMerged = YES;
   @synchronized(self) {
     [_mergedCannedMessagesArray removeAllObjects];
 
@@ -1427,7 +1428,7 @@ using namespace OpenVanilla;
 
   // Until the symbol window has asked for the list there is nothing to
   // refresh: its show: merges afresh.
-  if (shouldMerge && [_mergedCannedMessagesArray count]) {
+  if (shouldMerge && _cannedMessagesMerged) {
     [self mergeCannedMessagesData];
   }
 }
