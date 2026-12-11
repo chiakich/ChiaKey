@@ -138,12 +138,14 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
       }
       if (active && row < [_keyStrings count] &&
           [[_keyStrings objectAtIndex:row] length]) {
+        CGFloat keySize = [CVTextDecoration keyImageSizeForFontSize:_fontSize];
         [_keyCell setObjectValue:[CVTextDecoration
                                      imageWithACharacterInACircle:
                                          [_keyStrings objectAtIndex:row]
                                                        foreground:foreground
                                                        background:[NSColor
-                                                                      blackColor]]];
+                                                                      blackColor]
+                                                             size:keySize]];
         [_keyCell drawWithFrame:NSOffsetRect(_keyFrame, NSMinX(cell),
                                              NSMinY(cell))
                          inView:self];
@@ -371,6 +373,10 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
                                   forKey:NSFontAttributeName];
 
   [_tableView setRowHeight:fontSize + 6.0];
+  CGFloat keySize = [CVTextDecoration keyImageSizeForFontSize:fontSize];
+  // the nib's 20-point key column fits the 16-point badge and is its minimum
+  CGFloat keyColumnWidth = MAX(20.0, keySize + 4.0);
+  [[_tableView tableColumnWithIdentifier:@"key"] setWidth:keyColumnWidth];
   for (index = 0; index < count; index++) {
     string candidate = list->candidateAtIndex(fromIndex + index);
     string keyString = panel->candidateKeyAtIndex(index).receivedString();
@@ -385,11 +391,13 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
     if (index == highlightedIndex && panel->isInControl()) {
       i = [CVTextDecoration imageWithACharacterInACircle:k
                                               foreground:_highlightTextColor
-                                              background:_backgroundColor];
+                                              background:_backgroundColor
+                                                    size:keySize];
     } else {
       i = [CVTextDecoration imageWithACharacterInACircle:k
                                               foreground:_foregroundColor
-                                              background:_backgroundColor];
+                                              background:_backgroundColor
+                                                    size:keySize];
     }
     [d setValue:i forKey:@"key"];
 
@@ -404,7 +412,7 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
   [_tableView reloadData];
 
   NSRect tableFrame = [_tableView frame];
-  tableFrame.size.width = 50 + _width;
+  tableFrame.size.width = 30 + keyColumnWidth + _width;
   tableFrame.size.height =
       ([_tableView rowHeight] + 2) * panel->candidatesPerPage();
   if (!tableFrame.size.height) tableFrame.size.height = 200;
