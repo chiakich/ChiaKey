@@ -9,9 +9,8 @@
 //   out: <ms per key, comma-separated><TAB><committed text>
 //
 // The engine has no preceding-text input, so text_before is accepted and
-// ignored. Nothing is learned: Smart Mandarin learns only from candidate
-// picks, and Space here never opens the candidate window, so rows do not
-// affect each other. A Space after a finished syllable is typed as a space.
+// ignored. Learning is paused, and Space here never opens the candidate
+// window, so rows do not affect each other. A Space after a finished syllable is typed as a space.
 //
 #if defined(_WIN32)
 #include <fcntl.h>
@@ -37,8 +36,8 @@ const char kUsage[] =
     "(Daqian) layout, Space ending a first-tone syllable. Types each key, then\n"
     "Return, and prints <ms per key, comma-separated><TAB><committed text>.\n"
     "text_before is ignored: the engine takes no preceding text.\n"
-    "Space never opens the candidate window and nothing is learned (only\n"
-    "candidate picks learn), so rows are independent.\n"
+    "Learning is paused and Space never opens the candidate window, so rows\n"
+    "are independent.\n"
     "\n"
     "--resources     the ChiaKey-Source folder of this checkout\n"
     "--package-root  a LexiconV2 root as LexiconPackageTool installs it\n"
@@ -87,6 +86,8 @@ int main(int argc, char* argv[]) {
   ChiaKey::EngineConfig config;
   // a stray Space would open the candidate window, where Return picks and learns
   config.showCandidateListWithSpace = false;
+  // the guarantee, rather than relying on Return never learning
+  config.learningPaused = true;
   std::unique_ptr<ChiaKey::Engine> engine =
       ChiaKey::Engine::Create(paths, config, &error);
   if (!engine) {
