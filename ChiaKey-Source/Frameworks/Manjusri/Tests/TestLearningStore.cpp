@@ -385,9 +385,17 @@ static void TestContextKeyedOverrides() {
     lm.cacheContextOverrideSelection("p2", "q", "A");
     CHECK(!lm.overrideGeneralizesAcrossContexts("q"));
 
-    // third distinct context: the correction has proved itself
+    // third distinct context: the correction has proved itself for a
+    // reading of two or more syllables...
     lm.cacheContextOverrideSelection("p3", "q", "A");
     CHECK(lm.overrideGeneralizesAcrossContexts("q"));
+    CHECK(lm.overrideGeneralizesAcrossContexts("q", 2));
+    // ...but a single syllable, with its many homophones, needs five
+    CHECK(!lm.overrideGeneralizesAcrossContexts("q", 1));
+    lm.cacheContextOverrideSelection("p4", "q", "A");
+    CHECK(!lm.overrideGeneralizesAcrossContexts("q", 1));
+    lm.cacheContextOverrideSelection("p5", "q", "A");
+    CHECK(lm.overrideGeneralizesAcrossContexts("q", 1));
 
     // re-learning a context already seen must not inflate the breadth
     lm.cacheContextOverrideSelection("p1", "other", "B");

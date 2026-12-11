@@ -942,8 +942,9 @@ inline void LanguageModel::MigrateUserLearningTables(
   // upgrade would leave them inert and throw away learning the user relies on.
   // Crediting them at the gate is the opposite mistake: it exempts the whole
   // historical table from the check that stops one stray pick from overriding
-  // every context. One short of the gate does neither -- dormant on upgrade,
-  // and one confirmation restores the ones still wanted. The marker keeps this
+  // every context. One short of the multi-syllable gate does neither --
+  // dormant on upgrade, and one confirmation restores the ones still wanted
+  // (three for a single syllable, which needs five contexts). The marker keeps this
   // to a single migration; re-running it would promote entries for free.
   OVSQLiteStatementRef grandfathered = userDB->prepare(
       "SELECT 1 FROM user_learning_stats "
@@ -1416,8 +1417,9 @@ inline void LanguageModel::cacheContextOverrideSelection(
 
   if (isNewContext) {
     size_t& breadth = m_overrideContextBreadth[qstring];
-    // Beyond the generalization gate the count means nothing more; capping it
-    // also caps how many counted pairs one reading ever stores.
+    // Beyond the highest generalization gate the count means nothing more;
+    // capping it also caps how many counted pairs one reading ever stores.
+    // The syllable count is not known here, so every reading counts to it.
     if (breadth < BreadthCap()) {
       breadth++;
       m_dirtyContextBreadth.insert(qstring);
