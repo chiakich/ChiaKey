@@ -29,6 +29,12 @@
 #ifndef OVIMTraditionalMandarin_h
 #define OVIMTraditionalMandarin_h
 
+// the module reads the lexicon and learning tables; Xcode builds it without
+// the flag, as it does Smart Mandarin
+#ifndef OV_USE_SQLITE
+#define OV_USE_SQLITE
+#endif
+
 #if defined(__APPLE__)
 #include <OpenVanilla/OpenVanilla.h>
 #else
