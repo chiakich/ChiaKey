@@ -232,7 +232,10 @@ int main(int argc, char* argv[]) {
       args["--probe"] = "1";
       continue;
     }
-    if (i + 1 < argc) args[argv[i]] = argv[++i];
+    if (i + 1 < argc) {
+      args[argv[i]] = argv[i + 1];
+      ++i;
+    }
   }
   const std::string root = args["--root"];
   if (root.empty()) return Usage();
