@@ -17,29 +17,11 @@ concurrency:
 
 jobs:
   # GitHub's hosted macOS arm64 pools keep stalling without handing out a runner
-  # (macos-26 on 2026-12-03, xcode-27 from 2026-12-08), so each pool gets a
+  # (macos-26 on 2026-12-03 and 2026-12-11, xcode-27 from 2026-12-08), so each pool gets a
   # short wait and the next one takes over only when no runner was acquired. A
   # real test failure on a runner is final: retrying it elsewhere could hide it.
-  compatibility-macos-26:
-    runs-on: macos-26
-    timeout-minutes: 8
-    continue-on-error: true
-    outputs:
-      acquired: ${{ steps.acquired.outputs.acquired }}
-      passed: ${{ steps.passed.outputs.passed }}
-    steps:
-      - id: acquired
-        run: echo "acquired=true" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/compatibility-checks
-      - id: passed
-        run: echo "passed=true" >> "$GITHUB_OUTPUT"
-
+  # xcode-27 goes first because macos-26 stalls more often now, and a stalled first job marks the run failed.
   compatibility-xcode-27:
-    needs: compatibility-macos-26
-    if: ${{ !cancelled() && needs.compatibility-macos-26.outputs.acquired != 'true' }}
     runs-on: xcode-27
     timeout-minutes: 8
     continue-on-error: true
@@ -56,12 +38,31 @@ jobs:
       - id: passed
         run: echo "passed=true" >> "$GITHUB_OUTPUT"
 
+  compatibility-macos-26:
+    needs: compatibility-xcode-27
+    if: ${{ !cancelled() && needs.compatibility-xcode-27.outputs.acquired != 'true' }}
+    runs-on: macos-26
+    timeout-minutes: 8
+    continue-on-error: true
+    outputs:
+      acquired: ${{ steps.acquired.outputs.acquired }}
+      passed: ${{ steps.passed.outputs.passed }}
+    steps:
+      - id: acquired
+        run: echo "acquired=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/compatibility-checks
+      - id: passed
+        run: echo "passed=true" >> "$GITHUB_OUTPUT"
+
   compatibility-intel:
-    needs: [compatibility-macos-26, compatibility-xcode-27]
+    needs: [compatibility-xcode-27, compatibility-macos-26]
     if: >-
       ${{ !cancelled()
-        && needs.compatibility-macos-26.outputs.acquired != 'true'
-        && needs.compatibility-xcode-27.outputs.acquired != 'true' }}
+        && needs.compatibility-xcode-27.outputs.acquired != 'true'
+        && needs.compatibility-macos-26.outputs.acquired != 'true' }}
     runs-on: macos-15-intel
     timeout-minutes: 15
     outputs:
@@ -76,7 +77,7 @@ jobs:
 
   # The one check to read: it passes when whichever runner ran the checks passed.
   compatibility:
-    needs: [compatibility-macos-26, compatibility-xcode-27, compatibility-intel]
+    needs: [compatibility-xcode-27, compatibility-macos-26, compatibility-intel]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
