@@ -215,6 +215,7 @@ namespace ChiaKey.Settings
         private CheckBox cursorAtEnd;
         private CheckBox shiftUppercase;
         private CheckBox backtickPunctuation;
+        private CheckBox learningPaused;
         private ComboBox traditionalLayout;
         private ComboBox highlightColor;
         private ComboBox candidateFontSize;
@@ -534,6 +535,7 @@ namespace ChiaKey.Settings
             cursorAtEnd = Check(smart, "選字時游標放在詞尾");
             shiftUppercase = Check(smart, "按住 Shift 時輸入大寫英文");
             backtickPunctuation = Check(smart, "先按 ` 再按標點鍵輸入全形標點");
+            learningPaused = Check(smart, "暫停自動學習（已學會的字詞照常使用）");
             smartAllCharacters = Check(smart, AllCharacters);
             GroupBox traditional = Group(pane, "傳統注音");
             traditionalLayout = Combo(traditional, "鍵盤配置：", Layouts);
@@ -1044,6 +1046,7 @@ namespace ChiaKey.Settings
             shiftUppercase.Checked =
                 smartMandarin.GetBool("ShiftKeyAlwaysCommitUppercaseCharacters", false);
             backtickPunctuation.Checked = smartMandarin.GetBool("BacktickPunctuationPrefix", false);
+            learningPaused.Checked = smartMandarin.GetBool("LearningPaused", false);
             smartAllCharacters.Checked = AllowsAllCharacters(smartMandarin);
 
             Select(traditionalLayout, Layouts,
@@ -1130,6 +1133,7 @@ namespace ChiaKey.Settings
             smartMandarin.SetBool("CandidateCursorAtEndOfTargetBlock", cursorAtEnd.Checked);
             smartMandarin.SetBool("ShiftKeyAlwaysCommitUppercaseCharacters", shiftUppercase.Checked);
             smartMandarin.SetBool("BacktickPunctuationPrefix", backtickPunctuation.Checked);
+            smartMandarin.SetBool("LearningPaused", learningPaused.Checked);
             SetAllCharacters(smartMandarin, smartAllCharacters.Checked);
 
             traditionalMandarin.SetString("KeyboardLayout", Selected(traditionalLayout));

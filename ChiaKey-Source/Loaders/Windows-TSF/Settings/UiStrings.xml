@@ -389,6 +389,10 @@ Version </en>
     <en>` then a punctuation key types it full-width</en>
   </string>
   <string>
+    <source>暫停自動學習（已學會的字詞照常使用）</source>
+    <en>Pause learning (keeps what is learned)</en>
+  </string>
+  <string>
     <source>接受 Beta 版</source>
     <en>Include beta releases</en>
   </string>
