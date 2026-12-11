@@ -22,6 +22,7 @@ class Node {
 
  public:
   static void SetUNK(Score probability, Score backoff);
+  static Score UNKProbability() { return c_defaultUNKProbability; }
   static void SetDefaultOverrideScore(Score override);
   static void SetPhraseLengthBonus(Score bonusPerExtraSyllable);
   // Call after opening a lexicon. A V1 lexicon carries the built-in values, so
@@ -96,6 +97,12 @@ class Node {
 
   // Length prior credit per extra syllable (0 for single-syllable/overridden); lets a phrase outscore a char-split.
   Score lengthPrior() const;
+
+  // The rows a text is scored from, for tools that explain a walk.
+  bool unigramScore(const string& text, Score* score) const;
+  Score backoffAfter(const string& previous) const;
+  bool bigramScore(const string& previous, const string& text,
+                   Score* score) const;
 
   void addSortedBigrams(const BigramVector& bigrams);
   void addSortedUnigrams(const UnigramVector& unigrams);
@@ -606,6 +613,38 @@ inline void Node::ApplyLexiconParameters(const LexiconParameters& parameters) {
 
 inline void Node::SetPhraseLengthBonus(Score bonusPerExtraSyllable) {
   c_phraseLengthBonus = bonusPerExtraSyllable;
+}
+
+inline bool Node::unigramScore(const string& text, Score* score) const {
+  for (StringScorePairVector::const_iterator iter = m_unigramCurrents.begin();
+       iter != m_unigramCurrents.end(); ++iter)
+    if ((*iter).first == text) {
+      *score = (*iter).second;
+      return true;
+    }
+  return false;
+}
+
+inline Score Node::backoffAfter(const string& previous) const {
+  StringScoreMap::const_iterator siter =
+      m_unigramPreviousBackoffs.find(previous);
+  return siter == m_unigramPreviousBackoffs.end() ? Node::c_defaultUNKBackoff
+                                                  : (*siter).second;
+}
+
+inline bool Node::bigramScore(const string& previous, const string& text,
+                              Score* score) const {
+  map<string, StringScorePairVector>::const_iterator miter =
+      m_bigramMap.find(previous);
+  if (miter == m_bigramMap.end()) return false;
+  // buckets are kept in score order, so the first match is the best
+  for (StringScorePairVector::const_iterator biter = (*miter).second.begin();
+       biter != (*miter).second.end(); ++biter)
+    if ((*biter).first == text) {
+      *score = (*biter).second;
+      return true;
+    }
+  return false;
 }
 
 inline Score Node::lengthPrior() const {
