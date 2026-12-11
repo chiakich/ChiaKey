@@ -21,6 +21,12 @@ include(CTest)
 get_filename_component(CHIAKEY_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 get_filename_component(CHIAKEY_ROOT "${CHIAKEY_SOURCE}/.." ABSOLUTE)
 add_subdirectory("${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore" core)
+# The V2 lexicon updater, shipped next to ChiaKeySettings.exe, which runs it.
+set_target_properties(chiakey_lexicon_package_tool PROPERTIES
+    OUTPUT_NAME LexiconPackageTool
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(chiakey_lexicon_package_tool PRIVATE
+    CHIAKEY_VERSION_STRING="${CHIAKEY_DISPLAY_VERSION}")
 
 add_library(chiakey_tsf_engine STATIC
     ChiaKeyEngine.cpp
