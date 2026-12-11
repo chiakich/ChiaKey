@@ -374,9 +374,18 @@ bool TrustStore::isRevoked(const std::string& keyID) const {
 }
 
 const TrustStore& BuiltInTrustStore() {
-  // No release key exists yet: until one is added here, every remote manifest
-  // is rejected.
-  static const TrustStore store;
+  // Private halves live only in ChiaKey-Lexicon-V2's signing secret; the public
+  // ones are also in that repo's keys/<key_id>.pub.
+  static const TrustStore store = [] {
+    TrustStore trust;
+    PublicKey key;
+    key.keyID = "2026a";
+    key.pointHex =
+        "0425979430ad55208a9c97b5a53fcc51582bec4de5469a3332d5f0a73e0284eb58"
+        "2f6579b862b22849a7e3271a5f89bfc883cac1f330b882664339aada7d954e02";
+    trust.keys.push_back(key);
+    return trust;
+  }();
   return store;
 }
 
