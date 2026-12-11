@@ -302,16 +302,21 @@ bool PickSticks(const std::string& preferences, const std::string& plistEntries)
     std::unique_ptr<EngineSession> session = EngineSession::Create();
     Type(*session, "su3cl3");
     const EngineResult list = session->handleKey(Key(VK_DOWN));
-    if (!list.candidatesVisible || list.candidates.size() < 2) {
+    // the first candidate that is not 你好, whatever the lexicon's order
+    size_t other = 0;
+    while (other < list.candidates.size() && list.candidates[other].text == L"你好") ++other;
+    bool sticks = false;
+    std::wstring picked;
+    if (list.candidatesVisible && other < list.candidates.size()) {
+        KeyEvent pick;
+        pick.candidateIndex = other;
+        picked = session->handleKey(pick).compositionText;
+        session->handleKey(Key(VK_RETURN));
+        Type(*session, "su3cl3");
+        sticks = session->handleKey(Key(VK_RIGHT)).compositionText == picked;
+    } else {
         Check(false, "a candidate list to pick from");
-        return false;
     }
-    KeyEvent pick;
-    pick.candidateIndex = 1;
-    const std::wstring picked = session->handleKey(pick).compositionText;
-    session->handleKey(Key(VK_RETURN));
-    Type(*session, "su3cl3");
-    const bool sticks = session->handleKey(Key(VK_RIGHT)).compositionText == picked;
     session->reset();
 
     // undo with learning on, whatever the test set
