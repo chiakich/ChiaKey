@@ -329,7 +329,9 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
 `Scripts/test-lexicon-package.sh`，並註冊為 CTest `chiakey_lexicon_package`。
 尚未完成、因此還不能上線的部分：
 
-1. 內建公鑰表是空的，任何遠端 manifest 都會被拒絕；要等新 repo 產生簽章金鑰。
+1. 內建公鑰表只有 `2026a`（2026-12-11 加入；私鑰在 ChiaKey-Lexicon-V2 的
+   `LEXICON_SIGNING_KEY` secret，公鑰也在該 repo 的 `keys/2026a.pub`）。還沒有備用金鑰：
+   `2026a` 一旦撤銷，要等發新版 app 才能再收到新套件。
 2. 沒有下載程式。probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
    `CreateEngineProbeRunner`）：以 `RuntimePaths::stagedPackageLexiconPath` 讓真引擎
    直接載入 staging 中的套件，逐筆輸入 `keys` 並比對組字結果；沒有任何 probe 的

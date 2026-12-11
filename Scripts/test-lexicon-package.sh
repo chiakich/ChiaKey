@@ -45,6 +45,10 @@ if command -v openssl >/dev/null 2>&1; then
     echo "A modified manifest passed its signature check." >&2
     exit 1
   fi
+  # tools/sign_manifest.sh in ChiaKey-Lexicon-V2 writes one line, no newline
+  printf '{"format": 2, "version": "2027.01.3"}\n' > "$MANIFEST"
+  openssl dgst -sha256 -sign "$KEY" "$MANIFEST" | openssl base64 -A > "$MANIFEST.sig"
+  "$TEST_BIN" --verify "$POINT" "$MANIFEST" "$MANIFEST.sig" >/dev/null
   echo "OpenSSL-signed manifest verified; modified copy rejected."
 else
   echo "No openssl found; skipped the freshly signed manifest check."
