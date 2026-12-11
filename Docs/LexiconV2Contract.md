@@ -622,8 +622,22 @@ CI：  V2 來源表 + 統計包 ──建置──▶ V2 套件 ──▶ 發到
    1、1、0.2 為 83.82／79.65／81.43／65.38／79.86%。
    噗浪夠多之後，口語題庫幾乎不再受正式語料權重影響，故暫定新聞 1、立院 1、維基 0.2。
    抓取完成後需重跑確認。
-5. 以 v1.2.x 的實際安裝器確認它們對 V2 的網址與 manifest 一律拒絕。
-   （程式碼中的網址白名單已查證；各版 app 內實際附帶的腳本尚未逐一確認。）
+5. 以 v1.2.x 的實際安裝器確認它們對 V2 的網址與 manifest 一律拒絕。已確認（2026-12-11）：
+   - 網址：v1.2.0 到 v1.2.10 與 Windows win-v0.1.0-beta.1 到 beta.5 的原始碼中，詞庫相關的網址
+     只有 `chiakich/ChiaKey-Lexicon` 的 release 與 CDN 的 `/chiakey/lexicon/`；
+     macOS 的腳本把 repo 寫死、只換 tag（各 app 都不傳 `--repo` 或 `--manifest-url`），
+     Windows 另有網址白名單。v1.2.0 到 v1.2.3 不檢查資料檔網址，下載 manifest 指定的位址，
+     但 manifest 本身只從寫死的 repo 取得。所以只要 V2 遵守
+     「不寫入 V1 的 CDN 路徑、不發到舊 repo」，舊版根本不會連到 V2。
+     `ChiaKey-Lexicon-V2` 是新 repo 而非改名，舊網址不會被 GitHub 轉址過去。
+   - Manifest：V2 manifest 沒有 `artifacts` 與 `database_schema_version`。macOS 腳本在
+     `manifest.fetch("artifacts")` 中止；Windows 的 `CheckLexicon` 在讀
+     `database_schema_version` 時拋出例外。
+   - 實際執行：本機已安裝的 v1.2.9 app 內附的 `install-lexicon-release.sh` 與 tag v1.2.9
+     逐位元組相同，偏好設定程式內的網址字串也只有上述兩個。以它和 tag v1.2.0、v1.2.5、
+     v1.2.10 的腳本分別讀取本文件的 manifest 範例（`--dry-run`，`HOME` 指到暫存目錄），
+     全部在讀取 `artifacts` 時中止，沒有寫入任何檔案。
+   - 未實際執行：Windows 的設定程式（C#）只查了原始碼；其餘 macOS 版本的 app 本體未逐一下載比對。
 6. 檢查詞長加分、學習 bigram 分數（0.0）、覆寫分數（100）與 UNK 列在真實機率刻度下
    的相對強度。
 7. 驗證詞庫可以改為唯讀開啟，以及 Windows 上已 mmap 但沒有開啟控制代碼的檔案
