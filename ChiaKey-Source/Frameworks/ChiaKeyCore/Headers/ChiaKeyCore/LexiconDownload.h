@@ -121,6 +121,15 @@ UpdateReport UpdateLexiconPackage(const UpdateOptions& options);
 // delay when there is nothing to do.
 bool UpdateIsDue(const UpdateOptions& options);
 
+// Installs the signed package the app ships when nothing installed is usable:
+// before the first release is published, or after an install broke. Usable
+// means ActivePackage::Open succeeds, or with checkHashes its files also match
+// their manifest. UpToDate when something usable is already there; the
+// bundled package may be older than the rollback floor (installBundled).
+UpdateResult InstallBundledPackage(const InstallerOptions& options,
+                                   const std::string& bundleDirectory,
+                                   bool checkHashes, std::string* log);
+
 }  // namespace LexiconV2
 }  // namespace ChiaKey
 

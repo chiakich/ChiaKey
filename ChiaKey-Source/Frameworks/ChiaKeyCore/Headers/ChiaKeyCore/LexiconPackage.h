@@ -190,6 +190,12 @@ class Installer {
   InstallStatus install(const std::string& stagingDirectory,
                         std::string* error = nullptr);
 
+  // The signed package shipped inside the app: install() without the rollback
+  // floor, for when nothing installed is usable. Leaves high-water.json alone
+  // when the package is older than it.
+  InstallStatus installBundled(const std::string& stagingDirectory,
+                               std::string* error = nullptr);
+
   // A local build: its manifest must be version "dev". No signature and no
   // rollback check; every other check is the same.
   InstallStatus installDev(const std::string& stagingDirectory,
