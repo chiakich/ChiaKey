@@ -77,16 +77,15 @@
 	<string>OpenVanillaController</string>
 	<key>InputMethodServerDelegateClass</key>
 	<string>OpenVanillaController</string>
-	<key>LSHasLocalizedDisplayName</key>
-	<true/>
-	<key>LSMinimumSystemVersion</key>
-	<string>12.0</string>
-	<!-- default malloc keeps ~8 MB of small-block pages dirty for ~2.5 MB in use -->
 	<key>LSEnvironment</key>
 	<dict>
 		<key>MallocSpaceEfficient</key>
 		<string>1</string>
 	</dict>
+	<key>LSHasLocalizedDisplayName</key>
+	<true/>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSContactsUsageDescription</key>
