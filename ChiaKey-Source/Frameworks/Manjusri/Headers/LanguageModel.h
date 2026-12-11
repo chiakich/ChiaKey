@@ -550,6 +550,20 @@ class LanguageModel {
     static size_t contexts = 5;
     return contexts;
   }
+  // Experiment: 0 keys a sentence-start pick by "!" alone; 1 by "!" plus the
+  // reading after the picked span ("$" at the end), old "!" rows inert; 2 as
+  // 1 but old "!" rows still read when no keyed row matches.
+  static size_t& SentenceStartPickSelections() {
+    static size_t selections = 1;
+    return selections;
+  }
+  static int& SentenceStartKeyMode() {
+    static int mode = 0;
+    return mode;
+  }
+  const string sentenceStartContext(const string& nextQString) {
+    return BOSQueryString() + nextQString;
+  }
   static size_t BreadthCap() {
     const size_t single = SingleSyllableGeneralizationContexts();
     return single > c_overrideGeneralizationContexts
@@ -686,7 +700,11 @@ class LanguageModel {
 
   static const string BreadthContextKey(const string& previousQString,
                                         const string& qstring) {
-    return qstring + "\t" + previousQString;
+    // every sentence start is one context, whatever reading follows it
+    return qstring + "\t" +
+           (previousQString.size() && previousQString[0] == '!'
+                ? string("!")
+                : previousQString);
   }
 
   virtual bool breadthContextCounted(const string& contextKey);
@@ -1454,9 +1472,12 @@ inline void LanguageModel::removeCachedContextSelection(
 inline const string LanguageModel::fetchCachedContextOverrideSelection(
     const string& previousQString, const string& qstring) {
   if (m_cfgUseUserCandidateOverrideCache) {
-    const string* cached = m_contextOverrideCache.fetch(
-        combineBigramQueryString(previousQString, qstring));
-    if (cached) return *cached;
+    const LearningStore<string>::Entry* cached =
+        m_contextOverrideCache.fetchEntry(
+            combineBigramQueryString(previousQString, qstring));
+    if (cached && (previousQString != BOSQueryString() ||
+                   cached->selectionCount >= SentenceStartPickSelections()))
+      return cached->value;
   }
 
   return string();

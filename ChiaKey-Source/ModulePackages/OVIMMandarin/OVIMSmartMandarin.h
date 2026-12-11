@@ -50,6 +50,16 @@ using namespace Manjusri;
 
 class OVIMSmartMandarin;
 
+// experiment counters for the sentence-start keying
+inline size_t& SentenceStartPicks() {
+  static size_t picks = 0;
+  return picks;
+}
+inline size_t& SentenceStartPicksAtEnd() {
+  static size_t picks = 0;
+  return picks;
+}
+
 class CandidateFilter {
  public:
   virtual bool shouldPass(const string& text) = 0;
@@ -386,11 +396,21 @@ class ManjusriComposer {
         // pick the lexicon would have made anyway needs no override, and
         // clears any stale one.
         if (shouldCacheSelection) {
+          string context = previous;
+          if (LanguageModel::SentenceStartKeyMode() &&
+              previous == m_LM->BOSQueryString()) {
+            const StringVector blocks = m_graph.queryBlocks();
+            const size_t next = node.location().first + node.location().second;
+            if (next < blocks.size())
+              context = m_LM->sentenceStartContext(blocks[next]);
+            ++SentenceStartPicks();
+            if (next + 1 >= blocks.size()) ++SentenceStartPicksAtEnd();
+          }
           if (node.isTextLexiconFirstCandidate(candi.first.first) &&
               !keepLexiconFirst)
-            m_LM->removeCachedContextSelection(previous, node.queryString());
+            m_LM->removeCachedContextSelection(context, node.queryString());
           else
-            m_LM->cacheContextOverrideSelection(previous, node.queryString(),
+            m_LM->cacheContextOverrideSelection(context, node.queryString(),
                                                 candi.first.first);
         }
 

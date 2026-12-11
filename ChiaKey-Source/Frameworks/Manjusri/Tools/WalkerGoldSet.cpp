@@ -723,6 +723,12 @@ int Eval(const vector<string>& args) {
   if (HasArg(args, "--unigram-promotion"))
     Node::SetUnigramPromotion(
         (Score)atof(ArgValue(args, "--unigram-promotion", "1.0").c_str()));
+  if (HasArg(args, "--sentence-start-pick-selections"))
+    LanguageModel::SentenceStartPickSelections() = (size_t)atoi(
+        ArgValue(args, "--sentence-start-pick-selections", "1").c_str());
+  if (HasArg(args, "--sentence-start-key"))
+    LanguageModel::SentenceStartKeyMode() =
+        atoi(ArgValue(args, "--sentence-start-key", "0").c_str());
   if (HasArg(args, "--single-syllable-generalization"))
     LanguageModel::SingleSyllableGeneralizationContexts() = (size_t)atoi(
         ArgValue(args, "--single-syllable-generalization", "3").c_str());
@@ -915,6 +921,12 @@ int Replay(const vector<string>& args) {
   if (HasArg(args, "--unigram-promotion"))
     Node::SetUnigramPromotion(
         (Score)atof(ArgValue(args, "--unigram-promotion", "1.0").c_str()));
+  if (HasArg(args, "--sentence-start-pick-selections"))
+    LanguageModel::SentenceStartPickSelections() = (size_t)atoi(
+        ArgValue(args, "--sentence-start-pick-selections", "1").c_str());
+  if (HasArg(args, "--sentence-start-key"))
+    LanguageModel::SentenceStartKeyMode() =
+        atoi(ArgValue(args, "--sentence-start-key", "0").c_str());
   if (HasArg(args, "--single-syllable-generalization"))
     LanguageModel::SingleSyllableGeneralizationContexts() = (size_t)atoi(
         ArgValue(args, "--single-syllable-generalization", "3").c_str());
@@ -978,7 +990,11 @@ int Replay(const vector<string>& args) {
     cout << "pass " << (pass + 1) << ": right first time " << firstTry << " ("
          << (100.0 * (double)firstTry / (double)rows.size())
          << "%), manual selections " << selections << ", unreachable "
-         << unreachable << endl;
+         << unreachable << ", sentence-start picks "
+         << OpenVanilla::SentenceStartPicks() << " (at end "
+         << OpenVanilla::SentenceStartPicksAtEnd() << ")" << endl;
+    OpenVanilla::SentenceStartPicks() = 0;
+    OpenVanilla::SentenceStartPicksAtEnd() = 0;
   }
   }
 
