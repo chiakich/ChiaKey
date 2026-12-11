@@ -625,7 +625,7 @@
                 <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="smartLearningCheckbox">
                     <rect key="frame" x="150" y="98" width="312" height="18"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                    <buttonCell key="cell" type="check" title="智慧学习" bezelStyle="regularSquare" imagePosition="leading" alignment="left" state="on" inset="2" id="smartLearningCheckboxCell">
+                    <buttonCell key="cell" type="check" title="智能学习" bezelStyle="regularSquare" imagePosition="leading" alignment="left" state="on" inset="2" id="smartLearningCheckboxCell">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                         <font key="font" metaFont="system"/>
                     </buttonCell>
