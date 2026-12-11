@@ -182,6 +182,9 @@ class Runtime : public std::enable_shared_from_this<Runtime> {
   // Ending the runtime now would lose it, so a host that lets an unused
   // runtime go keeps this one until this turns false.
   bool hasUnsavedLearning() const;
+  // Tries that save now, as ending the runtime would; true once nothing is
+  // left unsaved, so ending it loses nothing.
+  bool saveLearning();
 
   // For when a phrase editor has changed the user database (its dirty flag
   // moved): drops what Smart Mandarin cached and reads the user tables again.

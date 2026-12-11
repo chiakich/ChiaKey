@@ -429,14 +429,11 @@ void TestGenericInputMethods() {
           "Cangjie hapi gives 的");
     session.reset();
 
-    // The session ending let the runtime go, so this one is new and follows
-    // the UI language TestSettings left: %ename in English, %cname otherwise.
     const auto methods = InputMethods();
-    const std::wstring tableName = CurrentFrontendSettings().uiLanguage == "en" ? L"TestTable" : L"測試";
-    const bool userTable = std::any_of(methods.begin(), methods.end(), [&](const auto& method) {
-        return method.first == "Generic-test-cin" && method.second == tableName;
+    const bool userTable = std::any_of(methods.begin(), methods.end(), [](const auto& method) {
+        return method.first == "Generic-test-cin" && method.second == L"測試";
     });
-    Check(userTable, "a .cin under Tables/Generic is listed with its name for the UI language");
+    Check(userTable, "a .cin under Tables/Generic is listed with its %cname");
     Check(SelectInputMethod("Generic-test-cin"), "the user table can be selected");
     session = EngineSession::Create();
     Type(*session, "ab");
@@ -866,16 +863,48 @@ void TestPhraseCompletion() {
     Check(!result.candidatesVisible, "disabled completion leaves normal composition");
 }
 
-// An app's last session lets the runtime and its lexicon caches go, unless
-// learning is still waiting for a save.
+bool RuntimeGoneWithin(DWORD milliseconds) {
+    const ULONGLONG until = GetTickCount64() + milliseconds;
+    while (RuntimeLoaded()) {
+        if (GetTickCount64() > until) return false;
+        Sleep(10);
+    }
+    return true;
+}
+
+// An app's runtime and its lexicon caches go a while after its last session
+// ends, unless a session comes back first or learning is still waiting for a save.
 void TestRuntimeLetGo(const std::string& writable) {
+    // TestSettings paused learning, and a plist without the key keeps that;
+    // the picks below must learn
+    WritePlist(writable + "\\Preferences\\SmartMandarin.plist",
+               Entry("KeyboardLayout", "Standard") + Entry("LearningPaused", "false"));
+    constexpr DWORD delay = 300;
+    // a delay no slow machine outlasts while the runtime must be seen to stay
+    SetRuntimeReleaseDelayForTests(60000);
     std::unique_ptr<EngineSession> first = EngineSession::Create();
     std::unique_ptr<EngineSession> second = EngineSession::Create();
+    const unsigned opened = RuntimesOpenedForTests();
     Check(RuntimeLoaded(), "a session holds the runtime");
     first.reset();
     Check(RuntimeLoaded(), "the runtime stays while another session lives");
     second.reset();
-    Check(!RuntimeLoaded(), "the last session ending lets the runtime go");
+    Check(RuntimeLoaded(), "the runtime outlives the last session for a while");
+
+    // back within the delay: the pending release is called off, caches still warm
+    first = EngineSession::Create();
+    Check(RuntimesOpenedForTests() == opened, "a session started within the delay reuses the runtime");
+
+    // a release falling due while a session lives must not take the runtime
+    SetRuntimeReleaseDelayForTests(1000);
+    first.reset();
+    first = EngineSession::Create();
+    Sleep(2000);
+    Check(RuntimeLoaded() && RuntimesOpenedForTests() == opened,
+          "a release overtaken by a new session is called off");
+    SetRuntimeReleaseDelayForTests(delay);
+    first.reset();
+    Check(RuntimeGoneWithin(20000), "the runtime goes once the delay passes with no session");
 
     std::unique_ptr<EngineSession> session = EngineSession::Create();
     Check(session && session->ready() && RuntimeLoaded(), "the next session opens a runtime again");
@@ -895,12 +924,12 @@ void TestRuntimeLetGo(const std::string& writable) {
     session->handleKey(pick);
     session->handleKey(Key(VK_RETURN));
     session.reset();
+    Sleep(delay * 3);
     Check(RuntimeLoaded(), "a runtime holding learning no save could write is kept");
 
+    // no session needed: a later try saves it, then lets the runtime go
     DeleteFileA(lock.c_str());
-    session = EngineSession::Create();
-    session.reset();
-    Check(!RuntimeLoaded(), "once that learning is saved the runtime goes");
+    Check(RuntimeGoneWithin(20000), "once that learning is saved the runtime goes");
 }
 
 int main(int argc, char* argv[]) {
@@ -928,6 +957,8 @@ int main(int argc, char* argv[]) {
         std::cerr << "runtime: " << error << std::endl;
         return 1;
     }
+    // the tests before TestRuntimeLetGo expect the runtime InitializeRuntime opened
+    SetRuntimeReleaseDelayForTests(60 * 60 * 1000);
 
     const auto methods = InputMethods();
     Check(methods.size() >= 4 && methods[0].first == "SmartMandarin" &&

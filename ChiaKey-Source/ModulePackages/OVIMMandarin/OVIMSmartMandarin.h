@@ -598,6 +598,12 @@ class OVIMSmartMandarin : public OVInputMethod {
 
   // see LanguageModel::hasUnsavedLearning()
   bool hasUnsavedLearning() { return m_LM && m_LM->hasUnsavedLearning(); }
+  // the save this module's destructor makes; true once nothing is left unsaved
+  bool saveLearning() {
+    if (!m_LM) return true;
+    m_LM->saveUserBigramCacheAndCandidateOverrideCache(true, true);
+    return !m_LM->hasUnsavedLearning();
+  }
 
  protected:
   friend class OVIMSmartMandarinContext;
