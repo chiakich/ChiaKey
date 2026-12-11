@@ -341,7 +341,9 @@ inline Graph::Graph(LanguageModel* lm, size_t queryGenerationSpan)
       m_queryGenerationSpan(
           queryGenerationSpan
               ? queryGenerationSpan
-              : (lm ? lm->lexiconParameters().maxPhraseSyllables : 8)),
+              : (lm ? lm->lexiconParameters()
+                    : LexiconParameters())
+                    .maxPhraseSyllables),
       m_buildTime(0.0),
       m_walkTime(0.0) {
   resetSource();
