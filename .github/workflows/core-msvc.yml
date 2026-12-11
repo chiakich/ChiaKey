@@ -77,6 +77,36 @@ jobs:
       - name: Test
         run: ctest --test-dir build/core-msvc -C Release --output-on-failure
 
+  # the engine on Linux, for engine-level fair-eval runs; OpenSSL verifies packages
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: lexicon
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lexicon
+          path: lexicon
+
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev libcurl4-openssl-dev
+
+      - name: Configure
+        run: |
+          cmake -S ChiaKey-Source/Frameworks/ChiaKeyCore -B build/core-linux \
+            -DCMAKE_BUILD_TYPE=Release \
+            "-DCHIAKEY_LEXICON_DATABASE=$PWD/lexicon/ChiaKeySource.db"
+
+      - name: Build
+        run: cmake --build build/core-linux -j "$(nproc)"
+
+      - name: Test
+        run: ctest --test-dir build/core-linux --output-on-failure
+
   # the TSF front end, its icons and the settings app, plus the engine test
   tsf:
     runs-on: windows-latest

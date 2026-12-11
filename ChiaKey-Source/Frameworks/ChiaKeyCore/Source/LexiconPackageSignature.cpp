@@ -2,7 +2,7 @@
 // LexiconPackageSignature.cpp
 //
 // SHA-256, and ECDSA P-256 verification of manifest.json. The curve arithmetic
-// is the platform's (Security.framework, CNG); this file never implements it.
+// is the platform's (Security.framework, CNG, OpenSSL); this file never implements it.
 //
 
 #if defined(_WIN32)
@@ -16,6 +16,11 @@
 #include <CommonCrypto/CommonDigest.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <Security/Security.h>
+#endif
+#if defined(CHIAKEY_OPENSSL_VERIFIER)
+#include <openssl/err.h>
+#include <openssl/evp.h>
+#include <openssl/x509.h>
 #endif
 
 #include <cstring>
@@ -431,6 +436,47 @@ bool PlatformVerifySignature(const std::string& point,
   return verified;
 }
 
+#elif defined(CHIAKEY_OPENSSL_VERIFIER)
+
+bool PlatformVerifySignature(const std::string& point,
+                             const std::string& digest, const std::string& r,
+                             const std::string& s) {
+  if (point.size() != 65 || point[0] != 0x04 || digest.size() != 32 ||
+      r.size() != 32 || s.size() != 32)
+    return false;
+
+  // SubjectPublicKeyInfo for a P-256 key, so no curve API is needed
+  static const unsigned char prefix[] = {
+      0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d,
+      0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01,
+      0x07, 0x03, 0x42, 0x00};
+  const std::string spki =
+      std::string(reinterpret_cast<const char*>(prefix), sizeof(prefix)) +
+      point;
+  const unsigned char* cursor =
+      reinterpret_cast<const unsigned char*>(spki.data());
+  EVP_PKEY* key = d2i_PUBKEY(nullptr, &cursor, (long)spki.size());
+  if (!key) {
+    ERR_clear_error();
+    return false;
+  }
+
+  const std::string der = EncodeSignatureDER(r, s);
+  bool verified = false;
+  EVP_PKEY_CTX* context = EVP_PKEY_CTX_new(key, nullptr);
+  if (context && EVP_PKEY_verify_init(context) == 1)
+    verified = EVP_PKEY_verify(
+                   context, reinterpret_cast<const unsigned char*>(der.data()),
+                   der.size(),
+                   reinterpret_cast<const unsigned char*>(digest.data()),
+                   digest.size()) == 1;
+  EVP_PKEY_CTX_free(context);
+  EVP_PKEY_free(key);
+  // libcurl shares the error queue in the download tool
+  ERR_clear_error();
+  return verified;
+}
+
 #elif defined(__APPLE__)
 
 bool PlatformVerifySignature(const std::string& point,
@@ -476,7 +522,7 @@ bool PlatformVerifySignature(const std::string& point,
 
 #else
 
-// No system ECDSA to call: every signature fails rather than pass unchecked.
+// No verifier built in: every signature fails rather than pass unchecked.
 bool PlatformVerifySignature(const std::string&, const std::string&,
                              const std::string&, const std::string&) {
   return false;

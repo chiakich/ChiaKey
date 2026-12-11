@@ -140,9 +140,15 @@ elseif(APPLE)
     # ECDSA verification of the V2 lexicon manifest.
     target_link_libraries(chiakey_core PUBLIC
         "-framework Security" "-framework CoreFoundation")
-else()
-    message(WARNING
-        "OVFileHelper.h and PVLoaderPolicy.h still have #error stops for Linux.")
+endif()
+
+# Linux has no system ECDSA; ON on a Mac only to test this verifier. Windows keeps CNG.
+option(CHIAKEY_OPENSSL_VERIFIER
+       "Verify V2 lexicon signatures with OpenSSL (always on off Apple and Windows; ignored on Windows)" OFF)
+if(NOT WIN32 AND (CHIAKEY_OPENSSL_VERIFIER OR NOT APPLE))
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    target_link_libraries(chiakey_core PUBLIC OpenSSL::Crypto)
+    target_compile_definitions(chiakey_core PUBLIC CHIAKEY_OPENSSL_VERIFIER)
 endif()
 
 if(MSVC)
@@ -203,6 +209,12 @@ if(BUILD_TESTING)
     if(WIN32)
         target_link_libraries(chiakey_keystroke_bench PRIVATE psapi)
     endif()
+
+    # Not a test: drives the engine for external fair-eval harnesses.
+    add_executable(chiakey_commit
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tools/ChiaKeyCommit.cpp")
+    target_link_libraries(chiakey_commit PRIVATE chiakey_core)
+    set_target_properties(chiakey_commit PROPERTIES OUTPUT_NAME chiakey-commit)
 
     # Builds its own packages, so unlike the smoke test it needs no lexicon.
     add_executable(chiakey_lexicon_package_tests
