@@ -1963,6 +1963,10 @@ inline bool LanguageModel::migrateUserPhrasePriors() {
   if (!m_cfgUseUserTable || userPhraseWritesSuspended()) return false;
   // Stored values are never read under V2; leave them for a V1 engine to move.
   if (m_parameters.realProbabilities) return false;
+  // Runs in every host process at startup, and the prior scans the lexicon.
+  if (!UserPhrasePriorsNeedMigration(m_connection->connection(),
+                                     "userdb.user_unigrams"))
+    return false;
   const bool migrated =
       MigrateUserPhrasePriors(m_connection->connection(), "userdb.user_unigrams",
                               cachedUserPhrasePriorProbability());

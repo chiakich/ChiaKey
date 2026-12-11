@@ -836,7 +836,8 @@ bool UserPhraseStore::importFrom(const std::string& path, bool* learningDataRest
     return false;
   }
   // backups made before the p99 prior carry the old placeholder weights
-  Manjusri::MigrateUserPhrasePriors(impl_->user, "user_unigrams", impl_->userPhrasePrior());
+  if (Manjusri::UserPhrasePriorsNeedMigration(impl_->user, "user_unigrams"))
+    Manjusri::MigrateUserPhrasePriors(impl_->user, "user_unigrams", impl_->userPhrasePrior());
 
   // a block too large is reported; one we cannot read costs only the learning
   bool restored = !blobTooLarge;
