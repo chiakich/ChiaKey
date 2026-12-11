@@ -88,6 +88,7 @@ set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/ChiaKeyIcons.rc" PROPER
     OBJECT_DEPENDS "${CHIAKEY_ICON_FILES}")
 
 add_library(ChiaKeyTsf SHARED
+    CandidateStyle.cpp
     CandidateWindow.cpp
     ComServer.cpp
     ReloadableTextService.cpp
@@ -293,14 +294,14 @@ if(BUILD_TESTING)
     target_link_libraries(chiakey_phrase_completion_test PRIVATE chiakey_core)
     add_test(NAME chiakey_phrase_completion COMMAND chiakey_phrase_completion_test)
     add_executable(chiakey_tsf_focus_test
-        TextServiceFocusTest.cpp TextService.cpp LangBarButton.cpp CandidateWindow.cpp
+        TextServiceFocusTest.cpp TextService.cpp LangBarButton.cpp CandidateWindow.cpp CandidateStyle.cpp
         SymbolWindow.cpp PunctuationKeyboard.cpp NotificationWindow.cpp UIElement.cpp)
     target_compile_options(chiakey_tsf_focus_test PRIVATE /W4 /permissive-)
     target_link_libraries(chiakey_tsf_focus_test PRIVATE chiakey_tsf_engine
         comctl32 gdi32 msimg32 oleaut32 user32 uuid uxtheme)
     add_test(NAME chiakey_tsf_document_focus COMMAND chiakey_tsf_focus_test)
     add_executable(chiakey_langbar_theme_test
-        LangBarThemeTest.cpp TextService.cpp LangBarButton.cpp CandidateWindow.cpp
+        LangBarThemeTest.cpp TextService.cpp LangBarButton.cpp CandidateWindow.cpp CandidateStyle.cpp
         SymbolWindow.cpp PunctuationKeyboard.cpp NotificationWindow.cpp UIElement.cpp)
     target_compile_options(chiakey_langbar_theme_test PRIVATE /W4 /permissive-)
     target_link_libraries(chiakey_langbar_theme_test PRIVATE chiakey_tsf_engine
@@ -313,6 +314,11 @@ if(BUILD_TESTING)
     target_compile_options(chiakey_ui_element_test PRIVATE /W4 /permissive-)
     target_link_libraries(chiakey_ui_element_test PRIVATE oleaut32 uuid)
     add_test(NAME chiakey_game_ui_elements COMMAND chiakey_ui_element_test)
+    add_executable(chiakey_candidate_style_test CandidateStyleTest.cpp CandidateStyle.cpp)
+    target_compile_features(chiakey_candidate_style_test PRIVATE cxx_std_17)
+    target_compile_definitions(chiakey_candidate_style_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(chiakey_candidate_style_test PRIVATE /W4 /permissive-)
+    add_test(NAME chiakey_candidate_style COMMAND chiakey_candidate_style_test)
 endif()
 
 if(BUILD_TESTING AND EXISTS "${CHIAKEY_LEXICON_DATABASE}")
