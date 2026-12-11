@@ -405,15 +405,19 @@ App 本體與系統目錄內不留詞庫。同一台機器的其他使用者第�
 | `learned_bigram_score` | 學習到的 bigram 分數 | `LanguageModel.h` `LearnedBigramScore()` |
 | `unigram_promotion` | 選字後的提升量 | `Node.h` `UnigramPromotion()` |
 | `user_phrase_prior` | 使用者加詞的先驗分數 | 執行時取第 99 百分位 |
-| `max_phrase_syllables` | 組詞最長音節數 | `Graph.h`、補全查詢、前綴上限三處 |
+| `max_phrase_syllables` | 組詞最長音節數（整數） | `Graph.h`、補全查詢、前綴上限三處 |
 | `backoff_weight` | 全域 backoff 權重的 log10（λ），使用者加詞讀取時代入 | 無（V1 存在每一列） |
 
 `user_phrase_prior` 改由建置端算好寫入，引擎不再於執行時掃描 unigram 表。
 
 允許範圍：`phrase_length_bonus` 0 到 3、`learned_bigram_score` -3 到 0、
-`unigram_promotion` 0 到 1、`user_phrase_prior` -8 到 -2、`backoff_weight` -3 到 0
+`unigram_promotion` 0 到 1、`user_phrase_prior` -8 到 -2、`backoff_weight` -3 到 0、
+`max_phrase_syllables` 4 到 12 的整數（預設 8，與 V1 相同）
 （`MJSRLexiconParameters.h`）。引擎以 `parameters` 表是否存在判定 V2。
-`max_phrase_syllables` 引擎尚未讀取，仍是寫死的值。
+`max_phrase_syllables` 同時決定組詞圖的最長詞、補全查詢的最長詞，
+以及補全前綴的最長長度（上限減一，因為補全至少要多一個音節）。
+設成小於 8 時，使用者既有的較長加詞會從組詞與補全中消失（編輯器不限長度，仍可加入），
+所以只應往上調。
 
 引擎開啟 V2 詞庫時，在 `lexicon.db` 同一個目錄尋找 `bigrams.ckb`，
 並比對兩邊的 `pairing_id`。不相符或檔案不存在時，選字引擎不開啟該檔並記錄，
