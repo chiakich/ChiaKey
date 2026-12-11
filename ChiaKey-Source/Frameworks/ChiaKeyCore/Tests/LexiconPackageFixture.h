@@ -5,6 +5,7 @@
 
 #include <sqlite3.h>
 
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -19,6 +20,14 @@ inline std::string ReadAll(const std::string& path) {
   std::ostringstream bytes;
   bytes << in.rdbuf();
   return bytes.str();
+}
+
+// Installed package files are read-only; tests that damage one undo that.
+inline void MakeWritable(const std::string& path) {
+  std::error_code ec;
+  std::filesystem::permissions(std::filesystem::u8path(path),
+                               std::filesystem::perms::owner_write,
+                               std::filesystem::perm_options::add, ec);
 }
 
 inline bool WriteAll(const std::string& path, const std::string& bytes) {

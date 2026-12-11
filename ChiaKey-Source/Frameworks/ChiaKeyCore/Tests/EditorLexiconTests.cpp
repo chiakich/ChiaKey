@@ -158,6 +158,8 @@ int main(int argc, char** argv) {
   }
 
   const string goodStore = ReadAll(store);
+  LexiconPackageFixture::MakeWritable(packaged);
+  LexiconPackageFixture::MakeWritable(store);
   // byte 8 starts the pairing id: the store no longer belongs to the lexicon
   {
     string damaged = goodStore;

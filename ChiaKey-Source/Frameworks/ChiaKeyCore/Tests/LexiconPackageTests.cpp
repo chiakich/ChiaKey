@@ -49,6 +49,11 @@ static void WriteAll(const fs::path& path, const string& bytes) {
 
 static string Hex(const string& bytes) { return ToHex(bytes); }
 
+static bool Writable(const fs::path& path) {
+  return (fs::status(path).permissions() & fs::perms::owner_write) !=
+         fs::perms::none;
+}
+
 static string Base64(const string& bytes) {
   static const char alphabet[] =
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -120,11 +125,16 @@ class FakeProbes : public ProbeRunner {
   bool pass = true;
   // a file the "engine" leaves behind in the package, if any
   string litter;
+  // engines must see the data files exactly as installed
+  bool sawWritableFile = false;
 
   bool run(const string& directory, const Manifest& manifest,
            string* error) override {
     ++runs;
     if (!litter.empty()) WriteAll(fs::u8path(directory) / litter, "x");
+    for (size_t i = 0; i < manifest.files.size(); ++i)
+      if (Writable(fs::u8path(directory) / manifest.files[i].name))
+        sawWritableFile = true;
     if (manifest.probes.empty() || !pass) {
       *error = "expected 你好";
       return false;
@@ -622,6 +632,10 @@ static void TestInstall(const fs::path& base) {
       CHECK(fs::exists(fs::u8path(active->pathForRole(kRoleLexiconDatabase))));
       CHECK(fs::exists(fs::u8path(active->pathForRole(kRoleBigramStore))));
       CHECK(active->pathForRole("other").empty());
+      // so SQLite opens the lexicon read-only, whatever the engine asks for
+      CHECK(!Writable(fs::u8path(active->pathForRole(kRoleLexiconDatabase))));
+      CHECK(!Writable(fs::u8path(active->pathForRole(kRoleBigramStore))));
+      CHECK(!store.probes.sawWritableFile);
     }
   }
 
