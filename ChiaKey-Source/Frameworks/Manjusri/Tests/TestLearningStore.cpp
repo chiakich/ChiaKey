@@ -968,6 +968,18 @@ static double UserProbability(OVSQLiteConnection* db, const string& qstring) {
   return stored;
 }
 
+// Counts how often the prior is asked for: each first ask scans the lexicon.
+class PriorCountingModel : public LanguageModel {
+ public:
+  explicit PriorCountingModel(OVSQLiteConnection* db)
+      : LanguageModel(db, 0, true, false, false, true, true) {}
+  double cachedUserPhrasePriorProbability() override {
+    ++asks;
+    return LanguageModel::cachedUserPhrasePriorProbability();
+  }
+  int asks = 0;
+};
+
 static void TestOldPhraseWeightsMigrate() {
   const string path = TempPath("learningstore-phrase-migrate.db");
   const string userPath = TempPath("learningstore-phrase-migrate-user.db");
@@ -1015,6 +1027,26 @@ static void TestOldPhraseWeightsMigrate() {
   }
   CHECK(fabs(UserProbability(db, "max") - 0.001) < 1e-9);
   remove(lockPath.c_str());
+
+  // a placeholder left: the prior is computed once and the row moves
+  {
+    PriorCountingModel lm(db);
+    CHECK(lm.migrateUserPhrasePriors());
+    CHECK(lm.asks == 1);
+  }
+  CHECK(fabs(UserProbability(db, "max") - (-0.04)) < 1e-9);
+
+  // nothing left to move: every start after that skips the lexicon scan
+  {
+    PriorCountingModel lm(db);
+    CHECK(!lm.migrateUserPhrasePriors());
+    CHECK(lm.asks == 0);
+  }
+  CHECK(!UserPhrasePriorsNeedMigration(db->connection(), "userdb.user_unigrams"));
+  db->execute("INSERT INTO userdb.user_unigrams VALUES('txt2', 'F', '-1.0', 0)");
+  CHECK(UserPhrasePriorsNeedMigration(db->connection(), "userdb.user_unigrams"));
+  // a missing table is nothing to move, not an error
+  CHECK(!UserPhrasePriorsNeedMigration(db->connection(), "userdb.no_such_table"));
 
   delete db;
   remove(path.c_str());
