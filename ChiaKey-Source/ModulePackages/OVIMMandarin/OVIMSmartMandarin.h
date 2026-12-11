@@ -596,6 +596,9 @@ class OVIMSmartMandarin : public OVInputMethod {
   virtual void saveConfig(OVKeyValueMap* moduleConfig,
                           OVLoaderService* loaderService);
 
+  // see LanguageModel::hasUnsavedLearning()
+  bool hasUnsavedLearning() { return m_LM && m_LM->hasUnsavedLearning(); }
+
  protected:
   friend class OVIMSmartMandarinContext;
 

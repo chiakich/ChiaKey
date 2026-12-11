@@ -937,6 +937,15 @@ std::string Runtime::userCannedMessagesPath() const {
   return path;
 }
 
+bool Runtime::hasUnsavedLearning() const {
+  // the engines' mutex: a save in progress finishes before this looks
+  std::lock_guard<std::recursive_mutex> lock(impl_->mutex);
+  // one never loaded learned nothing, and loading it here would open the lexicon
+  auto* smart = dynamic_cast<OpenVanilla::OVIMSmartMandarin*>(
+      impl_->loader->loadedModuleWithName(OVIMSMARTMANDARIN_IDENTIFIER));
+  return smart && smart->hasUnsavedLearning();
+}
+
 void Runtime::reloadUserPhrases() {
   std::lock_guard<std::recursive_mutex> lock(impl_->mutex);
   // loadConfig flushes the query cache and reloads the learning caches

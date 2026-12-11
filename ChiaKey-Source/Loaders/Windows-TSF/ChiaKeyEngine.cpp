@@ -316,6 +316,10 @@ struct RuntimeHolder {
     std::string pendingPackageState;
     std::string lexiconDatabasePath;
     bool explicitPaths = false;
+    // what InitializeRuntime() was given, to open the runtime again after it was let go
+    ChiaKey::RuntimePaths explicitRuntimePaths;
+    // EngineSessions alive in this process; the last one to end lets the runtime go
+    int liveSessions = 0;
 };
 
 // leaked on purpose: no teardown under the loader lock; each Engine saves its own learning
@@ -506,8 +510,14 @@ std::shared_ptr<ChiaKey::Runtime> CreateDefaultRuntime(std::string* writablePath
 std::shared_ptr<ChiaKey::Runtime> SharedRuntime(bool throttled = false) {
     RuntimeHolder& holder = Holder();
     std::lock_guard<std::mutex> lock(holder.mutex);
-    // a failed attempt is retried on the next activation, e.g. after install
-    if (!holder.runtime) {
+    // a failed attempt is retried on the next activation, e.g. after install;
+    // so is one let go when its last session ended
+    if (!holder.runtime && holder.explicitPaths) {
+        std::string error;
+        AdoptLocked(holder, CreateRuntime(holder.explicitRuntimePaths, &error, false),
+                    holder.explicitRuntimePaths.writablePath, false);
+        if (!holder.runtime) Trace("Runtime::Create (explicit paths) failed: %s", error.c_str());
+    } else if (!holder.runtime) {
         std::string writablePath;
         bool privateFallback = false;
         auto runtime = CreateDefaultRuntime(&writablePath, &privateFallback);
@@ -900,7 +910,14 @@ bool InitializeRuntime(const ChiaKey::RuntimePaths& paths, std::string* errorMes
     std::lock_guard<std::mutex> lock(holder.mutex);
     if (holder.runtime) return true;
     holder.explicitPaths = true;
+    holder.explicitRuntimePaths = paths;
     AdoptLocked(holder, CreateRuntime(paths, errorMessage, false), paths.writablePath, false);
+    return holder.runtime != nullptr;
+}
+
+bool RuntimeLoaded() {
+    RuntimeHolder& holder = Holder();
+    std::lock_guard<std::mutex> lock(holder.mutex);
     return holder.runtime != nullptr;
 }
 
@@ -1055,14 +1072,57 @@ std::vector<std::pair<std::string, std::wstring>> InputMethods() {
     return result;
 }
 
-std::unique_ptr<EngineSession> EngineSession::Create() {
-    std::unique_ptr<ChiaKey::Engine> engine;
-    if (const auto runtime = SharedRuntime()) {
-        std::string error;
-        engine = runtime->createEngine(&error);
-        if (!engine) Trace("createEngine failed: %s", error.c_str());
+void SessionStarted() {
+    RuntimeHolder& holder = Holder();
+    std::lock_guard<std::mutex> lock(holder.mutex);
+    ++holder.liveSessions;
+}
+
+// An app that switched to another input method, or closed its last text
+// window, has no use for the runtime: its lexicon caches (16 MB of SQLite
+// pages each, before any cap) would stay in the app until it exits. The next
+// activation opens a new one, as the first did (about 60 ms on the V2 lexicon).
+// Kept while it holds learning a save could not write yet, which ending it
+// would lose; the next session to end tries again.
+void SessionEnded() {
+    std::shared_ptr<ChiaKey::Runtime> released;
+    {
+        RuntimeHolder& holder = Holder();
+        std::lock_guard<std::mutex> lock(holder.mutex);
+        if (--holder.liveSessions > 0 || !holder.runtime) return;
+        if (holder.runtime->hasUnsavedLearning()) {
+            Trace("Runtime kept after the last session: learning not yet saved");
+            return;
+        }
+        released = std::move(holder.runtime);
     }
-    return std::unique_ptr<EngineSession>(new EngineSession(std::move(engine)));
+    // Outside the lock: ending it saves once more and closes the databases,
+    // and a session starting meanwhile builds its own runtime, as a package
+    // switch does.
+    released.reset();
+}
+
+std::unique_ptr<EngineSession> EngineSession::Create() {
+    SessionStarted();
+    try {
+        std::unique_ptr<ChiaKey::Engine> engine;
+        if (const auto runtime = SharedRuntime()) {
+            std::string error;
+            engine = runtime->createEngine(&error);
+            if (!engine) Trace("createEngine failed: %s", error.c_str());
+        }
+        return std::unique_ptr<EngineSession>(new EngineSession(std::move(engine)));
+    } catch (...) {
+        // a count left one too high would keep the runtime for good
+        SessionEnded();
+        throw;
+    }
+}
+
+EngineSession::~EngineSession() {
+    // the engine saves its learning as it ends, before the runtime may go
+    engine_.reset();
+    SessionEnded();
 }
 
 bool EngineSession::hasComposition() const { return engine_ && engine_->isComposing(); }

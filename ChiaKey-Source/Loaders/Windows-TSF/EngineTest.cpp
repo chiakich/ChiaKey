@@ -429,11 +429,14 @@ void TestGenericInputMethods() {
           "Cangjie hapi gives 的");
     session.reset();
 
+    // The session ending let the runtime go, so this one is new and follows
+    // the UI language TestSettings left: %ename in English, %cname otherwise.
     const auto methods = InputMethods();
-    const bool userTable = std::any_of(methods.begin(), methods.end(), [](const auto& method) {
-        return method.first == "Generic-test-cin" && method.second == L"測試";
+    const std::wstring tableName = CurrentFrontendSettings().uiLanguage == "en" ? L"TestTable" : L"測試";
+    const bool userTable = std::any_of(methods.begin(), methods.end(), [&](const auto& method) {
+        return method.first == "Generic-test-cin" && method.second == tableName;
     });
-    Check(userTable, "a .cin under Tables/Generic is listed with its %cname");
+    Check(userTable, "a .cin under Tables/Generic is listed with its name for the UI language");
     Check(SelectInputMethod("Generic-test-cin"), "the user table can be selected");
     session = EngineSession::Create();
     Type(*session, "ab");
@@ -863,6 +866,43 @@ void TestPhraseCompletion() {
     Check(!result.candidatesVisible, "disabled completion leaves normal composition");
 }
 
+// An app's last session lets the runtime and its lexicon caches go, unless
+// learning is still waiting for a save.
+void TestRuntimeLetGo(const std::string& writable) {
+    std::unique_ptr<EngineSession> first = EngineSession::Create();
+    std::unique_ptr<EngineSession> second = EngineSession::Create();
+    Check(RuntimeLoaded(), "a session holds the runtime");
+    first.reset();
+    Check(RuntimeLoaded(), "the runtime stays while another session lives");
+    second.reset();
+    Check(!RuntimeLoaded(), "the last session ending lets the runtime go");
+
+    std::unique_ptr<EngineSession> session = EngineSession::Create();
+    Check(session && session->ready() && RuntimeLoaded(), "the next session opens a runtime again");
+    if (!session || !session->ready()) return;
+    Type(*session, "su3cl3");
+    Check(session->handleKey(Key(VK_RIGHT)).compositionText == L"你好", "and types with it");
+    session->reset();
+
+    // the phrase editor's lock puts every learning save off
+    const std::string lock = writable + "\\SmartMandarinUserData.editing";
+    CloseHandle(CreateFileA(lock.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr));
+    Type(*session, "su3cl3");
+    const EngineResult list = session->handleKey(Key(VK_DOWN));
+    Check(list.candidatesVisible && list.candidates.size() > 1, "a candidate list to pick from");
+    KeyEvent pick;
+    pick.candidateIndex = 1;
+    session->handleKey(pick);
+    session->handleKey(Key(VK_RETURN));
+    session.reset();
+    Check(RuntimeLoaded(), "a runtime holding learning no save could write is kept");
+
+    DeleteFileA(lock.c_str());
+    session = EngineSession::Create();
+    session.reset();
+    Check(!RuntimeLoaded(), "once that learning is saved the runtime goes");
+}
+
 int main(int argc, char* argv[]) {
     if (argc == 3 && std::string(argv[1]) == "--history-child") {
         const std::string scope(argv[2]);
@@ -911,6 +951,7 @@ int main(int argc, char* argv[]) {
     TestSymbols();
     TestReverseLookup(paths);
     TestPhraseCompletion();
+    TestRuntimeLetGo(argv[2]);
     if (failures) return 1;
     std::cout << "chiakey_tsf_engine_test: OK" << std::endl;
     return 0;
