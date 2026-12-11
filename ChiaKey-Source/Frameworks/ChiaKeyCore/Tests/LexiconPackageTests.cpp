@@ -6,9 +6,12 @@
 //   LexiconPackageTests --verify <point hex> <manifest> <signature>
 #include <sqlite3.h>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #endif
 
@@ -21,6 +24,7 @@
 #include <iostream>
 #include <iterator>
 
+#include "BigramStore.h"
 #include "BigramStoreWriter.h"
 #include "LexiconPackageInternal.h"
 
@@ -1152,6 +1156,101 @@ static void TestCleanupWhileInUse(const fs::path& base) {
   CHECK(store.open());
 }
 
+// A mapping whose file and mapping handles are already closed, the state a
+// view is in once nothing but the view itself keeps the file.
+class BareView {
+ public:
+  explicit BareView(const fs::path& path) {
+#if defined(_WIN32)
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
+                              FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return;
+    HANDLE mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    if (mapping) data_ = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+    if (mapping) CloseHandle(mapping);
+    CloseHandle(file);
+#else
+    const int fd = ::open(path.c_str(), O_RDONLY);
+    if (fd < 0) return;
+    size_ = (size_t)fs::file_size(path);
+    void* data = mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (data != MAP_FAILED) data_ = data;
+    ::close(fd);
+#endif
+  }
+  ~BareView() {
+#if defined(_WIN32)
+    if (data_) UnmapViewOfFile(data_);
+#else
+    if (data_) munmap(data_, size_);
+#endif
+  }
+  bool mapped() const { return data_ != nullptr; }
+  // the first byte, so a view that outlived its file is seen to still read
+  char first() const { return *static_cast<const char*>(data_); }
+
+ private:
+  void* data_ = nullptr;
+  size_t size_ = 0;
+};
+
+// Cleanup trusts in-use.lock alone. A mapping that outlives the lock (a host
+// tearing down out of order) must at worst delay cleanup, never leave a
+// half-deleted package in packages/ or lose the current one.
+static void TestCleanupWhileMapped(const fs::path& base, bool handleOpen) {
+  Store store(base / (handleOpen ? "mapped-open" : "mapped-bare"));
+  CHECK(store.install(Version("2027.01.1")) == InstallStatus::Installed);
+  const string first = store.packages()[0];
+  const fs::path old = store.formatDirectory() / "packages" / first;
+  const fs::path oldStore = old / "bigrams.ckb";
+  std::unique_ptr<Manjusri::BigramStore> held;
+  std::unique_ptr<BareView> bare;
+  if (handleOpen) {
+    held.reset(new Manjusri::BigramStore);
+    CHECK(held->open(oldStore.u8string()));
+  } else {
+    bare.reset(new BareView(oldStore));
+    CHECK(bare->mapped());
+  }
+
+  // installing the next one runs a cleanup with the mapping still alive
+  CHECK(store.install(Version("2027.02.1")) == InstallStatus::Installed);
+  const vector<string> listed = store.packages();
+  const bool oldListed =
+      std::find(listed.begin(), listed.end(), first) != listed.end();
+  bool trashLeft = false;
+  std::error_code ec;
+  for (fs::directory_iterator it(store.formatDirectory() / "staging", ec), end;
+       !ec && it != end; it.increment(ec))
+    trashLeft = true;
+  std::cout << "mapped bigrams.ckb, "
+            << (handleOpen ? "handle open" : "handles closed")
+            << ": old package " << (oldListed ? "stayed in packages/" : "retired")
+            << (trashLeft ? ", trash left in staging/" : "") << std::endl;
+  // all or nothing: a package left listed has every file it had
+  if (oldListed) {
+    CHECK(fs::exists(oldStore));
+    CHECK(fs::exists(old / "lexicon.db"));
+    CHECK(fs::exists(old / kManifestName));
+  }
+  {
+    std::unique_ptr<ActivePackage> current = store.open();
+    CHECK(current && current->manifest().version == "2027.02.1");
+  }
+  if (bare && bare->mapped()) CHECK(bare->first() == 'C');
+  if (held) CHECK(held->entryCount() > 0);
+
+  held.reset();
+  bare.reset();
+  {
+    std::unique_ptr<Installer> installer = store.acquire();
+    installer->cleanup(0);
+  }
+  CHECK(store.packages().size() == 1);
+  CHECK(fs::is_empty(store.formatDirectory() / "staging"));
+}
+
 static void TestDevPackages(const fs::path& base) {
   Store store(base / "dev");
   string error;
@@ -1350,6 +1449,8 @@ int main(int argc, char** argv) {
   TestDamagedPackages(base);
   TestInterruptedInstalls(base);
   TestCleanupWhileInUse(base);
+  TestCleanupWhileMapped(base, true);
+  TestCleanupWhileMapped(base, false);
   TestDevPackages(base);
   TestFormatDirectories(base);
   TestRandomDamage(base);
