@@ -460,10 +460,16 @@ static void TestPlatformSignature() {
 
   trust.revokedKeyIDs.push_back("kat");
   CHECK(!VerifyManifestSignature(message, signature, trust, 0, &keyID));
+  CHECK(!VerifyManifestSignature(message, signature, BuiltInTrustStore(), 0,
+                                 &keyID));
 #endif
 
-  // the build ships no key yet, so nothing verifies against it
-  CHECK(BuiltInTrustStore().keys.empty());
+  // the release key, and nothing the test key signed verifies against it
+  const TrustStore& builtIn = BuiltInTrustStore();
+  CHECK(builtIn.keys.size() == 1 && builtIn.keys[0].keyID == "2026a" &&
+        builtIn.keys[0].pointHex.size() == 130 &&
+        builtIn.keys[0].pointHex.compare(0, 2, "04") == 0);
+  CHECK(builtIn.revokedKeyIDs.empty());
 }
 
 // --- manifest ----------------------------------------------------------------
