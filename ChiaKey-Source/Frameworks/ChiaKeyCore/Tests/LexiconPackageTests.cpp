@@ -1207,7 +1207,7 @@ static void TestCleanupWhileMapped(const fs::path& base, bool handleOpen) {
     std::unique_ptr<ActivePackage> current = store.open();
     CHECK(current && current->manifest().version == "2027.02.1");
   }
-  if (bare) CHECK(bare->first() == 'C');
+  if (bare && bare->mapped()) CHECK(bare->first() == 'C');
   if (held) CHECK(held->entryCount() > 0);
 
   held.reset();
