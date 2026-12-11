@@ -624,11 +624,6 @@ using namespace OpenVanilla;
   }
 }
 
-- (void)_firstTimeUpdateUserData {
-  // mergeCannedMessagesData posts CVLoaderUpdateCannedMessagesNotification.
-  [self mergeCannedMessagesData];
-}
-
 - (void)_addInitializedStaticMoudlePackages {
   OVModulePackage *pkg;
   OVPathInfo pathInfo = _loaderPolicy->modulePackagePathInfoFromPath("");
@@ -887,10 +882,8 @@ using namespace OpenVanilla;
   [OpenVanillaLoader noteBootFinished:YES];
   [CVCapsLockDelayOverride applyIfEnabled:applyCapsLockDelayOverride];
 
-  // NSLog(@"scheduling");
-  [self performSelectorOnMainThread:@selector(_firstTimeUpdateUserData)
-                         withObject:nil
-                      waitUntilDone:NO];
+  // No canned-message merge here: only the symbol window reads it, and its
+  // show: merges afresh, so a boot merge only held memory nobody looked at.
 
   sleep(1);
 
@@ -1432,7 +1425,9 @@ using namespace OpenVanilla;
     shouldMerge = true;
   }
 
-  if (shouldMerge) {
+  // Until the symbol window has asked for the list there is nothing to
+  // refresh: its show: merges afresh.
+  if (shouldMerge && [_mergedCannedMessagesArray count]) {
     [self mergeCannedMessagesData];
   }
 }
