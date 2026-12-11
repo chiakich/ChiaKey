@@ -23,9 +23,11 @@
 #include <functional>
 #include <iostream>
 #include <iterator>
+#include <map>
 
 #include "BigramStore.h"
 #include "BigramStoreWriter.h"
+#include "ChiaKeyCore/LexiconDownload.h"
 #include "LexiconPackageInternal.h"
 
 using namespace ChiaKey::LexiconV2;
@@ -1419,6 +1421,394 @@ static void TestRandomDamage(const fs::path& base) {
 
 // --- main --------------------------------------------------------------------
 
+// --- download ----------------------------------------------------------------
+
+// Serves a fixed set of URLs in small pieces, so hashing spans many writes.
+class FakeFetcher : public HttpFetcher {
+ public:
+  std::map<string, string> files;
+  vector<string> requested;
+
+  bool get(const string& url, std::uint64_t maxBytes, const Sink& sink,
+           string* error) override {
+    requested.push_back(url);
+    auto found = files.find(url);
+    if (found == files.end()) {
+      *error = "HTTP 404";
+      return false;
+    }
+    const string& body = found->second;
+    for (std::size_t at = 0; at < body.size(); at += 4093) {
+      if (at + std::min<std::size_t>(4093, body.size() - at) > maxBytes) {
+        *error = "larger than expected";
+        return false;
+      }
+      if (!sink(body.data() + at, std::min<std::size_t>(4093, body.size() - at)))
+        return false;
+    }
+    return true;
+  }
+
+  FetchStatus getIfChanged(const string& url, std::uint64_t maxBytes,
+                           const Sink& sink, const Validators& sent,
+                           Validators* received, string* error) override {
+    sentValidators[url] = sent;
+    auto found = files.find(url);
+    if (found != files.end() &&
+        ((!sent.etag.empty() && sent.etag == ETag(found->second)) ||
+         (sent.etag.empty() && !sent.lastModified.empty() &&
+          sent.lastModified == LastModified(found->second)))) {
+      requested.push_back(url);
+      return FetchStatus::NotModified;
+    }
+    if (!get(url, maxBytes, sink, error)) return FetchStatus::Failed;
+    if (!dropETags) received->etag = ETag(files[url]);
+    received->lastModified = LastModified(files[url]);
+    return FetchStatus::Fetched;
+  }
+
+  static string LastModified(const string& body) {
+    return "LM " + std::to_string(std::hash<string>()(body) % 100000);
+  }
+
+  // a server that sends Last-Modified only
+  bool dropETags = false;
+
+  static string ETag(const string& body) {
+    return "\"" + std::to_string(std::hash<string>()(body)) + "\"";
+  }
+
+  bool asked(const string& prefix) const {
+    for (const string& url : requested)
+      if (url.compare(0, prefix.size(), prefix) == 0) return true;
+    return false;
+  }
+
+  std::map<string, Validators> sentValidators;
+};
+
+static const char* const c_github = "https://github.test/latest/";
+static const char* const c_release = "https://github.test/download/";
+static const char* const c_cdn = "https://cdn.test/lexicon-v2/";
+
+struct Published {
+  string manifest;
+  string signature;
+  string database;
+  string store;
+};
+
+static Published Publish(const fs::path& directory, const PackageSpec& spec) {
+  Published release;
+  release.manifest = BuildPackage(directory, spec);
+  release.signature = ReadAll(directory / kSignatureName);
+  release.database = ReadAll(directory / "lexicon.db");
+  release.store = ReadAll(directory / "bigrams.ckb");
+  return release;
+}
+
+// Puts a release where the contract says each source keeps it.
+static void Serve(FakeFetcher* fetcher, const string& version,
+                  const Published& release, bool github, bool cdn) {
+  if (github) {
+    fetcher->files[string(c_github) + "manifest-f2.json"] = release.manifest;
+    fetcher->files[string(c_github) + "manifest-f2.json.sig"] = release.signature;
+    fetcher->files[c_release + version + "/lexicon.db"] = release.database;
+    fetcher->files[c_release + version + "/bigrams.ckb"] = release.store;
+  }
+  if (cdn) {
+    fetcher->files[string(c_cdn) + "f2/manifest.json"] = release.manifest;
+    fetcher->files[string(c_cdn) + "f2/manifest.json.sig"] = release.signature;
+    fetcher->files[c_cdn + string("f2/") + version + "/lexicon.db"] =
+        release.database;
+    fetcher->files[c_cdn + string("f2/") + version + "/bigrams.ckb"] =
+        release.store;
+  }
+}
+
+static UpdateReport RunUpdate(Store* store, FakeFetcher* fetcher,
+                              vector<int> formats = vector<int>(),
+                              std::int64_t minimumInterval = 0) {
+  fetcher->requested.clear();
+  fetcher->sentValidators.clear();
+  UpdateOptions options;
+  options.minimumIntervalSeconds = minimumInterval;
+  options.installer = store->options();
+  if (!formats.empty()) options.installer.supportedFormats = formats;
+  options.fetcher = fetcher;
+  options.locations.githubLatest = c_github;
+  options.locations.githubRelease = c_release;
+  options.locations.cdn = c_cdn;
+  return UpdateLexiconPackage(options);
+}
+
+static bool StagingIsEmpty(const Store& store) {
+  std::error_code ec;
+  for (fs::directory_iterator it(store.formatDirectory() / "staging", ec), end;
+       !ec && it != end; it.increment(ec))
+    if (it->path().filename().u8string().compare(0, 6, "trash-") != 0)
+      return false;
+  return true;
+}
+
+static void TestDownload(const fs::path& base) {
+  Store store(base / "download");
+  const fs::path remote = base / "download-remote";
+  FakeFetcher fetcher;
+
+  // nothing installed: a day-old release is taken at once
+  const Published first = Publish(remote / "a", Version("2027.01.3"));
+  Serve(&fetcher, "2027.01.3", first, true, true);
+  store.now = c_published + c_day;
+  UpdateReport report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(report.version == "2027.01.3");
+  CHECK(report.manifestSource == "cdn");
+  CHECK(!report.notModified);
+  CHECK(!fetcher.asked(c_github));
+  // data files come from GitHub, so the large bytes never touch the CDN
+  CHECK(fetcher.asked(string(c_release) + "2027.01.3/lexicon.db"));
+  CHECK(!fetcher.asked(string(c_cdn) + "f2/2027.01.3/"));
+  CHECK(Contains(store.current(), "2027.01.3-"));
+  CHECK(store.open() != nullptr);
+
+  // the same release again: one request, answered 304, no signature fetched
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::UpToDate);
+  CHECK(report.notModified);
+  CHECK(fetcher.requested ==
+        vector<string>{string(c_cdn) + "f2/manifest.json"});
+
+  // a newer one, still inside the three-day gate now that one is installed
+  const Published second = Publish(remote / "b", Version("2027.01.10"));
+  fetcher.files.clear();
+  Serve(&fetcher, "2027.01.10", second, true, true);
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::TooRecent);
+  CHECK(!fetcher.asked(c_release));
+  store.now = c_published + 10 * c_day;
+
+  // the CDN's pointer is missing and GitHub's lexicon.db is damaged: GitHub
+  // supplies the manifest and the CDN that file, checked against it
+  fetcher.files.erase(string(c_cdn) + "f2/manifest.json");
+  fetcher.files[string(c_release) + "2027.01.10/lexicon.db"][100] ^= 1;
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(report.manifestSource == "github");
+  CHECK(Contains(report.log, "sha256"));
+  CHECK(fetcher.asked(string(c_release) + "2027.01.10/bigrams.ckb"));
+  CHECK(!fetcher.asked(string(c_cdn) + "f2/2027.01.10/bigrams.ckb"));
+  CHECK(Contains(store.current(), "2027.01.10-"));
+  CHECK(store.packages().size() == 1);
+
+  // a CDN pointer that lags behind is "no update"; GitHub is not asked
+  const Published lagging = Publish(remote / "c", Version("2027.01.4"));
+  const Published third = Publish(remote / "d", Version("2027.01.11"));
+  fetcher.files.clear();
+  Serve(&fetcher, "2027.01.4", lagging, false, true);
+  Serve(&fetcher, "2027.01.11", third, true, false);
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::UpToDate);
+  CHECK(!fetcher.asked(c_github));
+
+  // a forged CDN manifest is skipped for GitHub's
+  fetcher.files.clear();
+  Serve(&fetcher, "2027.01.11", third, true, true);
+  fetcher.files[string(c_cdn) + "f2/manifest.json"] =
+      Replaced(third.manifest, "2027.01.11", "2027.01.99");
+  // and a file both sources get wrong fails the round without touching
+  // current.json
+  fetcher.files[string(c_release) + "2027.01.11/bigrams.ckb"] += "x";
+  fetcher.files.erase(string(c_cdn) + "f2/2027.01.11/bigrams.ckb");
+  const string before = store.current();
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Failed);
+  CHECK(Contains(report.log, "cdn: rejected"));
+  CHECK(Contains(report.log, "larger than expected"));
+  CHECK(Contains(report.log, "HTTP 404"));
+  CHECK(store.current() == before);
+  CHECK(StagingIsEmpty(store));
+
+  // a short file is refused too
+  fetcher.files[string(c_release) + "2027.01.11/bigrams.ckb"] =
+      third.store.substr(0, third.store.size() - 1);
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Failed);
+  CHECK(Contains(report.log, "bytes"));
+  CHECK(StagingIsEmpty(store));
+
+  // with the file restored the same round installs
+  fetcher.files[string(c_release) + "2027.01.11/bigrams.ckb"] = third.store;
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(report.manifestSource == "github");
+
+  // nothing anywhere
+  fetcher.files.clear();
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Failed);
+  CHECK(Contains(store.current(), "2027.01.11-"));
+
+  // another installer at work
+  {
+    std::unique_ptr<Installer> holder = store.acquire();
+    CHECK(RunUpdate(&store, &fetcher).result == UpdateResult::Busy);
+  }
+
+  // a round that installs nothing still cleans up: a leftover package goes
+  const fs::path packages = store.formatDirectory() / "packages";
+  const string kept = store.packages()[0];
+  fs::copy(packages / kept, packages / "2027.01.1-000000000000",
+           fs::copy_options::recursive);
+  CHECK(store.packages().size() == 2);
+  Serve(&fetcher, "2027.01.11", third, true, true);
+  CHECK(RunUpdate(&store, &fetcher).result == UpdateResult::UpToDate);
+  CHECK(store.packages() == vector<string>{kept});
+
+  // a damaged install of the current version is fetched again, gate or not
+  const fs::path installedStore = packages / kept / "bigrams.ckb";
+  string damaged = ReadAll(installedStore);
+  damaged[damaged.size() / 2] ^= 1;
+  fs::permissions(installedStore, fs::perms::owner_write,
+                  fs::perm_options::add);
+  WriteAll(installedStore, damaged);
+  // (from the copy the CDN's 304 points at)
+  store.now = c_published + c_day;
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(report.notModified);
+  CHECK(ReadAll(store.formatDirectory() / "packages" / store.packages()[0] /
+                "bigrams.ckb") == third.store);
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::UpToDate);
+  store.now = c_published + 10 * c_day;
+}
+
+// The CDN pointer is fetched conditionally, its signature only when it
+// changed, and a scheduled caller checks at most once per interval.
+static void TestDownloadConditional(const fs::path& base) {
+  Store store(base / "download-conditional");
+  const fs::path remote = base / "download-conditional-remote";
+  FakeFetcher fetcher;
+  const string cdnManifest = string(c_cdn) + "f2/manifest.json";
+  const string cdnSignature = string(c_cdn) + "f2/manifest.json.sig";
+  const Published first = Publish(remote / "a", Version("2027.01.3"));
+  Serve(&fetcher, "2027.01.3", first, true, true);
+  store.now = c_published + 10 * c_day;
+
+  // the first request has nothing to send
+  UpdateReport report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(fetcher.sentValidators[cdnManifest].empty());
+
+  // the next sends what came back and gets a 304
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::UpToDate && report.notModified);
+  CHECK(fetcher.sentValidators[cdnManifest].etag ==
+        FakeFetcher::ETag(first.manifest));
+  CHECK(!fetcher.asked(cdnSignature));
+
+  // a new pointer: fetched with its signature and installed
+  const Published second = Publish(remote / "b", Version("2027.01.10"));
+  fetcher.files.clear();
+  Serve(&fetcher, "2027.01.10", second, true, true);
+  store.now = c_published + 20 * c_day;
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Installed && !report.notModified);
+  CHECK(fetcher.asked(cdnSignature));
+  CHECK(!fetcher.asked(c_github));
+
+  // caught mid-swap, the new manifest with the old signature: rejected, the
+  // round goes to GitHub, and the cached copy is not trusted again
+  const Published third = Publish(remote / "c", Version("2027.01.11"));
+  fetcher.files.clear();
+  Serve(&fetcher, "2027.01.11", third, true, true);
+  fetcher.files[cdnSignature] = second.signature;
+  store.now = c_published + 30 * c_day;
+  report = RunUpdate(&store, &fetcher);
+  CHECK(Contains(report.log, "cdn: rejected"));
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(report.manifestSource == "github");
+  fetcher.files[cdnSignature] = third.signature;
+  report = RunUpdate(&store, &fetcher);
+  CHECK(fetcher.sentValidators[cdnManifest].empty());
+  CHECK(report.result == UpdateResult::UpToDate && !report.notModified);
+
+  // at most one check per interval, and none sent while it is not due
+  report = RunUpdate(&store, &fetcher, {}, c_day);
+  CHECK(report.result == UpdateResult::NotDue);
+  CHECK(fetcher.requested.empty());
+  store.now += c_day;
+  CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::UpToDate);
+  // a failed round is not a check, but holds the next off a quarter interval
+  // so a release that fails everywhere is not re-fetched every run
+  store.now += c_day;
+  fetcher.files.clear();
+  CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::Failed);
+  Serve(&fetcher, "2027.01.11", third, true, true);
+  CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::NotDue);
+  store.now += c_day / 4;
+  CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::UpToDate);
+  // an unreadable record is no record
+  WriteAll(store.root / "update-state" / "last-check", "soon");
+  CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::NotDue);
+  store.now += c_day / 4;
+  WriteAll(store.root / "update-state" / "last-check", "soon");
+  CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::UpToDate);
+  // a clock set back does not stop checks until it catches up
+  store.now -= 5 * c_day;
+  CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::UpToDate);
+
+  // validators go back only to the URL that issued them
+  const fs::path validators = store.root / "update-state" / "f2" / "validators";
+  CHECK(RunUpdate(&store, &fetcher).notModified);
+  string saved = ReadAll(validators);
+  WriteAll(validators, Replaced(saved, c_cdn, "https://old-cdn.test/"));
+  CHECK(!RunUpdate(&store, &fetcher).notModified);
+  CHECK(fetcher.sentValidators[cdnManifest].empty());
+  // nor does a damaged validators file
+  WriteAll(validators, "\"etag-only\"\n");
+  CHECK(!RunUpdate(&store, &fetcher).notModified);
+  CHECK(fetcher.sentValidators[cdnManifest].empty());
+  // Last-Modified alone is enough for a 304
+  fetcher.dropETags = true;
+  WriteAll(validators, "");
+  CHECK(!RunUpdate(&store, &fetcher).notModified);
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.notModified && report.result == UpdateResult::UpToDate);
+  CHECK(fetcher.sentValidators[cdnManifest].etag.empty());
+  fetcher.dropETags = false;
+
+  // nothing in the user agent but the version, the platform and the format
+#if defined(_WIN32)
+  const string platform = "Windows";
+#elif defined(__APPLE__)
+  const string platform = "macOS";
+#else
+  const string platform = "other";
+#endif
+  CHECK(UserAgent("2027.1.2", 2) == "ChiaKey/2027.1.2 (" + platform + "; f2)");
+  CHECK(UserAgent("1.0\r\nX-Id: 7", 2) == "ChiaKey/1.0X-Id7 (" + platform +
+                                              "; f2)");
+  CHECK(UserAgent("", 3) == "ChiaKey/unknown (" + platform + "; f3)");
+}
+
+// A build that also reads a format nobody publishes yet keeps updating the
+// one that is published, and never drops below the format it has.
+static void TestDownloadFormats(const fs::path& base) {
+  Store store(base / "download-formats");
+  FakeFetcher fetcher;
+  const Published release =
+      Publish(base / "download-formats-remote", Version("2027.01.3"));
+  Serve(&fetcher, "2027.01.3", release, true, true);
+  UpdateReport report = RunUpdate(&store, &fetcher, {2, 3});
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(fetcher.asked(string(c_github) + "manifest-f3.json"));
+  CHECK(fetcher.asked(string(c_cdn) + "f3/manifest.json"));
+  CHECK(Contains(store.current(), "2027.01.3-"));
+  CHECK(RunUpdate(&store, &fetcher, {2, 3}).result == UpdateResult::UpToDate);
+}
+
 static int VerifyCommand(const string& pointHex, const string& manifestPath,
                          const string& signaturePath) {
   PublicKey key;
@@ -1460,6 +1850,9 @@ int main(int argc, char** argv) {
   TestDevPackages(base);
   TestFormatDirectories(base);
   TestRandomDamage(base);
+  TestDownload(base);
+  TestDownloadConditional(base);
+  TestDownloadFormats(base);
 
   if (failures) return 1;
   std::cout << "LexiconPackageTests passed." << std::endl;

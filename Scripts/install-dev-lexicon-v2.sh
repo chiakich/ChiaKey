@@ -26,8 +26,10 @@ clang++ \
   "${CORE_DEFINES[@]}" \
   "${CORE_INCLUDES[@]}" \
   "$SOURCE_DIR/Frameworks/ChiaKeyCore/Tools/LexiconPackageTool.cpp" \
+  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconDownload.cpp" \
+  "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconHttpFetcher.cpp" \
   "${CORE_SOURCES[@]}" \
-  "${CORE_LIBRARIES[@]}" \
+  "${CORE_LIBRARIES[@]}" -lcurl -framework CFNetwork \
   -o "$TMP_BASE/tool"
 
 mkdir -p "$TMP_BASE/scratch" "$LEXICON_ROOT"

@@ -151,26 +151,43 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
 `<F>` 是套件格式版本（目前為 `2`）。每個格式有自己的指標，
 這樣格式升級後，只支援舊格式的引擎仍然找得到它讀得懂的最新套件。
 
-主要來源，GitHub：
+GitHub（資料檔的主要來源，manifest 的備援）：
 
 ```text
 https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/latest/download/manifest-f<F>.json
+https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/latest/download/manifest-f<F>.json.sig
 https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/download/<version>/<name>
 ```
 
-備援，CDN：
+CDN（manifest 的主要來源，資料檔的備援；Cloudflare R2）：
 
 ```text
 https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/manifest.json
+https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/manifest.json.sig
 https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
 ```
 
-1. Release tag 必須等於 manifest 的 `version`。
+一個詞庫套件 release 的 asset：
+
+| Asset | 內容 |
+|---|---|
+| `manifest.json`、`manifest.json.sig` | 這個版本的 manifest 與簽章 |
+| `lexicon.db`、`bigrams.ckb` | manifest 列出的資料檔 |
+| `manifest-f<F>.json`、`manifest-f<F>.json.sig` | 指標，每個仍在供應的格式各一組 |
+
+1. Release tag 必須等於 manifest 的 `version`（`YYYY.MM.N`，不加前綴）。
+   資料檔的網址由 manifest 的 `version` 組出，所以 tag 不符時檔案會找不到。
 2. 兩個來源放的是位元組完全相同的檔案，包含 manifest 與簽章。
-3. 取得 manifest：先試 GitHub；連線失敗、HTTP 錯誤或簽章不符才改試 CDN。
+3. 取得 manifest：先試 CDN；連線失敗、HTTP 錯誤或簽章不符才改試 GitHub。
    簽章有效但版本不比已安裝的新，視為「沒有更新」，不再試另一個來源。
+   CDN 在前，是為了讓 Cloudflare 的請求統計能看出大約有多少安裝在用（見第 17 條）。
+   因此 CDN 指標成為實際的依據：它若落後（上傳失敗、邊緣快取），用戶端拿到
+   「簽章有效但不比較新」就不會再問 GitHub。發佈流程上傳後必須確認 CDN 的
+   `f<F>/manifest.json` 與 GitHub 指標位元組相同，不同就讓流程失敗；
+   這兩個物件不可被邊緣快取（例如上傳時設 `Cache-Control: no-cache`）。
 4. 取得資料檔：每個檔案各自先試 GitHub 再試 CDN，都以同一份已驗簽的 manifest
    比對 `size` 與 `sha256`。不會因為某個檔案下載失敗而改用另一份 manifest。
+   大檔因此平常不經過 CDN。
 5. CDN 上只有各格式的 `manifest.json` 與 `manifest.json.sig` 是可變物件，且最後才更新。
 6. 格式升級後，舊格式的指標繼續存在並停在最後一版；repo 中仍須保留該版 release。
 7. 新 repo 裡不是詞庫套件的 release（例如統計包 `stats-2026.12.11`）必須標成非 latest，
@@ -178,6 +195,42 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
    做法是標成 pre-release：`--latest=false` 在 repo 只有這一個 release 時無效，
    GitHub 仍把它當 latest（2026-12-11 在 `stats-2026.12.11` 實測，已改為 pre-release）。
 8. V2 不得寫入 V1 的 CDN 路徑 `/chiakey/lexicon/`，也不得發到舊 repo。
+9. 指標是位元組完全相同的副本：本身格式的 `manifest-f<F>.json` 與 `.sig` 等於同一個
+   release 的 `manifest.json` 與 `.sig`。最新 release 也要帶著每個舊格式的指標，
+   內容是該格式最後一版的 manifest 與簽章；它指向的資料檔留在原本那個 release。
+10. Release 先以草稿建立，所有 asset 上傳完才發佈並標成 latest，
+    因此 latest 不會指向缺檔的 release。被任何指標指到的 release 不得刪除。
+11. CDN 上 manifest 與簽章無法同時替換：用戶端若剛好拿到新舊不一的一組，
+    驗簽失敗，這一輪視為失敗，下一輪重試。所以先換簽章或先換 manifest 都可以，
+    但兩者之間不要隔太久。
+12. 用戶端只走 https（轉址也是），manifest 上限 64 KB、簽章上限 1 KB（與安裝檢查相同），
+    資料檔的上限是 manifest 的 `size`；超過立即中斷。資料檔邊下載邊算 SHA-256。
+13. 用戶端從不列舉 release，也不讀 GitHub API，只用上面固定的網址；
+    非套件的 release（例如 `stats-*`）因此不會被當成套件。
+14. CDN 的 manifest 以條件式請求取得：用戶端把最後一次從 CDN 拿到並驗簽通過的
+    manifest、簽章與回應的 `ETag`／`Last-Modified` 存在根目錄的 `update-state/f<F>/`，
+    下次只對同一個網址帶 `If-None-Match`／`If-Modified-Since`（驗證值檔記著網址，
+    換了 CDN 位置就改為無條件請求）。回 304 時用存下的那一份重新驗簽與判斷
+    （所以「簽章有效但不比較新」仍是「沒有更新」，損壞的安裝也照樣修復），不抓簽章；
+    回 200 才抓簽章。這一份驗簽失敗就丟掉驗證值，下次改為無條件請求。
+    R2 會回 `ETag` 與 `Last-Modified`，也會回 304。
+15. 一輪裡每個來源最多問一次，不重試：CDN 失敗後改問 GitHub 可以，但不會再問一次 CDN。
+16. 檢查只由排程執行的 `LexiconPackageTool update --min-interval 秒 --max-delay 秒`
+    發出，輸入法行程（包括 Windows 上載入每個 App 的 TSF DLL）從不自己檢查，
+    否則請求數會隨開啟的 App 數膨脹。`--min-interval`（建議 72000，20 小時）內
+    已完成過一次檢查就不送任何請求；完成指的是得到「已安裝／沒有更新／還太新」。
+    失敗的一輪不算完成，但送出過請求的任何一輪都會讓下一輪至少等 `--min-interval`
+    的四分之一（`update-state/last-attempt`），所以一個在所有機器上都裝不起來的版本
+    不會在每次排程都被重新下載。時鐘倒退時照常檢查。數值不是純數字時工具拒絕執行，
+    以免排程打錯字等於關掉節流。`--max-delay`
+    （建議 3600）是送出前隨機等待的上限，讓同時登入或同一整點觸發的機器錯開；
+    節流檢查在等待之前，所以沒到期時不等。最後檢查時間存在 `update-state/last-check`。
+17. User-Agent 是 `ChiaKey/<App 版本> (<macOS|Windows>; f<F>)`，F 是支援的最高格式。
+    不送機器 ID、使用者 ID 或任何能區分機器的值，也沒有計數端點、Worker 或遙測：
+    安裝數只能從 Cloudflare 對 `f<F>/manifest.json` 的請求統計（200 加 304）粗估，
+    約等於每天有在檢查的安裝數。注意：根目錄是每個使用者一份，所以數的是使用者帳號
+    而非機器；支援尚未發佈格式的版本會對那個格式的路徑多送一個 404，統計要按路徑與
+    狀態碼篩選。`ETag` 會被送回同一個 CDN，這是條件式請求本身的性質，不額外帶任何識別值。
 
 ## 本機安裝（草案）
 
@@ -205,6 +258,12 @@ LexiconV2/
     last-used
     staging/
       <每次安裝一個隨機名稱的子目錄>
+  update-state/
+    last-check
+    f2/
+      manifest.json
+      manifest.json.sig
+      validators
   install.lock
 ```
 
@@ -341,9 +400,18 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
 1. 內建公鑰表只有 `2026a`（2026-12-11 加入；私鑰在 ChiaKey-Lexicon-V2 的
    `LEXICON_SIGNING_KEY` secret，公鑰也在該 repo 的 `keys/2026a.pub`）。還沒有備用金鑰：
    `2026a` 一旦撤銷，要等發新版 app 才能再收到新套件。
-2. 沒有下載程式。寫下載程式時應邊寫入 staging 邊計算 SHA-256，省掉安裝時再讀一次整個檔案。
-   SHA-256 在 macOS 與 Windows 使用平台實作（CommonCrypto、CNG），其他平台用內建的實作。
-   probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
+2. 下載程式已有：`ChiaKeyCore/LexiconDownload.h` 的 `UpdateLexiconPackage` 依上面
+   「發佈位置」跑完一輪（manifest 先 CDN、資料檔先 GitHub，驗簽、下載、安裝、清理），網路層由
+   `CreatePlatformFetcher` 提供（Windows 為 WinHTTP，其他平台為系統的 libcurl），
+   放在 `chiakey_lexicon_download`，引擎不連結它。命令列入口是
+   `LexiconPackageTool update --root DIR --resources DIR --scratch DIR`
+   （CMake 目標 `chiakey_lexicon_package_tool`）：裝好回 0，沒有更新或還太新回 3，
+   另一個安裝者在跑回 4，失敗回 1；在 macOS 上裝好後發出 `LexiconPackageDidChange`。
+   流程測試在 `Scripts/test-lexicon-package.sh`，以假的網路層涵蓋兩個來源的各種失敗、
+   條件式請求與節流。工具本身已有每日節流與隨機延遲（第 16 條）；
+   尚未接上：macOS 定時執行這個工具（例如 LaunchAgent，每幾小時一次，靠
+   `--min-interval` 收斂成一天一次）、Windows 更新程式附帶並以排程工作執行它，
+   兩者都要傳 `--app-version`。probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
    `CreateEngineProbeRunner`）：以 `RuntimePaths::stagedPackageLexiconPath` 讓真引擎
    直接載入 staging 中的套件，逐筆輸入 `keys` 並比對組字結果；沒有任何 probe 的
    manifest 視為失敗。它使用獨立的暫存目錄，不碰使用者的學習資料。

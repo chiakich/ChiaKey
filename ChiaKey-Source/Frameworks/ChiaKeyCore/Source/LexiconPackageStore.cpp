@@ -590,6 +590,29 @@ bool VerifyLexiconDatabase(const fs::path& path, const std::string& pairingHex,
 
 // Exactly the manifest, its signature and the listed files, each a regular
 // file of the listed size and hash. Nothing unlisted may ride into packages/.
+}  // namespace
+
+bool FilesMatchManifest(const fs::path& directory, const Manifest& manifest,
+                        std::string* error) {
+  for (std::size_t i = 0; i < manifest.files.size(); ++i) {
+    const ManifestFile& file = manifest.files[i];
+    const fs::path path = directory / ToPath(file.name);
+    if (!FileSizeIs(path, file.size))
+      return Fail(error, file.name + ": missing or wrong size");
+    std::string hex;
+    if (!HashFile(path, &hex)) return Fail(error, file.name + ": cannot read");
+    if (hex != file.sha256) return Fail(error, file.name + ": sha256 mismatch");
+  }
+  return true;
+}
+
+bool FilesMatchManifest(const std::string& directory, const Manifest& manifest,
+                        std::string* error) {
+  return FilesMatchManifest(ToPath(directory), manifest, error);
+}
+
+namespace {
+
 bool VerifyPackageFiles(const fs::path& directory, const Manifest& manifest,
                         std::string* error) {
   const std::vector<std::string> present = ListDirectory(directory);
@@ -601,17 +624,7 @@ bool VerifyPackageFiles(const fs::path& directory, const Manifest& manifest,
     if (!listed || !IsRegularFile(directory / ToPath(name)))
       return Fail(error, "unexpected file in package: " + name);
   }
-
-  for (std::size_t i = 0; i < manifest.files.size(); ++i) {
-    const ManifestFile& file = manifest.files[i];
-    const fs::path path = directory / ToPath(file.name);
-    if (!FileSizeIs(path, file.size))
-      return Fail(error, file.name + ": missing or wrong size");
-    std::string hex;
-    if (!HashFile(path, &hex)) return Fail(error, file.name + ": cannot read");
-    if (hex != file.sha256) return Fail(error, file.name + ": sha256 mismatch");
-  }
-  return true;
+  return FilesMatchManifest(directory, manifest, error);
 }
 
 // bigrams.ckb in full, the SQLite sanity checks, and the pairing between them.
@@ -1104,8 +1117,12 @@ InstallStatus Installer::Impl::install(const std::string& stagingDirectory,
 
   std::string current;
   const bool isCurrent = ReadCurrent(directory, &current) && current == name;
+  // hashes as well as sizes: a same-size damaged file is why a downloader
+  // installs the current version again
+  std::string damage;
   if (isCurrent &&
-      LoadInstalledPackage(directory, format, name, nullptr, nullptr))
+      LoadInstalledPackage(directory, format, name, nullptr, nullptr) &&
+      FilesMatchManifest(packages / ToPath(name), manifest, &damage))
     return InstallStatus::AlreadyInstalled;
   // a leftover or damaged directory of the same name is in the way
   if (!retire(format, name))
