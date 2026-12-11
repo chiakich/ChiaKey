@@ -75,8 +75,6 @@ class Node {
   // supplied, not against m_unigramCurrents, because adjustScoreWithSelection()
   // has already moved any learned pick to the front of that vector.
   bool isTextLexiconFirstCandidate(const string& text) const;
-  // adjustScoreWithSelection() moved the user's pick to the front
-  bool hasLearnedSelection() const { return m_hasLearnedSelection; }
 
   void adjustScoreWithSelection(const string& currentText);
   // adjustScoreWithSelection() confined to the paths that arrive from one of

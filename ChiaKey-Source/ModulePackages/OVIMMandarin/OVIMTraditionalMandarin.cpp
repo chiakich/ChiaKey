@@ -28,6 +28,7 @@
 
 #include "OVIMTraditionalMandarin.h"
 
+#include "OVIMMandarinCandidateOrder.h"
 #include "OVIMMandarinKeyUtils.h"
 
 namespace OpenVanilla {
@@ -83,6 +84,15 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
     OVTextBuffer* readingText, OVTextBuffer* composingText,
     OVCandidateService* candidateService, OVLoaderService* loaderService) {
   vector<string> rawResults = dataTable->valuesForKey(queryString);
+  if (dataTable == m_module->m_BPMFTable && !m_readingBuffer.isEmpty()) {
+    OVSQLiteDatabaseService* lexicon = dynamic_cast<OVSQLiteDatabaseService*>(
+        loaderService->SQLiteDatabaseService());
+    // the lexicon and the learning tables key readings in absolute order
+    if (lexicon)
+      OVIMMandarinOrderReadingCandidates(
+          lexicon->connection(), m_readingBuffer.absoluteOrderQueryString(),
+          &rawResults);
+  }
 
   // now we filter out the characters/strings not supported by the current
   // encoding

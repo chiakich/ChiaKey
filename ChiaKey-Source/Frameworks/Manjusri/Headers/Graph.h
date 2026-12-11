@@ -7,8 +7,6 @@ file for terms.
 #ifndef Graph_h
 #define Graph_h
 
-#include <climits>
-
 #include "Node.h"
 
 namespace Manjusri {
@@ -80,13 +78,6 @@ struct AnnotatedCandidate {
   CandidateOrigin origin;
 };
 typedef vector<AnnotatedCandidate> AnnotatedCandidateVector;
-
-struct RankedCandidateCompare {
-  bool operator()(const pair<pair<int, size_t>, AnnotatedCandidate>& a,
-                  const pair<pair<int, size_t>, AnnotatedCandidate>& b) const {
-    return a.first < b.first;
-  }
-};
 
 const string PathAsString(const Path& path);
 
@@ -318,9 +309,6 @@ class Graph {
                                                bool cursorAtEndOfBlock) const;
   void annotateNode(NodeSet::const_iterator node, const string& previous,
                     set<string>& seen, AnnotatedCandidateVector& results) const;
-  void orderSingleCharacters(NodeSet::const_iterator node,
-                             AnnotatedCandidateVector& results,
-                             size_t first) const;
 
   LanguageModel* m_LM;
 
@@ -824,7 +812,6 @@ inline void Graph::annotateNode(NodeSet::const_iterator node,
   // the node-relative index candidatesAtIndex reports
   const vector<pair<string, bool> > ordered =
       (*node).candidatesForContext(previous);
-  const size_t first = results.size();
   for (vector<pair<string, bool> >::const_iterator citer = ordered.begin();
        citer != ordered.end(); ++citer) {
     if (seen.insert((*citer).first).second)
@@ -832,33 +819,6 @@ inline void Graph::annotateNode(NodeSet::const_iterator node,
           (*citer).first, (size_t)(citer - ordered.begin()), node,
           (*citer).second ? kCandidateOriginBigram : kCandidateOriginUnigram));
   }
-  orderSingleCharacters(node, results, first);
-}
-
-// Only the menu is reordered; indexInNode keeps pointing into candidates(),
-// whose probability order the walk relies on.
-inline void Graph::orderSingleCharacters(NodeSet::const_iterator node,
-                                         AnnotatedCandidateVector& results,
-                                         size_t first) const {
-  if (!m_LM || (*node).location().second != 1) return;
-  const map<string, int> ranks = m_LM->singleCharacterOrder((*node).queryString());
-  if (ranks.empty()) return;
-
-  // a pick the user taught this reading stays where learning put it
-  if ((*node).hasLearnedSelection() && first < results.size() &&
-      results[first].indexInNode == 0)
-    ++first;
-  if (results.size() - first < 2) return;
-
-  vector<pair<pair<int, size_t>, AnnotatedCandidate> > keyed;
-  for (size_t i = first; i < results.size(); ++i) {
-    map<string, int>::const_iterator r = ranks.find(results[i].text);
-    // unranked candidates follow the ranked ones, in their current order
-    const int rank = r == ranks.end() ? INT_MAX : (*r).second;
-    keyed.push_back(make_pair(make_pair(rank, i), results[i]));
-  }
-  sort(keyed.begin(), keyed.end(), RankedCandidateCompare());
-  for (size_t i = 0; i < keyed.size(); ++i) results[first + i] = keyed[i].second;
 }
 
 inline AnnotatedCandidateVector Graph::annotatedCandidatesAtIndex(

@@ -347,6 +347,67 @@ int RunPhraseCompletionSmoke(const std::string& repoRoot,
   return 0;
 }
 
+// Traditional Mandarin follows the lexicon's single_char_order; without the
+// table it keeps the Mandarin-bpmf-cin order.
+int RunTraditionalOrderSmoke(const std::string& repoRoot,
+                             const std::string& writableDir,
+                             const std::string& lexiconDatabasePath) {
+  const auto firstCandidate = [&](const std::string& lexicon,
+                                  const std::string& writable,
+                                  std::string* first) {
+    ChiaKey::RuntimePaths paths;
+    paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+    paths.writablePath = writable;
+    paths.lexiconDatabasePath = lexicon;
+    std::string error;
+    auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+    if (!engine) return Fail("traditional order engine: " + error);
+    engine->runtime()->setPrimaryInputMethod(
+        ChiaKey::Runtime::TraditionalMandarinIdentifier());
+    engine->reset();
+    // ㄧˋ (standard keyboard)
+    for (char key : std::string("u4")) engine->handleAsciiKey(key);
+    const auto state = engine->snapshot();
+    engine->runtime()->setPrimaryInputMethod(
+        ChiaKey::Runtime::SmartMandarinIdentifier());
+    if (!state.candidateState.visible || state.candidateState.candidates.empty())
+      return Fail("Traditional Mandarin showed no candidates for ㄧˋ");
+    *first = state.candidateState.candidates.front();
+    return 0;
+  };
+
+  std::string first;
+  if (int result = firstCandidate(lexiconDatabasePath,
+                                  writableDir + "/order-plain", &first))
+    return result;
+  if (first == "意")
+    return Fail("意 already leads ㄧˋ, so the order check proves nothing");
+
+  const std::string ordered = writableDir + "/order-lexicon.db";
+  {
+    std::ifstream in(lexiconDatabasePath.c_str(), std::ios::binary);
+    std::ofstream out(ordered.c_str(), std::ios::binary | std::ios::trunc);
+    out << in.rdbuf();
+  }
+  sqlite3* db = nullptr;
+  const bool made =
+      sqlite3_open(ordered.c_str(), &db) == SQLITE_OK &&
+      sqlite3_exec(db,
+                   "CREATE TABLE single_char_order (qstring TEXT, current "
+                   "TEXT, rank INTEGER, PRIMARY KEY(qstring, current));"
+                   "INSERT INTO single_char_order VALUES('5_', '意', 0);",
+                   nullptr, nullptr, nullptr) == SQLITE_OK;
+  sqlite3_close(db);
+  if (!made) return Fail("could not add single_char_order to a lexicon copy");
+
+  if (int result = firstCandidate(ordered, writableDir + "/order-ranked", &first))
+    return result;
+  std::remove(ordered.c_str());
+  if (first != "意")
+    return Fail("Traditional Mandarin ignored single_char_order, first: " + first);
+  return 0;
+}
+
 int RunBacktickPrefixSmoke(const std::string& repoRoot,
                            const std::string& writableDir,
                            const std::string& lexiconDatabasePath) {
@@ -2240,6 +2301,9 @@ int main(int argc, char* argv[]) {
   const std::string lexiconDatabasePath = argv[3];
 
   if (int result = RunPhraseCompletionSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result =
+          RunTraditionalOrderSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
   if (int result =
           RunCandidateExpansionSmoke(repoRoot, writableDir, lexiconDatabasePath))

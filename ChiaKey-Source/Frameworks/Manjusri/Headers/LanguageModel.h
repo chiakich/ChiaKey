@@ -495,11 +495,6 @@ class LanguageModel {
   // together. False for a V1 lexicon, which keeps its bigrams in SQLite.
   virtual bool openPairedBigramStore(string* error = 0);
   const LexiconParameters& lexiconParameters() const { return m_parameters; }
-
-  // Display rank of each single-character candidate of a one-syllable reading,
-  // from the optional single_char_order table; empty without one. Display
-  // only: the walk keeps scoring by probability.
-  map<string, int> singleCharacterOrder(const string& qstring);
   virtual const UnigramVector findUnigrams(const string& queryString,
                                            bool withExternalData = true,
                                            StringFilter* filter = 0);
@@ -687,7 +682,6 @@ class LanguageModel {
   bool m_cfgUseUserCandidateOverrideCache;
 
   OVSQLiteStatementRef m_selectBigram;
-  OVSQLiteStatementRef m_selectSingleCharacterOrder;
   OVSQLiteStatementRef m_selectUnigram;
   OVSQLiteStatementRef m_insertUserUnigram;
 
@@ -1447,19 +1441,6 @@ inline const string LanguageModel::fetchCachedContextOverrideSelection(
   return string();
 }
 
-inline map<string, int> LanguageModel::singleCharacterOrder(
-    const string& qstring) {
-  map<string, int> ranks;
-  if (!m_selectSingleCharacterOrder) return ranks;
-  m_selectSingleCharacterOrder->reset();
-  m_selectSingleCharacterOrder->bindTextToColumn(qstring, 1);
-  while (m_selectSingleCharacterOrder->step() == SQLITE_ROW) {
-    const char* text = m_selectSingleCharacterOrder->textOfColumn(0);
-    if (text) ranks[text] = m_selectSingleCharacterOrder->intOfColumn(1);
-  }
-  return ranks;
-}
-
 inline bool LanguageModel::overrideGeneralizesAcrossContexts(
     const string& qstring) {
   map<string, size_t>::iterator iter = m_overrideContextBreadth.find(qstring);
@@ -1514,9 +1495,6 @@ inline LanguageModel::LanguageModel(
         "INSERT INTO userdb.user_unigrams VALUES(?, ?, ?, ?)");
 
   m_selectBigram = m_connection->prepare("SELECT * FROM bigrams WHERE qstring = ?" /* " ORDER BY previous, probability DESC" */);
-  // null when the lexicon has no such table
-  m_selectSingleCharacterOrder = m_connection->prepare(
-      "SELECT current, rank FROM main.single_char_order WHERE qstring = ?");
 
   string selectUnigramCommand;
   if (m_cfgUseUserTable) {
@@ -1556,7 +1534,6 @@ inline LanguageModel::~LanguageModel() {
   // Members would otherwise be released after the delete below.
   m_selectUnigram.reset();
   m_selectBigram.reset();
-  m_selectSingleCharacterOrder.reset();
   m_insertUserUnigram.reset();
 
   if (m_ownsDBConnection) delete m_connection;
