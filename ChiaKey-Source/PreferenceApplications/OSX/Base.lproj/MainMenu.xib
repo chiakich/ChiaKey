@@ -622,15 +622,15 @@
             <rect key="frame" x="0.0" y="0.0" width="480" height="399"/>
             <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
             <subviews>
-                <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="learningPausedCheckbox">
+                <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="smartLearningCheckbox">
                     <rect key="frame" x="150" y="98" width="312" height="18"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                    <buttonCell key="cell" type="check" title="Pause learning (keeps what is learned)" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="learningPausedCheckboxCell">
+                    <buttonCell key="cell" type="check" title="Smart learning" bezelStyle="regularSquare" imagePosition="leading" alignment="left" state="on" inset="2" id="smartLearningCheckboxCell">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                         <font key="font" metaFont="system"/>
                     </buttonCell>
                     <connections>
-                        <action selector="writePreference:" target="808" id="learningPausedCheckboxAction"/>
+                        <action selector="writePreference:" target="808" id="smartLearningCheckboxAction"/>
                     </connections>
                 </button>
                 <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="backtickPunctuationCheckbox">
@@ -1641,7 +1641,7 @@
                 <outlet property="_selectionKeyComboBox" destination="866" id="962"/>
                 <outlet property="_shiftKeyAlwaysCommitUppercaseCharactersCheckBox" destination="shiftUppercaseCheckbox" id="shiftUppercaseCheckboxOutlet"/>
                 <outlet property="_backtickPunctuationPrefixCheckBox" destination="backtickPunctuationCheckbox" id="backtickPunctuationCheckboxOutlet"/>
-                <outlet property="_learningPausedCheckBox" destination="learningPausedCheckbox" id="learningPausedCheckboxOutlet"/>
+                <outlet property="_smartLearningCheckBox" destination="smartLearningCheckbox" id="smartLearningCheckboxOutlet"/>
                 <outlet property="_showCandidateListWithSpaceCheckBox" destination="787" id="960"/>
                 <outlet property="_useCharactersSupportedByEncodingCheckBox" destination="793" id="958"/>
             </connections>

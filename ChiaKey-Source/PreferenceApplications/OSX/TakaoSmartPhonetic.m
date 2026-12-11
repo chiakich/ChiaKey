@@ -53,8 +53,9 @@ file for terms.
 
   NSString *learningPaused =
       [_phoneticDictionary valueForKey:@"LearningPaused"];
-  [_learningPausedCheckBox
-      setIntValue:[learningPaused isEqualToString:@"true"] ? 1 : 0];
+  // the checkbox shows learning on, the plist keeps the pause flag
+  [_smartLearningCheckBox
+      setIntValue:[learningPaused isEqualToString:@"true"] ? 0 : 1];
 
   NSString *candidateCursorAtEndOfTargetBlock =
       [_phoneticDictionary valueForKey:@"CandidateCursorAtEndOfTargetBlock"];
@@ -144,7 +145,7 @@ file for terms.
         forKey:@"BacktickPunctuationPrefix"];
 
   [_phoneticDictionary
-      setValue:[_learningPausedCheckBox intValue] ? @"true" : @"false"
+      setValue:[_smartLearningCheckBox intValue] ? @"false" : @"true"
         forKey:@"LearningPaused"];
 
   if ([[_candidateCursorAtEndOfTargetBlockMatrix selectedCell] tag])
