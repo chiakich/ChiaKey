@@ -66,6 +66,8 @@ struct EngineConfig {
   bool shiftKeyAlwaysCommitUppercaseCharacters = false;
   // ` then a punctuation key types its full-width form, as in MS New Phonetic
   bool backtickPunctuationPrefix = false;
+  // picks stop teaching Smart Mandarin; what it already learned still applies
+  bool learningPaused = false;
   std::size_t composingTextBufferSize = 20;
 };
 

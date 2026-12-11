@@ -393,11 +393,14 @@ void TestSettings(const std::string& writableDir) {
     Check(config.keyboardLayout == "Standard" && config.showCandidateListWithSpace,
           "a missing key falls back to the config passed in");
     Check(!config.backtickPunctuationPrefix, "the ` punctuation prefix defaults off");
+    Check(!config.learningPaused, "learning is on by default");
 
     WritePlist(preferences + "\\SmartMandarin.plist",
-               Entry("KeyboardLayout", "Standard") + Entry("BacktickPunctuationPrefix", "true"));
+               Entry("KeyboardLayout", "Standard") + Entry("BacktickPunctuationPrefix", "true") +
+                   Entry("LearningPaused", "true"));
     Check(ReadEngineConfig(preferences, {}).backtickPunctuationPrefix,
           "the ` punctuation prefix is read");
+    Check(ReadEngineConfig(preferences, {}).learningPaused, "the learning pause is read");
     session = EngineSession::Create();
     EngineResult backtick = session->handleKey(Key(VK_OEM_3));
     Check(backtick.handled && backtick.committedText.empty(), "` waits for the next key");

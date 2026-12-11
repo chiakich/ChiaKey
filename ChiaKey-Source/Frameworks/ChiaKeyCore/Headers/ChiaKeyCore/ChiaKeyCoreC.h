@@ -54,6 +54,8 @@ typedef struct CKC_EngineConfig {
   int expandable_candidate_panel;
   /* ` then a punctuation key types its full-width form */
   int backtick_punctuation_prefix;
+  /* picks stop teaching Smart Mandarin; learned data still applies */
+  int learning_paused;
 } CKC_EngineConfig;
 
 typedef struct CKC_TextRange {
