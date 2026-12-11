@@ -242,7 +242,7 @@ Windows 是背景更新程式（`ChiaKeySettings.exe`）。Windows 上載入引�
    在搬移前建立），而且每一個都必須是一般檔案，符號連結與目錄一律拒絕。
    安裝只接受同一個安裝者自己建立的 staging 目錄，不接受任意路徑。
 3. 結構檢查：`bigrams.ckb` 完整檢查（`BigramStore::verify()`）；`lexicon.db` 檔頭的
-   檔案格式位元組必須是 rollback journal（WAL 會被拒絕）、`PRAGMA integrity_check`、
+   檔案格式位元組必須是 rollback journal（WAL 會被拒絕）、`PRAGMA quick_check`、
    必要資料表（`cooked_information`、`prepopulated_service_data`、`unigrams`、
    `chiaki_db_metadata`、`parameters`）、不得有 `bigrams` 表、`schema_version` 為 `2`、
    `unigrams` 非空、`pairing_id` 相符。
@@ -337,7 +337,9 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
 尚未完成、因此還不能上線的部分：
 
 1. 內建公鑰表是空的，任何遠端 manifest 都會被拒絕；要等新 repo 產生簽章金鑰。
-2. 沒有下載程式。probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
+2. 沒有下載程式。寫下載程式時應邊寫入 staging 邊計算 SHA-256，省掉安裝時再讀一次整個檔案。
+   SHA-256 在 macOS 與 Windows 使用平台實作（CommonCrypto、CNG），其他平台用內建的實作。
+   probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
    `CreateEngineProbeRunner`）：以 `RuntimePaths::stagedPackageLexiconPath` 讓真引擎
    直接載入 staging 中的套件，逐筆輸入 `keys` 並比對組字結果；沒有任何 probe 的
    manifest 視為失敗。它使用獨立的暫存目錄，不碰使用者的學習資料。
@@ -392,7 +394,9 @@ App 本體與系統目錄內不留詞庫。同一台機器的其他使用者第�
 3. 新增 `parameters` 表（key、value）。
 4. 檔案必須能被引擎內建的 SQLite 3.6.11 開啟：不得使用 WAL 模式、
    `WITHOUT ROWID`、`STRICT` 資料表或該版本之後才有的功能。
-   建置端的 CI 必須用 3.6.11 實際開啟一次作為檢查。
+   建置端的 CI 必須用 3.6.11 實際開啟一次，並跑完整的 `PRAGMA integrity_check`。
+   用戶端安裝時只跑 `quick_check`：位元組已由簽章過的雜湊固定，完整檢查在 Windows 上
+   佔安裝時間 44%（133 MB 套件）。
 
 ### 參數
 
