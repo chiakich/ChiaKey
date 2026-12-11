@@ -126,13 +126,18 @@ namespace ChiaKey.Settings
             lexicon.install.Click += async delegate { await Install(lexicon, true); };
             VisibleChanged += async delegate
             {
-                if (!Visible) return;
+                // switching tabs back and forth should not hit GitHub each time; the button still does
+                if (!Visible || DateTime.UtcNow - shownCheckAt < ShownCheckInterval) return;
+                shownCheckAt = DateTime.UtcNow;
                 await Task.WhenAll(Check(app, false), Check(lexicon, true));
             };
             app.current.Text = service.AppReleaseVersion;
             lexicon.current.Text = Ui.Text("尚未檢查");
             ResumeLayout(true);
         }
+
+        private static readonly TimeSpan ShownCheckInterval = TimeSpan.FromMinutes(10);
+        private DateTime shownCheckAt = DateTime.MinValue;
 
         private void RefreshCurrent()
         {
