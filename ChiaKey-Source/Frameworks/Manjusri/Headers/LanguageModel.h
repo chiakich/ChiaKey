@@ -1933,6 +1933,24 @@ inline bool LanguageModel::addUserUnigram(const string& qstring,
 inline double LanguageModel::cachedMaxUnigramProbability() {
   if (m_maxUnigramProbability != 0.0) return m_maxUnigramProbability;
 
+  // No index on probability, so this reads the whole table. Through the
+  // default 2000-page cache that held 8 MB at once on the first learned
+  // pick, the input method's peak footprint; a small cache for the scan
+  // reads the same rows and the old size comes back before any lookup.
+  const size_t dot = m_unigramTableName.find('.');
+  const string schema =
+      dot == string::npos ? string() : m_unigramTableName.substr(0, dot + 1);
+  // prepared rather than execute()d, which would end a read batch
+  int cacheSize = 0;
+  OVSQLiteStatementRef pragma =
+      m_connection->prepare("PRAGMA %scache_size", schema.c_str());
+  if (pragma && pragma->step() == SQLITE_ROW) cacheSize = pragma->intOfColumn(0);
+  if (cacheSize > 0) {
+    pragma = m_connection->prepare("PRAGMA %scache_size = 16", schema.c_str());
+    if (pragma) pragma->step();
+  }
+  pragma = OVSQLiteStatementRef();
+
   string selectMaxCommand = "SELECT MAX(probability) from '";
   selectMaxCommand += m_unigramTableName;
   selectMaxCommand += "'";
@@ -1943,6 +1961,13 @@ inline double LanguageModel::cachedMaxUnigramProbability() {
       m_maxUnigramProbability = selectMax->doubleOfColumn(0);
       // cerr << "max probability: " << m_maxUnigramProbability << endl;
     }
+  }
+  selectMax = OVSQLiteStatementRef();
+
+  if (cacheSize > 0) {
+    pragma = m_connection->prepare("PRAGMA %scache_size = %d", schema.c_str(),
+                                   cacheSize);
+    if (pragma) pragma->step();
   }
 
   // make it non-zero
