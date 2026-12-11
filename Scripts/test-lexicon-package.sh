@@ -22,6 +22,7 @@ clang++ \
   "$CORE_DIR/Source/LexiconPackageManifest.cpp" \
   "$CORE_DIR/Source/LexiconPackageSignature.cpp" \
   "$CORE_DIR/Source/LexiconPackageStore.cpp" \
+  "$CORE_DIR/Source/LexiconDownload.cpp" \
   -lsqlite3 \
   -framework Security -framework CoreFoundation \
   -o "$TEST_BIN"

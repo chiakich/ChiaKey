@@ -155,6 +155,7 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
 
 ```text
 https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/latest/download/manifest-f<F>.json
+https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/latest/download/manifest-f<F>.json.sig
 https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/download/<version>/<name>
 ```
 
@@ -162,10 +163,20 @@ https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/download/<version>/<name
 
 ```text
 https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/manifest.json
+https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/manifest.json.sig
 https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
 ```
 
-1. Release tag 必須等於 manifest 的 `version`。
+一個詞庫套件 release 的 asset：
+
+| Asset | 內容 |
+|---|---|
+| `manifest.json`、`manifest.json.sig` | 這個版本的 manifest 與簽章 |
+| `lexicon.db`、`bigrams.ckb` | manifest 列出的資料檔 |
+| `manifest-f<F>.json`、`manifest-f<F>.json.sig` | 指標，每個仍在供應的格式各一組 |
+
+1. Release tag 必須等於 manifest 的 `version`（`YYYY.MM.N`，不加前綴）。
+   資料檔的網址由 manifest 的 `version` 組出，所以 tag 不符時檔案會找不到。
 2. 兩個來源放的是位元組完全相同的檔案，包含 manifest 與簽章。
 3. 取得 manifest：先試 GitHub；連線失敗、HTTP 錯誤或簽章不符才改試 CDN。
    簽章有效但版本不比已安裝的新，視為「沒有更新」，不再試另一個來源。
@@ -176,6 +187,18 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
 7. 新 repo 裡不是詞庫套件的 release（例如機率表）必須標成非 latest，
    否則 `releases/latest/download/` 會對所有用戶端回 404。
 8. V2 不得寫入 V1 的 CDN 路徑 `/chiakey/lexicon/`，也不得發到舊 repo。
+9. 指標是位元組完全相同的副本：本身格式的 `manifest-f<F>.json` 與 `.sig` 等於同一個
+   release 的 `manifest.json` 與 `.sig`。最新 release 也要帶著每個舊格式的指標，
+   內容是該格式最後一版的 manifest 與簽章；它指向的資料檔留在原本那個 release。
+10. Release 先以草稿建立，所有 asset 上傳完才發佈並標成 latest，
+    因此 latest 不會指向缺檔的 release。被任何指標指到的 release 不得刪除。
+11. CDN 上 manifest 與簽章無法同時替換：用戶端若剛好拿到新舊不一的一組，
+    驗簽失敗，這一輪視為失敗，下一輪重試。所以先換簽章或先換 manifest 都可以，
+    但兩者之間不要隔太久。
+12. 用戶端只走 https（轉址也是），manifest 上限 64 KB、簽章上限 4 KB，
+    資料檔的上限是 manifest 的 `size`；超過立即中斷。資料檔邊下載邊算 SHA-256。
+13. 用戶端從不列舉 release，也不讀 GitHub API，只用上面固定的網址；
+    非套件的 release（例如 `stats-*`）因此不會被當成套件。
 
 ## 本機安裝（草案）
 
@@ -330,7 +353,16 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
 尚未完成、因此還不能上線的部分：
 
 1. 內建公鑰表是空的，任何遠端 manifest 都會被拒絕；要等新 repo 產生簽章金鑰。
-2. 沒有下載程式。probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
+2. 下載程式已有：`ChiaKeyCore/LexiconDownload.h` 的 `UpdateLexiconPackage` 依上面
+   「發佈位置」跑完一輪（先 GitHub 再 CDN、驗簽、下載、安裝、清理），網路層由
+   `CreatePlatformFetcher` 提供（Windows 為 WinHTTP，其他平台為系統的 libcurl），
+   放在 `chiakey_lexicon_download`，引擎不連結它。命令列入口是
+   `LexiconPackageTool update --root DIR --resources DIR --scratch DIR`
+   （CMake 目標 `chiakey_lexicon_package_tool`）：裝好回 0，沒有更新或還太新回 3，
+   另一個安裝者在跑回 4，失敗回 1；在 macOS 上裝好後發出 `LexiconPackageDidChange`。
+   流程測試在 `Scripts/test-lexicon-package.sh`，以假的網路層涵蓋兩個來源的各種失敗。
+   尚未接上：macOS 輸入法或偏好設定定時執行這個工具、Windows 更新程式附帶並執行它，
+   以及每日節流與失敗後的短間隔重試（由呼叫端負責）。probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
    `CreateEngineProbeRunner`）：以 `RuntimePaths::stagedPackageLexiconPath` 讓真引擎
    直接載入 staging 中的套件，逐筆輸入 `keys` 並比對組字結果；沒有任何 probe 的
    manifest 視為失敗。它使用獨立的暫存目錄，不碰使用者的學習資料。

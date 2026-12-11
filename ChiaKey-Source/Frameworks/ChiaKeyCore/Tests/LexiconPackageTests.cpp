@@ -20,8 +20,10 @@
 #include <functional>
 #include <iostream>
 #include <iterator>
+#include <map>
 
 #include "BigramStoreWriter.h"
+#include "ChiaKeyCore/LexiconDownload.h"
 #include "LexiconPackageInternal.h"
 
 using namespace ChiaKey::LexiconV2;
@@ -1283,6 +1285,199 @@ static void TestRandomDamage(const fs::path& base) {
 
 // --- main --------------------------------------------------------------------
 
+// --- download ----------------------------------------------------------------
+
+// Serves a fixed set of URLs in small pieces, so hashing spans many writes.
+class FakeFetcher : public HttpFetcher {
+ public:
+  std::map<string, string> files;
+  vector<string> requested;
+
+  bool get(const string& url, std::uint64_t maxBytes, const Sink& sink,
+           string* error) override {
+    requested.push_back(url);
+    auto found = files.find(url);
+    if (found == files.end()) {
+      *error = "HTTP 404";
+      return false;
+    }
+    const string& body = found->second;
+    for (std::size_t at = 0; at < body.size(); at += 4093) {
+      if (at + std::min<std::size_t>(4093, body.size() - at) > maxBytes) {
+        *error = "larger than expected";
+        return false;
+      }
+      if (!sink(body.data() + at, std::min<std::size_t>(4093, body.size() - at)))
+        return false;
+    }
+    return true;
+  }
+
+  bool asked(const string& prefix) const {
+    for (const string& url : requested)
+      if (url.compare(0, prefix.size(), prefix) == 0) return true;
+    return false;
+  }
+};
+
+static const char* const c_github = "https://github.test/latest/";
+static const char* const c_release = "https://github.test/download/";
+static const char* const c_cdn = "https://cdn.test/lexicon-v2/";
+
+struct Published {
+  string manifest;
+  string signature;
+  string database;
+  string store;
+};
+
+static Published Publish(const fs::path& directory, const PackageSpec& spec) {
+  Published release;
+  release.manifest = BuildPackage(directory, spec);
+  release.signature = ReadAll(directory / kSignatureName);
+  release.database = ReadAll(directory / "lexicon.db");
+  release.store = ReadAll(directory / "bigrams.ckb");
+  return release;
+}
+
+// Puts a release where the contract says each source keeps it.
+static void Serve(FakeFetcher* fetcher, const string& version,
+                  const Published& release, bool github, bool cdn) {
+  if (github) {
+    fetcher->files[string(c_github) + "manifest-f2.json"] = release.manifest;
+    fetcher->files[string(c_github) + "manifest-f2.json.sig"] = release.signature;
+    fetcher->files[c_release + version + "/lexicon.db"] = release.database;
+    fetcher->files[c_release + version + "/bigrams.ckb"] = release.store;
+  }
+  if (cdn) {
+    fetcher->files[string(c_cdn) + "f2/manifest.json"] = release.manifest;
+    fetcher->files[string(c_cdn) + "f2/manifest.json.sig"] = release.signature;
+    fetcher->files[c_cdn + string("f2/") + version + "/lexicon.db"] =
+        release.database;
+    fetcher->files[c_cdn + string("f2/") + version + "/bigrams.ckb"] =
+        release.store;
+  }
+}
+
+static UpdateReport RunUpdate(Store* store, FakeFetcher* fetcher) {
+  fetcher->requested.clear();
+  UpdateOptions options;
+  options.installer = store->options();
+  options.fetcher = fetcher;
+  options.locations.githubLatest = c_github;
+  options.locations.githubRelease = c_release;
+  options.locations.cdn = c_cdn;
+  return UpdateLexiconPackage(options);
+}
+
+static bool StagingIsEmpty(const Store& store) {
+  std::error_code ec;
+  for (fs::directory_iterator it(store.formatDirectory() / "staging", ec), end;
+       !ec && it != end; it.increment(ec))
+    if (it->path().filename().u8string().compare(0, 6, "trash-") != 0)
+      return false;
+  return true;
+}
+
+static void TestDownload(const fs::path& base) {
+  Store store(base / "download");
+  const fs::path remote = base / "download-remote";
+  FakeFetcher fetcher;
+
+  // nothing installed: a day-old release is taken at once
+  const Published first = Publish(remote / "a", Version("2027.01.3"));
+  Serve(&fetcher, "2027.01.3", first, true, true);
+  store.now = c_published + c_day;
+  UpdateReport report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(report.version == "2027.01.3");
+  CHECK(report.manifestSource == "github");
+  CHECK(!fetcher.asked(c_cdn));
+  CHECK(Contains(store.current(), "2027.01.3-"));
+  CHECK(store.open() != nullptr);
+
+  // the same release again: no data file is fetched
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::UpToDate);
+  CHECK(fetcher.requested.size() == 2);
+
+  // a newer one, still inside the three-day gate now that one is installed
+  const Published second = Publish(remote / "b", Version("2027.01.10"));
+  fetcher.files.clear();
+  Serve(&fetcher, "2027.01.10", second, true, true);
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::TooRecent);
+  CHECK(!fetcher.asked(c_release));
+  store.now = c_published + 10 * c_day;
+
+  // GitHub's pointer is missing and its lexicon.db is damaged: the CDN
+  // supplies both, checked against the same manifest
+  fetcher.files.erase(string(c_github) + "manifest-f2.json");
+  fetcher.files[string(c_release) + "2027.01.10/lexicon.db"][100] ^= 1;
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(report.manifestSource == "cdn");
+  CHECK(Contains(report.log, "sha256"));
+  CHECK(fetcher.asked(string(c_release) + "2027.01.10/bigrams.ckb"));
+  CHECK(!fetcher.asked(string(c_cdn) + "f2/2027.01.10/bigrams.ckb"));
+  CHECK(Contains(store.current(), "2027.01.10-"));
+  CHECK(store.packages().size() == 1);
+
+  // a GitHub pointer that lags behind is "no update"; the CDN is not asked
+  const Published lagging = Publish(remote / "c", Version("2027.01.4"));
+  const Published third = Publish(remote / "d", Version("2027.01.11"));
+  fetcher.files.clear();
+  Serve(&fetcher, "2027.01.4", lagging, true, false);
+  Serve(&fetcher, "2027.01.11", third, false, true);
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::UpToDate);
+  CHECK(!fetcher.asked(c_cdn));
+
+  // a forged GitHub manifest is skipped for the CDN's
+  fetcher.files.clear();
+  Serve(&fetcher, "2027.01.11", third, true, true);
+  fetcher.files[string(c_github) + "manifest-f2.json"] =
+      Replaced(third.manifest, "2027.01.11", "2027.01.99");
+  // and a file both sources get wrong fails the round without touching
+  // current.json
+  fetcher.files[string(c_release) + "2027.01.11/bigrams.ckb"] += "x";
+  fetcher.files.erase(string(c_cdn) + "f2/2027.01.11/bigrams.ckb");
+  const string before = store.current();
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Failed);
+  CHECK(Contains(report.log, "github: rejected"));
+  CHECK(Contains(report.log, "larger than expected"));
+  CHECK(Contains(report.log, "HTTP 404"));
+  CHECK(store.current() == before);
+  CHECK(StagingIsEmpty(store));
+
+  // a short file is refused too
+  fetcher.files[string(c_release) + "2027.01.11/bigrams.ckb"] =
+      third.store.substr(0, third.store.size() - 1);
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Failed);
+  CHECK(Contains(report.log, "bytes"));
+  CHECK(StagingIsEmpty(store));
+
+  // with the file restored the same round installs
+  fetcher.files[string(c_release) + "2027.01.11/bigrams.ckb"] = third.store;
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(report.manifestSource == "cdn");
+
+  // nothing anywhere
+  fetcher.files.clear();
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Failed);
+  CHECK(Contains(store.current(), "2027.01.11-"));
+
+  // another installer at work
+  {
+    std::unique_ptr<Installer> holder = store.acquire();
+    CHECK(RunUpdate(&store, &fetcher).result == UpdateResult::Busy);
+  }
+}
+
 static int VerifyCommand(const string& pointHex, const string& manifestPath,
                          const string& signaturePath) {
   PublicKey key;
@@ -1322,6 +1517,7 @@ int main(int argc, char** argv) {
   TestDevPackages(base);
   TestFormatDirectories(base);
   TestRandomDamage(base);
+  TestDownload(base);
 
   if (failures) return 1;
   std::cout << "LexiconPackageTests passed." << std::endl;
