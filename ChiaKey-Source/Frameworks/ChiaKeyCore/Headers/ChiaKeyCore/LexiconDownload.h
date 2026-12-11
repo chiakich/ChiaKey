@@ -73,11 +73,12 @@ struct UpdateReport {
   std::string log;
 };
 
-// One update round for the highest supported format: manifest from GitHub,
-// then the CDN; data files each from GitHub, then the CDN, checked against
-// the same signed manifest; then Installer::install and cleanup. With no
-// usable package installed the age threshold is skipped, as the contract
-// requires.
+// One update round: manifest from GitHub, then the CDN; data files each from
+// GitHub, then the CDN, checked against the same signed manifest; then
+// Installer::install, and cleanup whatever happened. Takes the highest
+// supported format that has a manifest published, never one below the
+// installed package's. With no intact package installed the age threshold is
+// skipped, and the installed version is fetched again to repair it.
 UpdateReport UpdateLexiconPackage(const UpdateOptions& options);
 
 }  // namespace LexiconV2

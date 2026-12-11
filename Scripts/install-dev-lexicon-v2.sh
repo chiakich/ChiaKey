@@ -29,7 +29,7 @@ clang++ \
   "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconDownload.cpp" \
   "$SOURCE_DIR/Frameworks/ChiaKeyCore/Source/LexiconHttpFetcher.cpp" \
   "${CORE_SOURCES[@]}" \
-  "${CORE_LIBRARIES[@]}" -lcurl \
+  "${CORE_LIBRARIES[@]}" -lcurl -framework CFNetwork \
   -o "$TMP_BASE/tool"
 
 mkdir -p "$TMP_BASE/scratch" "$LEXICON_ROOT"

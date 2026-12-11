@@ -108,6 +108,11 @@ class SHA256 {
 
 std::string SHA256Hex(const std::string& bytes);
 
+// Every file the manifest lists is in directory (UTF-8) with its size and
+// sha256. Reads them all.
+bool FilesMatchManifest(const std::string& directory, const Manifest& manifest,
+                        std::string* error);
+
 // Strict DER: one encoding per signature, so both platforms accept the same
 // set of inputs whatever their own parsers tolerate.
 bool ParseSignatureDER(const std::string& der, std::string* r, std::string* s);

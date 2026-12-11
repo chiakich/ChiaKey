@@ -1359,10 +1359,12 @@ static void Serve(FakeFetcher* fetcher, const string& version,
   }
 }
 
-static UpdateReport RunUpdate(Store* store, FakeFetcher* fetcher) {
+static UpdateReport RunUpdate(Store* store, FakeFetcher* fetcher,
+                              vector<int> formats = vector<int>()) {
   fetcher->requested.clear();
   UpdateOptions options;
   options.installer = store->options();
+  if (!formats.empty()) options.installer.supportedFormats = formats;
   options.fetcher = fetcher;
   options.locations.githubLatest = c_github;
   options.locations.githubRelease = c_release;
@@ -1476,6 +1478,48 @@ static void TestDownload(const fs::path& base) {
     std::unique_ptr<Installer> holder = store.acquire();
     CHECK(RunUpdate(&store, &fetcher).result == UpdateResult::Busy);
   }
+
+  // a round that installs nothing still cleans up: a leftover package goes
+  const fs::path packages = store.formatDirectory() / "packages";
+  const string kept = store.packages()[0];
+  fs::copy(packages / kept, packages / "2027.01.1-000000000000",
+           fs::copy_options::recursive);
+  CHECK(store.packages().size() == 2);
+  Serve(&fetcher, "2027.01.11", third, true, true);
+  CHECK(RunUpdate(&store, &fetcher).result == UpdateResult::UpToDate);
+  CHECK(store.packages() == vector<string>{kept});
+
+  // a damaged install of the current version is fetched again, gate or not
+  const fs::path installedStore = packages / kept / "bigrams.ckb";
+  string damaged = ReadAll(installedStore);
+  damaged[damaged.size() / 2] ^= 1;
+  fs::permissions(installedStore, fs::perms::owner_write,
+                  fs::perm_options::add);
+  WriteAll(installedStore, damaged);
+  store.now = c_published + c_day;
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(ReadAll(store.formatDirectory() / "packages" / store.packages()[0] /
+                "bigrams.ckb") == third.store);
+  report = RunUpdate(&store, &fetcher);
+  CHECK(report.result == UpdateResult::UpToDate);
+  store.now = c_published + 10 * c_day;
+}
+
+// A build that also reads a format nobody publishes yet keeps updating the
+// one that is published, and never drops below the format it has.
+static void TestDownloadFormats(const fs::path& base) {
+  Store store(base / "download-formats");
+  FakeFetcher fetcher;
+  const Published release =
+      Publish(base / "download-formats-remote", Version("2027.01.3"));
+  Serve(&fetcher, "2027.01.3", release, true, true);
+  UpdateReport report = RunUpdate(&store, &fetcher, {2, 3});
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(fetcher.asked(string(c_github) + "manifest-f3.json"));
+  CHECK(fetcher.asked(string(c_cdn) + "f3/manifest.json"));
+  CHECK(Contains(store.current(), "2027.01.3-"));
+  CHECK(RunUpdate(&store, &fetcher, {2, 3}).result == UpdateResult::UpToDate);
 }
 
 static int VerifyCommand(const string& pointHex, const string& manifestPath,
@@ -1518,6 +1562,7 @@ int main(int argc, char** argv) {
   TestFormatDirectories(base);
   TestRandomDamage(base);
   TestDownload(base);
+  TestDownloadFormats(base);
 
   if (failures) return 1;
   std::cout << "LexiconPackageTests passed." << std::endl;

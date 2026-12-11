@@ -20,8 +20,9 @@ namespace fs = std::filesystem;
 
 namespace {
 
-const std::uint64_t c_manifestLimit = 64 * 1024;
-const std::uint64_t c_signatureLimit = 4 * 1024;
+// the installer refuses anything larger
+const std::uint64_t c_manifestLimit = c_maxManifestSize;
+const std::uint64_t c_signatureLimit = c_maxSignatureSize;
 
 struct Source {
   const char* name;
@@ -109,76 +110,90 @@ void Note(UpdateReport* report, const std::string& line) {
   report->log += line + "\n";
 }
 
-}  // namespace
+// The installed package of the highest format, when its files still match
+// its manifest. A same-size damaged file is otherwise invisible until the
+// engine trips over it, and the same version would then never be re-fetched.
+bool InstalledPackageIsIntact(const std::string& root,
+                              const std::vector<int>& formats, int* format) {
+  std::unique_ptr<ActivePackage> package =
+      ActivePackage::Open(root, formats, nullptr);
+  if (!package) return false;
+  *format = package->manifest().format;
+  const std::string directory =
+      fs::u8path(package->pathForRole(kRoleLexiconDatabase))
+          .parent_path()
+          .u8string();
+  return FilesMatchManifest(directory, package->manifest(), nullptr);
+}
 
-UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
-  UpdateReport report;
+void RunRound(const UpdateOptions& options, Installer* installer,
+              UpdateReport* report) {
   std::string error;
-  if (!options.fetcher || options.installer.supportedFormats.empty()) {
-    Note(&report, "no fetcher or no supported format");
-    return report;
-  }
-  std::unique_ptr<Installer> installer =
-      Installer::Acquire(options.installer, &error);
-  if (!installer) {
-    report.result = UpdateResult::Busy;
-    Note(&report, error);
-    return report;
-  }
+  std::vector<int> formats = options.installer.supportedFormats;
+  std::sort(formats.rbegin(), formats.rend());
 
-  const std::vector<int>& formats = options.installer.supportedFormats;
-  const int format = *std::max_element(formats.begin(), formats.end());
-
+  int installedFormat = 0;
+  const bool intact = InstalledPackageIsIntact(options.installer.root, formats,
+                                               &installedFormat);
+  const std::string installed = installer->installedVersion();
   // Nothing usable installed: fetch whatever is newest, however young.
   UpdatePolicy policy = options.policy;
-  if (installer->installedVersion().empty()) policy.minimumAgeSeconds = 0;
+  if (!intact) policy.minimumAgeSeconds = 0;
 
+  // A build ahead of the releases falls back to the newest format published,
+  // but never below the one it already has.
   std::string manifestBytes, signature;
   Manifest manifest;
-  bool accepted = false;
-  for (const Source& source : ManifestSources(options.locations, format)) {
-    error.clear();
-    if (!FetchText(options.fetcher, source.manifestURL, c_manifestLimit,
-                   &manifestBytes, &error) ||
-        !FetchText(options.fetcher, source.signatureURL, c_signatureLimit,
-                   &signature, &error)) {
-      Note(&report, std::string(source.name) + ": " + error);
-      continue;
+  int format = 0;
+  for (int candidate : formats) {
+    if (candidate < installedFormat) break;
+    for (const Source& source : ManifestSources(options.locations, candidate)) {
+      error.clear();
+      if (!FetchText(options.fetcher, source.manifestURL, c_manifestLimit,
+                     &manifestBytes, &error) ||
+          !FetchText(options.fetcher, source.signatureURL, c_signatureLimit,
+                     &signature, &error)) {
+        Note(report, std::string(source.name) + ": " + error);
+        continue;
+      }
+      ManifestDecision decision = installer->checkManifest(
+          manifestBytes, signature, policy, &manifest, &error);
+      if (decision == ManifestDecision::Rejected) {
+        Note(report, std::string(source.name) + ": rejected: " + error);
+        continue;
+      }
+      // A valid signature settles it; the other source holds the same bytes.
+      report->manifestSource = source.name;
+      report->version = manifest.version;
+      // the same version again repairs a damaged install
+      if (decision == ManifestDecision::NotNewer && !intact &&
+          manifest.version == installed)
+        decision = ManifestDecision::Install;
+      if (decision == ManifestDecision::NotNewer) {
+        report->result = UpdateResult::UpToDate;
+        return;
+      }
+      if (decision == ManifestDecision::TooRecent) {
+        report->result = UpdateResult::TooRecent;
+        return;
+      }
+      format = candidate;
+      break;
     }
-    const ManifestDecision decision = installer->checkManifest(
-        manifestBytes, signature, policy, &manifest, &error);
-    if (decision == ManifestDecision::Rejected) {
-      Note(&report, std::string(source.name) + ": rejected: " + error);
-      continue;
-    }
-    // A valid signature settles it; the other source holds the same bytes.
-    report.manifestSource = source.name;
-    report.version = manifest.version;
-    if (decision == ManifestDecision::NotNewer) {
-      report.result = UpdateResult::UpToDate;
-      installer->cleanup();
-      return report;
-    }
-    if (decision == ManifestDecision::TooRecent) {
-      report.result = UpdateResult::TooRecent;
-      installer->cleanup();
-      return report;
-    }
-    accepted = true;
-    break;
+    if (format) break;
   }
-  if (!accepted) return report;
+  if (!format) return;
 
   const std::string stagingPath =
       installer->createStagingDirectory(format, &error);
   if (stagingPath.empty()) {
-    Note(&report, error);
-    return report;
+    Note(report, error);
+    return;
   }
   const fs::path staging = fs::u8path(stagingPath);
   bool staged = WriteBytes(staging / kManifestName, manifestBytes) &&
                 WriteBytes(staging / kSignatureName, signature);
-  if (!staged) Note(&report, "cannot write the manifest into staging");
+  if (!staged) Note(report, "cannot write the manifest into staging");
   for (std::size_t i = 0; staged && i < manifest.files.size(); ++i) {
     const ManifestFile& file = manifest.files[i];
     bool fetched = false;
@@ -190,7 +205,7 @@ UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
         fetched = true;
         break;
       }
-      Note(&report, std::string(url.first) + ": " + error);
+      Note(report, std::string(url.first) + ": " + error);
     }
     staged = fetched;
   }
@@ -198,20 +213,48 @@ UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
     // Our own staging directory only; nothing else is touched.
     std::error_code ignored;
     fs::remove_all(staging, ignored);
-    return report;
+    return;
   }
 
   error.clear();
   const InstallStatus status = installer->install(stagingPath, &error);
   if (status == InstallStatus::Installed) {
-    report.result = UpdateResult::Installed;
+    report->result = UpdateResult::Installed;
   } else if (status == InstallStatus::AlreadyInstalled) {
-    report.result = UpdateResult::UpToDate;
+    report->result = UpdateResult::UpToDate;
   } else {
-    Note(&report, (status == InstallStatus::Rejected ? "rejected: "
-                                                     : "install failed: ") +
-                      error);
+    Note(report, (status == InstallStatus::Rejected ? "rejected: "
+                                                    : "install failed: ") +
+                     error);
   }
+}
+
+}  // namespace
+
+UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
+  UpdateReport report;
+  std::string error;
+  if (!options.fetcher || options.installer.supportedFormats.empty()) {
+    Note(&report, "no fetcher or no supported format");
+    return report;
+  }
+  // so that a failed Acquire below can only mean another installer
+  std::error_code failed;
+  fs::create_directories(fs::u8path(options.installer.root), failed);
+  if (failed) {
+    Note(&report, "cannot create the lexicon root: " + failed.message());
+    return report;
+  }
+  std::unique_ptr<Installer> installer =
+      Installer::Acquire(options.installer, &error);
+  if (!installer) {
+    report.result = UpdateResult::Busy;
+    Note(&report, error);
+    return report;
+  }
+  RunRound(options, installer.get(), &report);
+  // every round, installed or not: old packages, trash and stale staging
+  installer->cleanup();
   return report;
 }
 

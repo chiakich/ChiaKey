@@ -16,6 +16,11 @@
 #include <curl/curl.h>
 #endif
 
+#ifdef __APPLE__
+#include <CFNetwork/CFNetwork.h>
+#include <CoreFoundation/CoreFoundation.h>
+#endif
+
 namespace ChiaKey {
 namespace LexiconV2 {
 
@@ -145,6 +150,38 @@ class WinHttpFetcher : public HttpFetcher {
 
 #else
 
+#ifdef __APPLE__
+// curl reads only the proxy environment variables; the V1 updater (URLSession)
+// follows System Settings, so take its https proxy from there. PAC is not
+// covered.
+std::string SystemHTTPSProxy() {
+  std::string proxy;
+  CFDictionaryRef settings = CFNetworkCopySystemProxySettings();
+  if (!settings) return proxy;
+  int enabled = 0, port = 0;
+  CFNumberRef number =
+      (CFNumberRef)CFDictionaryGetValue(settings, kCFNetworkProxiesHTTPSEnable);
+  CFStringRef host =
+      (CFStringRef)CFDictionaryGetValue(settings, kCFNetworkProxiesHTTPSProxy);
+  CFNumberRef portNumber =
+      (CFNumberRef)CFDictionaryGetValue(settings, kCFNetworkProxiesHTTPSPort);
+  char hostName[256] = {};
+  if (number && CFGetTypeID(number) == CFNumberGetTypeID() &&
+      CFNumberGetValue(number, kCFNumberIntType, &enabled) && enabled && host &&
+      CFGetTypeID(host) == CFStringGetTypeID() &&
+      CFStringGetCString(host, hostName, sizeof(hostName),
+                         kCFStringEncodingUTF8) &&
+      hostName[0]) {
+    proxy = hostName;
+    if (portNumber && CFGetTypeID(portNumber) == CFNumberGetTypeID() &&
+        CFNumberGetValue(portNumber, kCFNumberIntType, &port) && port > 0)
+      proxy += ":" + std::to_string(port);
+  }
+  CFRelease(settings);
+  return proxy;
+}
+#endif
+
 struct Transfer {
   const HttpFetcher::Sink* sink;
   std::uint64_t maxBytes;
@@ -200,6 +237,10 @@ class CurlFetcher : public HttpFetcher {
     curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, message);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, &Receive);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &transfer);
+#ifdef __APPLE__
+    const std::string proxy = SystemHTTPSProxy();
+    if (!proxy.empty()) curl_easy_setopt(curl, CURLOPT_PROXY, proxy.c_str());
+#endif
     const CURLcode code = curl_easy_perform(curl);
     long status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);

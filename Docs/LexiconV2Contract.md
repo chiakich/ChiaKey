@@ -195,7 +195,7 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
 11. CDN 上 manifest 與簽章無法同時替換：用戶端若剛好拿到新舊不一的一組，
     驗簽失敗，這一輪視為失敗，下一輪重試。所以先換簽章或先換 manifest 都可以，
     但兩者之間不要隔太久。
-12. 用戶端只走 https（轉址也是），manifest 上限 64 KB、簽章上限 4 KB，
+12. 用戶端只走 https（轉址也是），manifest 上限 64 KB、簽章上限 1 KB（與安裝檢查相同），
     資料檔的上限是 manifest 的 `size`；超過立即中斷。資料檔邊下載邊算 SHA-256。
 13. 用戶端從不列舉 release，也不讀 GitHub API，只用上面固定的網址；
     非套件的 release（例如 `stats-*`）因此不會被當成套件。

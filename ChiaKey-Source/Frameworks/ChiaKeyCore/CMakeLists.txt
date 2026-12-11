@@ -168,6 +168,10 @@ else()
     find_package(CURL REQUIRED)
     target_link_libraries(chiakey_lexicon_download PUBLIC CURL::libcurl)
 endif()
+if(APPLE)
+    # the system proxy settings
+    target_link_libraries(chiakey_lexicon_download PUBLIC "-framework CFNetwork")
+endif()
 
 # What installers run to download, check and install a package; probes need a
 # process with no engine in use.
