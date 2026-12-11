@@ -424,7 +424,9 @@ class ManjusriComposer {
           } else {
             m_LM->cacheContextOverrideSelection(context, node.queryString(),
                                                 candi.first.first);
-            if (atEnd) {
+            // queued only when learning: an unpause before the next key would
+            // otherwise learn a pick made while paused
+            if (atEnd && !m_LM->learningPaused()) {
               m_pendingStartEnd =
                   node.location().first + node.location().second;
               m_pendingStartQString = node.queryString();
