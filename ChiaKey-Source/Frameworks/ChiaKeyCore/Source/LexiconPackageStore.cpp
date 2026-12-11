@@ -93,8 +93,31 @@ bool MakeDirectories(const fs::path& path) {
 
 bool RemoveTree(const fs::path& path) {
   std::error_code ec;
+#if defined(_WIN32)
+  // Package files carry the read-only attribute, which DeleteFile refuses.
+  if (IsDirectory(path))
+    for (fs::recursive_directory_iterator it(path, ec), end; !ec && it != end;
+         it.increment(ec)) {
+      std::error_code each;
+      if (it->is_regular_file(each))
+        fs::permissions(it->path(), fs::perms::owner_write,
+                        fs::perm_options::add, each);
+    }
+  ec.clear();
+#endif
   fs::remove_all(path, ec);
   return !fs::exists(fs::symlink_status(path, ec));
+}
+
+// SQLite then opens the lexicon read-only on its own, while the learning
+// database attached to the same connection stays writable.
+bool MakeReadOnly(const fs::path& path) {
+  std::error_code ec;
+  fs::permissions(path,
+                  fs::perms::owner_read | fs::perms::group_read |
+                      fs::perms::others_read,
+                  fs::perm_options::replace, ec);
+  return !ec;
 }
 
 bool Rename(const fs::path& from, const fs::path& to) {
@@ -1051,6 +1074,18 @@ InstallStatus Installer::Impl::install(const std::string& stagingDirectory,
   if (!VerifyPackageFiles(staging, manifest, error) ||
       !VerifyPackageStructure(staging, manifest, error))
     return reject("");
+  // Flushed first: a read-only file cannot be opened for flushing on Windows,
+  // and one copied from an installed package arrives read-only. The probes
+  // then load the files exactly as engines will.
+  for (std::size_t i = 0; i < manifest.files.size(); ++i) {
+    const fs::path file = staging / ToPath(manifest.files[i].name);
+    std::error_code ec;
+    fs::permissions(file, fs::perms::owner_write, fs::perm_options::add, ec);
+    if (ec || !SyncFile(file))
+      return fail("cannot flush " + manifest.files[i].name + " to disk");
+    if (!MakeReadOnly(file))
+      return fail("cannot make " + manifest.files[i].name + " read-only");
+  }
   if (!options.probes->run(stagingDirectory, manifest, &probeError))
     return reject("probe failed: " + probeError);
   if (!VerifyPackageFiles(staging, manifest, error)) return reject("");
@@ -1076,10 +1111,8 @@ InstallStatus Installer::Impl::install(const std::string& stagingDirectory,
 
   // The lock file exists before the move, so the package is never visible
   // without it.
-  bool flushed = CreateEmptyFile(staging / kInUseLockName) &&
-                 SyncFile(staging / kManifestName);
-  for (std::size_t i = 0; i < manifest.files.size(); ++i)
-    flushed = flushed && SyncFile(staging / ToPath(manifest.files[i].name));
+  const bool flushed = CreateEmptyFile(staging / kInUseLockName) &&
+                       SyncFile(staging / kManifestName);
   SyncDirectory(staging);
   if (!flushed || !MakeDirectories(packages))
     return fail("cannot flush the package to disk");

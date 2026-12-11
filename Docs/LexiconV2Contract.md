@@ -246,7 +246,9 @@ Windows 是背景更新程式（`ChiaKeySettings.exe`）。Windows 上載入引�
    必要資料表（`cooked_information`、`prepopulated_service_data`、`unigrams`、
    `chiaki_db_metadata`、`parameters`）、不得有 `bigrams` 表、`schema_version` 為 `2`、
    `unigrams` 非空、`pairing_id` 相符。
-4. 用真引擎載入 staging 中的套件並執行所有 `probes`。執行後再檢查一次目錄內容，
+4. 把資料檔寫回磁碟後設為唯讀（POSIX 0444、Windows 的唯讀屬性），再用真引擎載入
+   staging 中的套件並執行所有 `probes`，所以 probe 看到的檔案和引擎日後看到的相同。
+   執行後再檢查一次目錄內容，
    引擎若在套件內留下 journal 或其他檔案即拒絕。
 5. 全部通過才依序寫入 `high-water.json`、把目錄移入 `packages/`、更新 `current.json`。
 6. 通知執行中的引擎重新載入。
@@ -264,8 +266,13 @@ Windows 是背景更新程式（`ChiaKeySettings.exe`）。Windows 上載入引�
 （`MJSRLexiconPairing.h` 的 `ProtectLexiconFromWrites`）；ATTACH 的學習資料庫不受影響。
 載入器在開啟套件連線時就裝上，早於任何模組拿到連線。它擋不到 `VACUUM`、`ANALYZE`
 與部分 `PRAGMA`，目前沒有任何程式在詞庫連線上執行這些。
+此外安裝者把套件的資料檔設為唯讀，SQLite 以讀寫要求開啟唯讀檔案時會自動改為唯讀，
+所以主資料庫在檔案層級就無法寫入，而 ATTACH 的學習資料庫依連線要求的旗標開啟，仍可寫入。
+以 root 執行時檔案權限不生效，此時只剩 authorizer 一道保護；安裝者與引擎都不應以 root 執行。
+這和 V1 詞庫放在 Program Files 時的情況相同。移除套件時，Windows 先清掉唯讀屬性再刪除。
 V1 的「降級模式」（缺表時建立空表）對 V2 詞庫不啟動。
-核心冒煙測試會比對使用前後的 `lexicon.db` 位元組，並確認沒有留下 journal。
+核心冒煙測試會比對使用前後的 `lexicon.db` 位元組、確認沒有留下 journal、
+確認安裝後的檔案是唯讀，並確認在唯讀套件上選字後學習資料確實寫入。
 
 ### 載入與退回
 
@@ -617,6 +624,8 @@ CI：  V2 來源表 + 統計包 ──建置──▶ V2 套件 ──▶ 發到
    的相對強度。
 7. 驗證詞庫可以改為唯讀開啟，以及 Windows 上已 mmap 但沒有開啟控制代碼的檔案
    能否被刪除。
+   唯讀部分已完成：連線本身仍不能用 `SQLITE_OPEN_READONLY`（學習資料庫會繼承），
+   改由安裝者把檔案設為唯讀，見「本機安裝」。Windows 上的唯讀檔案刪除與 mmap 刪除尚未實測。
 
 ## 上線順序
 
