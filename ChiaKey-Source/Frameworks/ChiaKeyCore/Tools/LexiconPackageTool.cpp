@@ -8,10 +8,13 @@
 //
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "ChiaKeyCore/LexiconDownload.h"
@@ -30,10 +33,13 @@ static int Usage() {
                "--resources DIR --scratch DIR\n"
                "       LexiconPackageTool update --root DIR --resources DIR "
                "--scratch DIR\n"
+               "           [--app-version V] [--min-interval SECONDS] "
+               "[--max-delay SECONDS]\n"
                "       LexiconPackageTool status --root DIR\n"
                "update exits 0 when a package was installed, 3 when nothing "
-               "newer is due,\n4 when another installer is busy, 1 on "
-               "failure.\n";
+               "newer is due\nor the last check is younger than --min-interval, "
+               "4 when another installer\nis busy, 1 on failure. A scheduled "
+               "run passes --min-interval and --max-delay.\n";
   return 2;
 }
 
@@ -47,13 +53,44 @@ static void AnnouncePackageChange() {
 #endif
 }
 
+#ifdef CHIAKEY_VERSION_STRING
+static const char* const c_appVersion = CHIAKEY_VERSION_STRING;
+#else
+static const char* const c_appVersion = "unknown";
+#endif
+
+static std::int64_t Seconds(const std::string& text) {
+  try {
+    return text.empty() ? 0 : std::max<std::int64_t>(0, std::stoll(text));
+  } catch (...) {
+    return 0;
+  }
+}
+
 static int Update(const std::string& root, const std::string& resources,
-                  const std::string& scratch) {
-  std::unique_ptr<ProbeRunner> probes =
-      CreateEngineProbeRunner(resources, scratch);
-  std::unique_ptr<HttpFetcher> fetcher = CreatePlatformFetcher();
+                  const std::string& scratch, const std::string& appVersion,
+                  std::int64_t minimumInterval, std::int64_t maximumDelay) {
+  const std::vector<int> formats = SupportedFormats();
   UpdateOptions options;
   options.installer.root = root;
+  options.minimumIntervalSeconds = minimumInterval;
+  if (!UpdateIsDue(options)) {
+    std::cout << "checked less than " << minimumInterval << " s ago"
+              << std::endl;
+    return 3;
+  }
+  // Scheduled runs on many machines fire at the same moment (login, the top
+  // of the hour); spread them out.
+  if (maximumDelay > 0) {
+    std::random_device seed;
+    std::uniform_int_distribution<std::int64_t> pick(0, maximumDelay);
+    std::this_thread::sleep_for(std::chrono::seconds(pick(seed)));
+  }
+
+  std::unique_ptr<ProbeRunner> probes =
+      CreateEngineProbeRunner(resources, scratch);
+  std::unique_ptr<HttpFetcher> fetcher = CreatePlatformFetcher(UserAgent(
+      appVersion, *std::max_element(formats.begin(), formats.end())));
   options.installer.probes = probes.get();
   options.fetcher = fetcher.get();
   const UpdateReport report = UpdateLexiconPackage(options);
@@ -65,7 +102,9 @@ static int Update(const std::string& root, const std::string& resources,
                 << report.manifestSource << ")" << std::endl;
       return 0;
     case UpdateResult::UpToDate:
-      std::cout << "up to date (" << report.version << ")" << std::endl;
+      std::cout << "up to date (" << report.version
+                << (report.notModified ? ", not modified" : "") << ")"
+                << std::endl;
       return 3;
     case UpdateResult::TooRecent:
       std::cout << report.version << " is not old enough yet" << std::endl;
@@ -73,6 +112,10 @@ static int Update(const std::string& root, const std::string& resources,
     case UpdateResult::Busy:
       std::cout << "another installer is busy" << std::endl;
       return 4;
+    case UpdateResult::NotDue:
+      std::cout << "checked less than " << minimumInterval << " s ago"
+                << std::endl;
+      return 3;
     case UpdateResult::Failed:
       break;
   }
@@ -106,7 +149,10 @@ int main(int argc, char* argv[]) {
   if (command == "update") {
     if (args["--resources"].empty() || args["--scratch"].empty())
       return Usage();
-    return Update(root, args["--resources"], args["--scratch"]);
+    return Update(root, args["--resources"], args["--scratch"],
+                  args["--app-version"].empty() ? c_appVersion
+                                                : args["--app-version"],
+                  Seconds(args["--min-interval"]), Seconds(args["--max-delay"]));
   }
 
   if (command != "install-dev" || args["--from"].empty() ||

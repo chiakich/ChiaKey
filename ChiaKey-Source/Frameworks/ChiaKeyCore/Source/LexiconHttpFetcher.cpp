@@ -26,8 +26,22 @@ namespace LexiconV2 {
 
 namespace {
 
-const char* const c_userAgent = "ChiaKey-LexiconV2";
 const int c_maxRedirects = 5;
+
+// Validator values go back out as header values; anything else is dropped.
+bool IsHeaderSafe(const std::string& value) {
+  if (value.size() > 1024) return false;
+  for (char c : value)
+    if ((unsigned char)c < 0x20 || (unsigned char)c > 0x7e) return false;
+  return true;
+}
+
+std::string Trimmed(const std::string& text) {
+  const std::size_t begin = text.find_first_not_of(" \t\r\n");
+  if (begin == std::string::npos) return std::string();
+  const std::size_t end = text.find_last_not_of(" \t\r\n");
+  return text.substr(begin, end - begin + 1);
+}
 
 #ifdef _WIN32
 
@@ -39,6 +53,13 @@ std::wstring Widen(const std::string& text) {
   MultiByteToWideChar(CP_UTF8, 0, text.data(), (int)text.size(), &wide[0],
                       length);
   return wide;
+}
+
+std::string Narrow(const wchar_t* text) {
+  std::string narrow;
+  for (; *text; ++text)
+    if (*text < 0x80) narrow += (char)*text;
+  return narrow;
 }
 
 std::string Failure(const char* step) {
@@ -61,8 +82,8 @@ class Handle {
 
 class WinHttpFetcher : public HttpFetcher {
  public:
-  WinHttpFetcher()
-      : session_(WinHttpOpen(Widen(c_userAgent).c_str(),
+  explicit WinHttpFetcher(const std::string& userAgent)
+      : session_(WinHttpOpen(Widen(userAgent).c_str(),
                              WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                              WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS,
                              0)) {
@@ -80,9 +101,34 @@ class WinHttpFetcher : public HttpFetcher {
 
   bool get(const std::string& url, std::uint64_t maxBytes, const Sink& sink,
            std::string* error) override {
+    return perform(url, maxBytes, sink, nullptr, nullptr, error) ==
+           FetchStatus::Fetched;
+  }
+
+  FetchStatus getIfChanged(const std::string& url, std::uint64_t maxBytes,
+                           const Sink& sink, const Validators& sent,
+                           Validators* received, std::string* error) override {
+    *received = Validators();
+    return perform(url, maxBytes, sink, &sent, received, error);
+  }
+
+ private:
+  static std::string Header(HINTERNET request, DWORD query) {
+    wchar_t value[1024] = {};
+    DWORD size = sizeof(value);
+    if (!WinHttpQueryHeaders(request, query, WINHTTP_HEADER_NAME_BY_INDEX,
+                             value, &size, WINHTTP_NO_HEADER_INDEX))
+      return std::string();
+    return Trimmed(Narrow(value));
+  }
+
+  FetchStatus perform(const std::string& url, std::uint64_t maxBytes,
+                      const Sink& sink, const Validators* sent,
+                      Validators* received, std::string* error) {
+    const FetchStatus failed = FetchStatus::Failed;
     if (!session_) {
       *error = Failure("WinHttpOpen");
-      return false;
+      return failed;
     }
     const std::wstring wide = Widen(url);
     URL_COMPONENTS parts = {};
@@ -96,55 +142,71 @@ class WinHttpFetcher : public HttpFetcher {
     if (!WinHttpCrackUrl(wide.c_str(), 0, 0, &parts) ||
         parts.nScheme != INTERNET_SCHEME_HTTPS) {
       *error = "not an https URL: " + url;
-      return false;
+      return failed;
     }
     Handle connection(WinHttpConnect(session_, host, parts.nPort, 0));
     if (!connection) {
       *error = Failure("WinHttpConnect");
-      return false;
+      return failed;
     }
     Handle request(WinHttpOpenRequest(connection, L"GET", path.data(), nullptr,
                                       WINHTTP_NO_REFERER,
                                       WINHTTP_DEFAULT_ACCEPT_TYPES,
                                       WINHTTP_FLAG_SECURE));
+    std::string conditions;
+    if (sent && IsHeaderSafe(sent->etag) && !sent->etag.empty())
+      conditions += "If-None-Match: " + sent->etag + "\r\n";
+    if (sent && IsHeaderSafe(sent->lastModified) && !sent->lastModified.empty())
+      conditions += "If-Modified-Since: " + sent->lastModified + "\r\n";
+    const std::wstring headers = Widen(conditions);
     if (!request ||
-        !WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+        !WinHttpSendRequest(request,
+                            headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS
+                                            : headers.c_str(),
+                            headers.empty() ? 0 : (DWORD)-1L,
                             WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
         !WinHttpReceiveResponse(request, nullptr)) {
       *error = Failure("request");
-      return false;
+      return failed;
     }
     DWORD status = 0, size = sizeof(status);
     if (!WinHttpQueryHeaders(
             request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
             WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
-            WINHTTP_NO_HEADER_INDEX) ||
-        status != 200) {
-      *error = "HTTP " + std::to_string(status) + " for " + url;
-      return false;
+            WINHTTP_NO_HEADER_INDEX)) {
+      *error = Failure("WinHttpQueryHeaders");
+      return failed;
     }
-    std::uint64_t received = 0;
+    if (status == 304 && sent && !sent->empty()) return FetchStatus::NotModified;
+    if (status != 200) {
+      *error = "HTTP " + std::to_string(status) + " for " + url;
+      return failed;
+    }
+    if (received) {
+      received->etag = Header(request, WINHTTP_QUERY_ETAG);
+      received->lastModified = Header(request, WINHTTP_QUERY_LAST_MODIFIED);
+    }
+    std::uint64_t total = 0;
     char buffer[64 * 1024];
     for (;;) {
       DWORD read = 0;
       if (!WinHttpReadData(request, buffer, sizeof(buffer), &read)) {
         *error = Failure("WinHttpReadData");
-        return false;
+        return failed;
       }
-      if (read == 0) return true;
-      received += read;
-      if (received > maxBytes) {
+      if (read == 0) return FetchStatus::Fetched;
+      total += read;
+      if (total > maxBytes) {
         *error = "larger than expected: " + url;
-        return false;
+        return failed;
       }
       if (!sink(buffer, read)) {
         if (error->empty()) *error = "transfer stopped: " + url;
-        return false;
+        return failed;
       }
     }
   }
 
- private:
   Handle session_;
 };
 
@@ -187,7 +249,29 @@ struct Transfer {
   std::uint64_t maxBytes;
   std::uint64_t received;
   bool tooLarge;
+  Validators validators;
 };
+
+// Called per header line of every response, redirects included: a status line
+// starts the final response's headers afresh.
+size_t ReceiveHeader(char* data, size_t size, size_t count, void* context) {
+  Transfer* transfer = static_cast<Transfer*>(context);
+  const std::string line(data, size * count);
+  if (line.compare(0, 5, "HTTP/") == 0) {
+    transfer->validators = Validators();
+    return size * count;
+  }
+  const std::size_t colon = line.find(':');
+  if (colon == std::string::npos) return size * count;
+  std::string name = line.substr(0, colon);
+  for (char& c : name)
+    if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+  if (name == "etag")
+    transfer->validators.etag = Trimmed(line.substr(colon + 1));
+  else if (name == "last-modified")
+    transfer->validators.lastModified = Trimmed(line.substr(colon + 1));
+  return size * count;
+}
 
 size_t Receive(char* data, size_t size, size_t count, void* context) {
   Transfer* transfer = static_cast<Transfer*>(context);
@@ -202,17 +286,43 @@ size_t Receive(char* data, size_t size, size_t count, void* context) {
 
 class CurlFetcher : public HttpFetcher {
  public:
-  CurlFetcher() { curl_global_init(CURL_GLOBAL_DEFAULT); }
+  explicit CurlFetcher(const std::string& userAgent) : userAgent_(userAgent) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+  }
   ~CurlFetcher() override { curl_global_cleanup(); }
 
   bool get(const std::string& url, std::uint64_t maxBytes, const Sink& sink,
            std::string* error) override {
+    return perform(url, maxBytes, sink, nullptr, nullptr, error) ==
+           FetchStatus::Fetched;
+  }
+
+  FetchStatus getIfChanged(const std::string& url, std::uint64_t maxBytes,
+                           const Sink& sink, const Validators& sent,
+                           Validators* received, std::string* error) override {
+    *received = Validators();
+    return perform(url, maxBytes, sink, &sent, received, error);
+  }
+
+ private:
+  std::string userAgent_;
+
+  FetchStatus perform(const std::string& url, std::uint64_t maxBytes,
+                      const Sink& sink, const Validators* sent,
+                      Validators* received, std::string* error) {
     CURL* curl = curl_easy_init();
     if (!curl) {
       *error = "curl_easy_init failed";
-      return false;
+      return FetchStatus::Failed;
     }
-    Transfer transfer = {&sink, maxBytes, 0, false};
+    Transfer transfer = {&sink, maxBytes, 0, false, Validators()};
+    struct curl_slist* headers = nullptr;
+    if (sent && !sent->etag.empty() && IsHeaderSafe(sent->etag))
+      headers = curl_slist_append(
+          headers, ("If-None-Match: " + sent->etag).c_str());
+    if (sent && !sent->lastModified.empty() && IsHeaderSafe(sent->lastModified))
+      headers = curl_slist_append(
+          headers, ("If-Modified-Since: " + sent->lastModified).c_str());
     char message[CURL_ERROR_SIZE] = {};
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
 #if defined(__clang__) || defined(__GNUC__)
@@ -228,7 +338,10 @@ class CurlFetcher : public HttpFetcher {
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, (long)c_maxRedirects);
     curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, c_userAgent);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, userAgent_.c_str());
+    if (headers) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, &ReceiveHeader);
+    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &transfer);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 30L);
     // a stalled transfer rather than a slow one
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
@@ -245,13 +358,21 @@ class CurlFetcher : public HttpFetcher {
     long status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
     curl_easy_cleanup(curl);
-    if (code == CURLE_OK && status == 200) return true;
+    curl_slist_free_all(headers);
+    if (code == CURLE_OK && status == 304 && sent && !sent->empty())
+      return FetchStatus::NotModified;
+    if (code == CURLE_OK && status == 200) {
+      if (received) *received = transfer.validators;
+      return FetchStatus::Fetched;
+    }
     if (transfer.tooLarge)
       *error = "larger than expected: " + url;
+    else if (code == CURLE_OK)
+      *error = "HTTP " + std::to_string(status) + " for " + url;
     else if (error->empty())
       *error = std::string(message[0] ? message : curl_easy_strerror(code)) +
                ": " + url;
-    return false;
+    return FetchStatus::Failed;
   }
 };
 
@@ -259,11 +380,12 @@ class CurlFetcher : public HttpFetcher {
 
 }  // namespace
 
-std::unique_ptr<HttpFetcher> CreatePlatformFetcher() {
+std::unique_ptr<HttpFetcher> CreatePlatformFetcher(
+    const std::string& userAgent) {
 #ifdef _WIN32
-  return std::unique_ptr<HttpFetcher>(new WinHttpFetcher);
+  return std::unique_ptr<HttpFetcher>(new WinHttpFetcher(userAgent));
 #else
-  return std::unique_ptr<HttpFetcher>(new CurlFetcher);
+  return std::unique_ptr<HttpFetcher>(new CurlFetcher(userAgent));
 #endif
 }
 

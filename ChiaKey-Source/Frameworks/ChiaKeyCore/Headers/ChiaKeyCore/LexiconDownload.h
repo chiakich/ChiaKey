@@ -20,6 +20,16 @@
 namespace ChiaKey {
 namespace LexiconV2 {
 
+// What a server said identifies a response body, echoed back so an unchanged
+// one costs a 304.
+struct Validators {
+  std::string etag;
+  std::string lastModified;
+  bool empty() const { return etag.empty() && lastModified.empty(); }
+};
+
+enum class FetchStatus { Fetched, NotModified, Failed };
+
 class HttpFetcher {
  public:
   // Receives the body in pieces; false stops the transfer.
@@ -31,11 +41,28 @@ class HttpFetcher {
   // whose body fit in maxBytes and was taken whole by sink.
   virtual bool get(const std::string& url, std::uint64_t maxBytes,
                    const Sink& sink, std::string* error) = 0;
+
+  // get() sending If-None-Match / If-Modified-Since from `sent`. NotModified
+  // leaves the sink untouched; Fetched fills `received` from the response.
+  // A transport without conditional requests just fetches.
+  virtual FetchStatus getIfChanged(const std::string& url,
+                                   std::uint64_t maxBytes, const Sink& sink,
+                                   const Validators& sent,
+                                   Validators* received, std::string* error) {
+    (void)sent;
+    *received = Validators();
+    return get(url, maxBytes, sink, error) ? FetchStatus::Fetched
+                                           : FetchStatus::Failed;
+  }
 };
+
+// "ChiaKey/<appVersion> (<macOS|Windows>; f<format>)". Nothing that tells one
+// machine from another: the CDN's request counts are the only install count.
+std::string UserAgent(const std::string& appVersion, int format);
 
 // WinHTTP on Windows, the system libcurl elsewhere. Lives in
 // chiakey_lexicon_download, not chiakey_core, so the engine never links it.
-std::unique_ptr<HttpFetcher> CreatePlatformFetcher();
+std::unique_ptr<HttpFetcher> CreatePlatformFetcher(const std::string& userAgent);
 
 struct ReleaseLocations {
   // + "manifest-f<F>.json" and its ".sig"
@@ -53,6 +80,9 @@ struct UpdateOptions {
   UpdatePolicy policy;
   HttpFetcher* fetcher = nullptr;
   ReleaseLocations locations;
+  // A round less than this long after the last completed check is skipped
+  // (NotDue); 0 checks every time. The scheduled tool passes about a day.
+  std::int64_t minimumIntervalSeconds = 0;
 };
 
 enum class UpdateResult {
@@ -60,6 +90,7 @@ enum class UpdateResult {
   UpToDate,   // the newest valid manifest is no newer than what is installed
   TooRecent,  // a newer one exists, younger than policy.minimumAgeSeconds
   Busy,       // another installer holds install.lock; try next round
+  NotDue,     // checked less than minimumIntervalSeconds ago; nothing sent
   Failed
 };
 
@@ -69,17 +100,25 @@ struct UpdateReport {
   std::string version;
   // "github" or "cdn": where the accepted manifest came from
   std::string manifestSource;
+  // the CDN answered 304 and the manifest verified was the cached copy
+  bool notModified = false;
   // one line per source that was tried and failed, for the log
   std::string log;
 };
 
-// One update round: manifest from GitHub, then the CDN; data files each from
-// GitHub, then the CDN, checked against the same signed manifest; then
-// Installer::install, and cleanup whatever happened. Takes the highest
-// supported format that has a manifest published, never one below the
-// installed package's. With no intact package installed the age threshold is
-// skipped, and the installed version is fetched again to repair it.
+// One update round: manifest from the CDN, conditionally against the copy last
+// verified, then GitHub; data files each from GitHub, then the CDN, checked
+// against the same signed manifest; then Installer::install, and cleanup
+// whatever happened. Takes the highest supported format that has a manifest
+// published, never one below the installed package's. With no intact package
+// installed the age threshold is skipped, and the installed version is fetched
+// again to repair it.
 UpdateReport UpdateLexiconPackage(const UpdateOptions& options);
+
+// False while the last completed check is younger than
+// options.minimumIntervalSeconds. Lets a scheduled caller skip its random
+// delay when there is nothing to do.
+bool UpdateIsDue(const UpdateOptions& options);
 
 }  // namespace LexiconV2
 }  // namespace ChiaKey

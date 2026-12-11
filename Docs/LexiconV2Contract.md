@@ -151,7 +151,7 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
 `<F>` 是套件格式版本（目前為 `2`）。每個格式有自己的指標，
 這樣格式升級後，只支援舊格式的引擎仍然找得到它讀得懂的最新套件。
 
-主要來源，GitHub：
+GitHub（資料檔的主要來源，manifest 的備援）：
 
 ```text
 https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/latest/download/manifest-f<F>.json
@@ -159,7 +159,7 @@ https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/latest/download/manifest
 https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/download/<version>/<name>
 ```
 
-備援，CDN：
+CDN（manifest 的主要來源，資料檔的備援；Cloudflare R2）：
 
 ```text
 https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/manifest.json
@@ -178,10 +178,12 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
 1. Release tag 必須等於 manifest 的 `version`（`YYYY.MM.N`，不加前綴）。
    資料檔的網址由 manifest 的 `version` 組出，所以 tag 不符時檔案會找不到。
 2. 兩個來源放的是位元組完全相同的檔案，包含 manifest 與簽章。
-3. 取得 manifest：先試 GitHub；連線失敗、HTTP 錯誤或簽章不符才改試 CDN。
+3. 取得 manifest：先試 CDN；連線失敗、HTTP 錯誤或簽章不符才改試 GitHub。
    簽章有效但版本不比已安裝的新，視為「沒有更新」，不再試另一個來源。
+   CDN 在前，是為了讓 Cloudflare 的請求統計能看出大約有多少安裝在用（見第 14 條）。
 4. 取得資料檔：每個檔案各自先試 GitHub 再試 CDN，都以同一份已驗簽的 manifest
    比對 `size` 與 `sha256`。不會因為某個檔案下載失敗而改用另一份 manifest。
+   大檔因此平常不經過 CDN。
 5. CDN 上只有各格式的 `manifest.json` 與 `manifest.json.sig` 是可變物件，且最後才更新。
 6. 格式升級後，舊格式的指標繼續存在並停在最後一版；repo 中仍須保留該版 release。
 7. 新 repo 裡不是詞庫套件的 release（例如機率表）必須標成非 latest，
@@ -199,6 +201,24 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
     資料檔的上限是 manifest 的 `size`；超過立即中斷。資料檔邊下載邊算 SHA-256。
 13. 用戶端從不列舉 release，也不讀 GitHub API，只用上面固定的網址；
     非套件的 release（例如 `stats-*`）因此不會被當成套件。
+14. CDN 的 manifest 以條件式請求取得：用戶端把最後一次從 CDN 拿到並驗簽通過的
+    manifest、簽章與回應的 `ETag`／`Last-Modified` 存在根目錄的 `update-state/f<F>/`，
+    下次帶 `If-None-Match`／`If-Modified-Since`。回 304 時用存下的那一份重新驗簽與判斷
+    （所以「簽章有效但不比較新」仍是「沒有更新」，損壞的安裝也照樣修復），不抓簽章；
+    回 200 才抓簽章。這一份驗簽失敗就丟掉驗證值，下次改為無條件請求。
+    R2 會回 `ETag` 與 `Last-Modified`，也會回 304。
+15. 一輪裡每個來源最多問一次，不重試：CDN 失敗後改問 GitHub 可以，但不會再問一次 CDN。
+16. 檢查只由排程執行的 `LexiconPackageTool update --min-interval 秒 --max-delay 秒`
+    發出，輸入法行程（包括 Windows 上載入每個 App 的 TSF DLL）從不自己檢查，
+    否則請求數會隨開啟的 App 數膨脹。`--min-interval`（建議 72000，20 小時）內
+    已完成過一次檢查就不送任何請求；完成指的是得到「已安裝／沒有更新／還太新」，
+    失敗的一輪不算，下一次排程再試；時鐘倒退時照常檢查。`--max-delay`
+    （建議 3600）是送出前隨機等待的上限，讓同時登入或同一整點觸發的機器錯開；
+    節流檢查在等待之前，所以沒到期時不等。最後檢查時間存在 `update-state/last-check`。
+17. User-Agent 是 `ChiaKey/<App 版本> (<macOS|Windows>; f<F>)`，F 是支援的最高格式。
+    不送機器 ID、使用者 ID 或任何能區分機器的值，也沒有計數端點、Worker 或遙測：
+    安裝數只能從 Cloudflare 對 `f<F>/manifest.json` 的請求統計（200 加 304）粗估，
+    約等於每天有在檢查的機器數。
 
 ## 本機安裝（草案）
 
@@ -226,6 +246,12 @@ LexiconV2/
     last-used
     staging/
       <每次安裝一個隨機名稱的子目錄>
+  update-state/
+    last-check
+    f2/
+      manifest.json
+      manifest.json.sig
+      validators
   install.lock
 ```
 
@@ -360,9 +386,11 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
    `LexiconPackageTool update --root DIR --resources DIR --scratch DIR`
    （CMake 目標 `chiakey_lexicon_package_tool`）：裝好回 0，沒有更新或還太新回 3，
    另一個安裝者在跑回 4，失敗回 1；在 macOS 上裝好後發出 `LexiconPackageDidChange`。
-   流程測試在 `Scripts/test-lexicon-package.sh`，以假的網路層涵蓋兩個來源的各種失敗。
-   尚未接上：macOS 輸入法或偏好設定定時執行這個工具、Windows 更新程式附帶並執行它，
-   以及每日節流與失敗後的短間隔重試（由呼叫端負責）。probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
+   流程測試在 `Scripts/test-lexicon-package.sh`，以假的網路層涵蓋兩個來源的各種失敗、
+   條件式請求與節流。工具本身已有每日節流與隨機延遲（第 16 條）；
+   尚未接上：macOS 定時執行這個工具（例如 LaunchAgent，每幾小時一次，靠
+   `--min-interval` 收斂成一天一次）、Windows 更新程式附帶並以排程工作執行它，
+   兩者都要傳 `--app-version`。probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
    `CreateEngineProbeRunner`）：以 `RuntimePaths::stagedPackageLexiconPath` 讓真引擎
    直接載入 staging 中的套件，逐筆輸入 `keys` 並比對組字結果；沒有任何 probe 的
    manifest 視為失敗。它使用獨立的暫存目錄，不碰使用者的學習資料。

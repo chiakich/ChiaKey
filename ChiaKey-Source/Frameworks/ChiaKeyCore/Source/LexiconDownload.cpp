@@ -8,8 +8,10 @@
 #include "ChiaKeyCore/LexiconDownload.h"
 
 #include <algorithm>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
 #include "LexiconPackageInternal.h"
 
@@ -24,19 +26,29 @@ namespace {
 const std::uint64_t c_manifestLimit = c_maxManifestSize;
 const std::uint64_t c_signatureLimit = c_maxSignatureSize;
 
+// Under the lexicon root, next to the format directories cleanup() owns.
+const char* const c_stateDirectory = "update-state";
+const char* const c_lastCheckName = "last-check";
+const char* const c_validatorsName = "validators";
+
 struct Source {
   const char* name;
   std::string manifestURL;
   std::string signatureURL;
+  // asked with the validators of the copy last verified from it
+  bool conditional;
 };
 
 std::string FormatTag(int format) { return "f" + std::to_string(format); }
 
+// The CDN first: its request log is where installs are counted, and a 304
+// there costs a few hundred bytes. Data files stay GitHub-first.
 std::vector<Source> ManifestSources(const ReleaseLocations& at, int format) {
   const std::string pointer = "manifest-" + FormatTag(format) + ".json";
   const std::string cdn = at.cdn + FormatTag(format) + "/";
-  return {{"github", at.githubLatest + pointer, at.githubLatest + pointer + ".sig"},
-          {"cdn", cdn + kManifestName, cdn + kSignatureName}};
+  return {{"cdn", cdn + kManifestName, cdn + kSignatureName, true},
+          {"github", at.githubLatest + pointer, at.githubLatest + pointer + ".sig",
+           false}};
 }
 
 std::vector<std::pair<const char*, std::string>> FileURLs(
@@ -57,6 +69,30 @@ bool FetchText(HttpFetcher* fetcher, const std::string& url,
         return true;
       },
       error);
+}
+
+FetchStatus FetchTextIfChanged(HttpFetcher* fetcher, const std::string& url,
+                               std::uint64_t limit, const Validators& sent,
+                               Validators* received, std::string* text,
+                               std::string* error) {
+  text->clear();
+  return fetcher->getIfChanged(
+      url, limit,
+      [&](const char* data, std::size_t length) {
+        if (text->size() + length > limit) return false;
+        text->append(data, length);
+        return true;
+      },
+      sent, received, error);
+}
+
+bool ReadBytes(const fs::path& path, std::uint64_t limit, std::string* bytes) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) return false;
+  std::ostringstream buffer;
+  buffer << in.rdbuf();
+  *bytes = buffer.str();
+  return bytes->size() <= limit;
 }
 
 bool WriteBytes(const fs::path& path, const std::string& bytes) {
@@ -110,6 +146,72 @@ void Note(UpdateReport* report, const std::string& line) {
   report->log += line + "\n";
 }
 
+std::int64_t Now(const UpdateOptions& options) {
+  return options.installer.now ? options.installer.now
+                               : (std::int64_t)std::time(nullptr);
+}
+
+fs::path StateDirectory(const UpdateOptions& options) {
+  return fs::u8path(options.installer.root) / c_stateDirectory;
+}
+
+// The CDN pointer of one format as last verified, with the validators that
+// came with it. The validators are written last and removed first, so they
+// are never sent for bytes that are not on disk.
+class ManifestCache {
+ public:
+  ManifestCache(const UpdateOptions& options, int format)
+      : directory_(StateDirectory(options) / FormatTag(format)) {}
+
+  bool load(std::string* manifest, std::string* signature,
+            Validators* validators) const {
+    std::string text;
+    if (!ReadBytes(directory_ / c_validatorsName, 4096, &text)) return false;
+    const std::size_t newline = text.find('\n');
+    if (newline == std::string::npos) return false;
+    Validators loaded;
+    loaded.etag = text.substr(0, newline);
+    loaded.lastModified = text.substr(newline + 1);
+    if (!loaded.lastModified.empty() && loaded.lastModified.back() == '\n')
+      loaded.lastModified.pop_back();
+    if (loaded.empty() ||
+        !ReadBytes(directory_ / kManifestName, c_manifestLimit, manifest) ||
+        !ReadBytes(directory_ / kSignatureName, c_signatureLimit, signature))
+      return false;
+    *validators = loaded;
+    return true;
+  }
+
+  void save(const std::string& manifest, const std::string& signature,
+            const Validators& validators) const {
+    forget();
+    if (validators.empty()) return;
+    std::error_code ignored;
+    fs::create_directories(directory_, ignored);
+    if (WriteBytes(directory_ / kManifestName, manifest) &&
+        WriteBytes(directory_ / kSignatureName, signature))
+      WriteBytes(directory_ / c_validatorsName,
+                 validators.etag + "\n" + validators.lastModified + "\n");
+  }
+
+  void forget() const {
+    std::error_code ignored;
+    fs::remove(directory_ / c_validatorsName, ignored);
+  }
+
+ private:
+  fs::path directory_;
+};
+
+// Only a round that ended in a decision counts; a failed one, download or
+// install included, is retried at the next scheduled run.
+void RecordCheck(const UpdateOptions& options) {
+  std::error_code ignored;
+  fs::create_directories(StateDirectory(options), ignored);
+  WriteBytes(StateDirectory(options) / c_lastCheckName,
+             std::to_string(Now(options)) + "\n");
+}
+
 // The installed package of the highest format, when its files still match
 // its manifest. A same-size damaged file is otherwise invisible until the
 // engine trips over it, and the same version would then never be re-fetched.
@@ -147,12 +249,37 @@ void RunRound(const UpdateOptions& options, Installer* installer,
   int format = 0;
   for (int candidate : formats) {
     if (candidate < installedFormat) break;
+    const ManifestCache cache(options, candidate);
     for (const Source& source : ManifestSources(options.locations, candidate)) {
       error.clear();
-      if (!FetchText(options.fetcher, source.manifestURL, c_manifestLimit,
-                     &manifestBytes, &error) ||
-          !FetchText(options.fetcher, source.signatureURL, c_signatureLimit,
-                     &signature, &error)) {
+      // Each source is asked once a round: a retry would count twice.
+      std::string cachedManifest, cachedSignature;
+      Validators sent, received;
+      const bool cached =
+          source.conditional &&
+          cache.load(&cachedManifest, &cachedSignature, &sent);
+      const FetchStatus fetched =
+          source.conditional
+              ? FetchTextIfChanged(options.fetcher, source.manifestURL,
+                                   c_manifestLimit, sent, &received,
+                                   &manifestBytes, &error)
+              : (FetchText(options.fetcher, source.manifestURL,
+                           c_manifestLimit, &manifestBytes, &error)
+                     ? FetchStatus::Fetched
+                     : FetchStatus::Failed);
+      const bool notModified = fetched == FetchStatus::NotModified;
+      if (notModified && !cached) {
+        Note(report, std::string(source.name) +
+                         ": 304 for a request that sent no validators");
+        continue;
+      }
+      if (notModified) {
+        // the signature can only have changed with the manifest
+        manifestBytes = cachedManifest;
+        signature = cachedSignature;
+      } else if (fetched == FetchStatus::Failed ||
+                 !FetchText(options.fetcher, source.signatureURL,
+                            c_signatureLimit, &signature, &error)) {
         Note(report, std::string(source.name) + ": " + error);
         continue;
       }
@@ -160,10 +287,14 @@ void RunRound(const UpdateOptions& options, Installer* installer,
           manifestBytes, signature, policy, &manifest, &error);
       if (decision == ManifestDecision::Rejected) {
         Note(report, std::string(source.name) + ": rejected: " + error);
+        if (source.conditional) cache.forget();
         continue;
       }
+      if (source.conditional && !notModified)
+        cache.save(manifestBytes, signature, received);
       // A valid signature settles it; the other source holds the same bytes.
       report->manifestSource = source.name;
+      report->notModified = notModified;
       report->version = manifest.version;
       // the same version again repairs a damaged install
       if (decision == ManifestDecision::NotNewer && !intact &&
@@ -231,11 +362,51 @@ void RunRound(const UpdateOptions& options, Installer* installer,
 
 }  // namespace
 
+std::string UserAgent(const std::string& appVersion, int format) {
+  // a header value: keep to what a version string needs
+  std::string version;
+  for (char c : appVersion)
+    if (version.size() < 32 &&
+        ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+         (c >= 'a' && c <= 'z') || c == '.' || c == '-' || c == '+'))
+      version += c;
+  if (version.empty()) version = "unknown";
+#if defined(_WIN32)
+  const char* const platform = "Windows";
+#elif defined(__APPLE__)
+  const char* const platform = "macOS";
+#else
+  const char* const platform = "other";
+#endif
+  return "ChiaKey/" + version + " (" + platform + "; " + FormatTag(format) +
+         ")";
+}
+
+bool UpdateIsDue(const UpdateOptions& options) {
+  if (options.minimumIntervalSeconds <= 0) return true;
+  std::string text;
+  if (!ReadBytes(StateDirectory(options) / c_lastCheckName, 64, &text))
+    return true;
+  std::int64_t last = 0;
+  try {
+    last = std::stoll(text);
+  } catch (...) {
+    return true;
+  }
+  const std::int64_t now = Now(options);
+  // a clock set back must not stop updates until it catches up
+  return last > now || now - last >= options.minimumIntervalSeconds;
+}
+
 UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
   UpdateReport report;
   std::string error;
   if (!options.fetcher || options.installer.supportedFormats.empty()) {
     Note(&report, "no fetcher or no supported format");
+    return report;
+  }
+  if (!UpdateIsDue(options)) {
+    report.result = UpdateResult::NotDue;
     return report;
   }
   // so that a failed Acquire below can only mean another installer
@@ -253,6 +424,10 @@ UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
     return report;
   }
   RunRound(options, installer.get(), &report);
+  if (report.result == UpdateResult::Installed ||
+      report.result == UpdateResult::UpToDate ||
+      report.result == UpdateResult::TooRecent)
+    RecordCheck(options);
   // every round, installed or not: old packages, trash and stale staging
   installer->cleanup();
   return report;
