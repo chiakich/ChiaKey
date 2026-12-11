@@ -17,6 +17,7 @@
 
 #include "BigramStore.h"
 #include "BigramStoreWriter.h"
+#include "MJSRBigramStoreFromLexicon.h"
 
 using namespace std;
 using namespace Manjusri;
@@ -37,8 +38,7 @@ string ColumnText(sqlite3_stmt* statement, int column) {
 
 struct Lexicon {
   sqlite3* db;
-  // text -> every reading it is listed under
-  map<string, set<string> > readings;
+  LexiconReadings readings;
 
   Lexicon() : db(0) {}
   ~Lexicon() {
@@ -51,40 +51,18 @@ struct Lexicon {
       cerr << "cannot open lexicon: " << path << endl;
       return false;
     }
-    sqlite3_stmt* statement = 0;
-    if (sqlite3_prepare_v2(db, "SELECT qstring, current FROM unigrams", -1,
-                           &statement, 0) != SQLITE_OK) {
+    if (!readings.load(db)) {
       cerr << "lexicon has no unigrams table" << endl;
       return false;
     }
-    while (sqlite3_step(statement) == SQLITE_ROW)
-      readings[ColumnText(statement, 1)].insert(ColumnText(statement, 0));
-    sqlite3_finalize(statement);
     return true;
   }
 
-  // The table stores "previous-reading current-reading" as one string, and a
-  // reading may itself end in a space, so the split is recovered from the
-  // readings the two texts are actually listed under.
   bool split(const string& combined, const string& previous,
              const string& current, string& previousReading,
              string& currentReading) const {
-    map<string, set<string> >::const_iterator p = readings.find(previous);
-    map<string, set<string> >::const_iterator c = readings.find(current);
-    if (p == readings.end() || c == readings.end()) return false;
-    for (set<string>::const_iterator r = p->second.begin();
-         r != p->second.end(); ++r) {
-      if (combined.size() <= r->size() + 1 ||
-          combined.compare(0, r->size(), *r) || combined[r->size()] != ' ')
-        continue;
-      const string rest = combined.substr(r->size() + 1);
-      if (c->second.count(rest)) {
-        previousReading = *r;
-        currentReading = rest;
-        return true;
-      }
-    }
-    return false;
+    return readings.split(combined, previous, current, previousReading,
+                          currentReading);
   }
 };
 
@@ -95,31 +73,11 @@ int Build(const vector<string>& args) {
 
   BigramStoreWriter writer(atof(ArgValue(args, "--score-min", "-12").c_str()),
                            atof(ArgValue(args, "--score-max", "0").c_str()));
-  for (map<string, set<string> >::const_iterator t = lexicon.readings.begin();
-       t != lexicon.readings.end(); ++t)
-    for (set<string>::const_iterator r = t->second.begin();
-         r != t->second.end(); ++r)
-      writer.addEntry(*r, t->first);
-
-  sqlite3_stmt* statement = 0;
-  if (sqlite3_prepare_v2(
-          lexicon.db, "SELECT qstring, previous, current, probability FROM bigrams",
-          -1, &statement, 0) != SQLITE_OK) {
+  size_t dropped = 0;
+  if (!AddBigramsFromLexicon(lexicon.db, writer, &dropped)) {
     cerr << "lexicon has no bigrams table" << endl;
     return 1;
   }
-  size_t dropped = 0;
-  while (sqlite3_step(statement) == SQLITE_ROW) {
-    const string previous = ColumnText(statement, 1);
-    const string current = ColumnText(statement, 2);
-    string previousReading, currentReading;
-    if (!lexicon.split(ColumnText(statement, 0), previous, current,
-                       previousReading, currentReading) ||
-        !writer.addRow(previousReading, previous, currentReading, current,
-                       sqlite3_column_double(statement, 3)))
-      dropped++;
-  }
-  sqlite3_finalize(statement);
 
   // Zeroed unless --pairing-id gives the 32 hex digits the lexicon carries.
   string pairingID(BigramStore::c_pairingIDSize, '\0');
