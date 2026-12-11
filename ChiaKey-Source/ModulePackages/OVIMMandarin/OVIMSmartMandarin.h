@@ -119,7 +119,9 @@ class ManjusriComposer {
     StringVector readings = m_graph.queryBlocks();
     // Completion relies on one reading block per Han character.
     if (readings.size() != chars.size() + 2 || chars.empty()) return results;
-    size_t maxPrefix = min(chars.size(), size_t(7));
+    // a completion adds at least one syllable to the prefix
+    size_t maxPrefix =
+        min(chars.size(), m_LM->lexiconParameters().maxPhraseSyllables - 1);
     for (size_t length = maxPrefix; length >= 1; --length) {
       if (m_graph.phraseCrossesForcedBreak(readings.size() - 1 - length,
                                           length)) continue;

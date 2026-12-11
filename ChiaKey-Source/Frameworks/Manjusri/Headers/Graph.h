@@ -225,7 +225,8 @@ class SubblockBuilder {
 class Graph {
  public:
   // does not own the language model
-  Graph(LanguageModel* lm, size_t queryGenerationSpan = 8);
+  // a span of 0 takes the lexicon's max_phrase_syllables
+  Graph(LanguageModel* lm, size_t queryGenerationSpan = 0);
 
   void clear();
   void build(StringFilter* filter = 0);
@@ -337,7 +338,12 @@ inline ostream& operator<<(ostream& stream, const Graph& graph) {
 
 inline Graph::Graph(LanguageModel* lm, size_t queryGenerationSpan)
     : m_LM(lm),
-      m_queryGenerationSpan(queryGenerationSpan),
+      m_queryGenerationSpan(
+          queryGenerationSpan
+              ? queryGenerationSpan
+              : (lm ? lm->lexiconParameters()
+                    : LexiconParameters())
+                    .maxPhraseSyllables),
       m_buildTime(0.0),
       m_walkTime(0.0) {
   resetSource();
