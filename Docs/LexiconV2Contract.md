@@ -175,6 +175,8 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
 6. 格式升級後，舊格式的指標繼續存在並停在最後一版；repo 中仍須保留該版 release。
 7. 新 repo 裡不是詞庫套件的 release（例如機率表）必須標成非 latest，
    否則 `releases/latest/download/` 會對所有用戶端回 404。
+   做法是標成 pre-release：`--latest=false` 在 repo 只有這一個 release 時無效，
+   GitHub 仍把它當 latest（2026-12-11 在 `stats-2026.12.11` 實測，已改為 pre-release）。
 8. V2 不得寫入 V1 的 CDN 路徑 `/chiakey/lexicon/`，也不得發到舊 repo。
 
 ## 本機安裝（草案）
