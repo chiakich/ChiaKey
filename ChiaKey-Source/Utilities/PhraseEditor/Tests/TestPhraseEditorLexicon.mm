@@ -175,6 +175,7 @@ int main(int argc, const char **argv) {
     const string storePath = (package / "bigrams.ckb").string();
     string damaged = ReadAll(storePath);
     damaged[8] ^= 0x01;
+    LexiconPackageFixture::MakeWritable(storePath);
     CHECK(WriteAll(storePath, damaged));
     CHECK([ReadingOfZhong(store) isEqualToString:@"ㄓㄨㄥˋ"]);
     CHECK(!InUse(package));
