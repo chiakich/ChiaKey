@@ -2041,6 +2041,16 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
   using namespace ChiaKey::LexiconV2;
   const std::string root = writableDir + "/LexiconV2";
   const char* const files[] = {"manifest.json", "lexicon.db", "bigrams.ckb"};
+  // installed files are read-only, which Windows refuses to delete
+  struct PackagesWritableAgain {
+    std::string root;
+    ~PackagesWritableAgain() {
+      std::error_code ec;
+      for (std::filesystem::recursive_directory_iterator it(root, ec), end;
+           !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec)) SetFileReadOnly(it->path().u8string(), false);
+    }
+  } restorePackages{root};
 
   const std::string scratch = writableDir + "/probe-scratch";
   std::filesystem::create_directories(scratch);
@@ -2096,6 +2106,8 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     store = installed->pathForRole(kRoleBigramStore);
   }
   const std::string lexiconBefore = ReadBytes(lexicon);
+  const int learnedBefore =
+      TableRows(writableDir + "/SmartMandarinUserData.db", "user_bigram_cache");
 
   ChiaKey::RuntimePaths paths;
   paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
@@ -2116,11 +2128,26 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     engine->runtime()->setPrimaryInputMethod(
         ChiaKey::Runtime::SmartMandarinIdentifier());
     engine->reset();
-    // ㄋㄧˇ ㄏㄠˇ, then commit so the learning path writes its database
+    // ㄋㄧˇ ㄏㄠˇ, then pick a candidate so the learning path writes its
+    // database, attached to the connection whose lexicon is read-only on disk
     for (char key : std::string("su3cl3")) engine->handleAsciiKey(key);
     if (engine->snapshot().composingText != "你好")
       return Fail("lexicon package composed: " +
                   engine->snapshot().composingText);
+    if ((std::filesystem::status(lexicon).permissions() &
+         std::filesystem::perms::owner_write) != std::filesystem::perms::none)
+      return Fail("the installed lexicon.db is writable");
+    engine->handleAsciiKey(' ');
+    const ChiaKey::EngineState state = engine->snapshot();
+    std::size_t pick = 0;
+    for (std::size_t index = 1; index < state.candidateState.candidates.size();
+         ++index)
+      if (state.candidateState.candidates[index].size() == 3) {
+        pick = index;
+        break;
+      }
+    if (!pick || !engine->selectCandidate(pick))
+      return Fail("no single-character candidate to learn from on a package");
     ChiaKey::KeyEvent enter;
     enter.keyCode = 13;
     engine->handleKey(enter);
@@ -2139,6 +2166,10 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
         !std::ifstream(store.c_str()).good())
       return Fail("a package in use was removed by an install");
   }
+  // saved as the engine's context ends
+  if (TableRows(writableDir + "/SmartMandarinUserData.db", "user_bigram_cache") <=
+      std::max(learnedBefore, 0))
+    return Fail("learning on a read-only package lexicon was not saved");
 
   // released: now it may go
   {
@@ -2184,6 +2215,7 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
   // a store from another build: same size, so only the pairing check sees it
   std::string foreign = ReadBytes(store);
   foreign[8] = (char)(foreign[8] ^ 0x5a);
+  SetFileReadOnly(store, false);
   if (!WriteBytes(store, foreign)) return Fail("could not rewrite bigrams.ckb");
   {
     std::string error;

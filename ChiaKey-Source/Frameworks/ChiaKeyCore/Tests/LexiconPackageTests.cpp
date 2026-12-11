@@ -53,6 +53,27 @@ static void WriteAll(const fs::path& path, const string& bytes) {
 
 static string Hex(const string& bytes) { return ToHex(bytes); }
 
+// Installed files are read-only, which Windows refuses to delete.
+static void MakeWritable(const fs::path& path) {
+  std::error_code ec;
+  fs::permissions(path, fs::perms::owner_write, fs::perm_options::add, ec);
+}
+
+static void RemoveAll(const fs::path& root) {
+  std::error_code ec;
+  for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end;
+       it.increment(ec)) {
+    std::error_code ignored;
+    if (it->is_regular_file(ignored)) MakeWritable(it->path());
+  }
+  fs::remove_all(root, ec);
+}
+
+static bool Writable(const fs::path& path) {
+  return (fs::status(path).permissions() & fs::perms::owner_write) !=
+         fs::perms::none;
+}
+
 static string Base64(const string& bytes) {
   static const char alphabet[] =
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -124,11 +145,16 @@ class FakeProbes : public ProbeRunner {
   bool pass = true;
   // a file the "engine" leaves behind in the package, if any
   string litter;
+  // engines must see the data files exactly as installed
+  bool sawWritableFile = false;
 
   bool run(const string& directory, const Manifest& manifest,
            string* error) override {
     ++runs;
     if (!litter.empty()) WriteAll(fs::u8path(directory) / litter, "x");
+    for (size_t i = 0; i < manifest.files.size(); ++i)
+      if (Writable(fs::u8path(directory) / manifest.files[i].name))
+        sawWritableFile = true;
     if (manifest.probes.empty() || !pass) {
       *error = "expected 你好";
       return false;
@@ -246,7 +272,7 @@ struct Store {
   std::int64_t now = c_published + 10 * c_day;
 
   explicit Store(const fs::path& path) : root(path) {
-    fs::remove_all(root);
+    RemoveAll(root);
     PublicKey a, b;
     a.keyID = c_keyA.id;
     a.pointHex = c_keyA.pointHex;
@@ -626,6 +652,10 @@ static void TestInstall(const fs::path& base) {
       CHECK(fs::exists(fs::u8path(active->pathForRole(kRoleLexiconDatabase))));
       CHECK(fs::exists(fs::u8path(active->pathForRole(kRoleBigramStore))));
       CHECK(active->pathForRole("other").empty());
+      // so SQLite opens the lexicon read-only, whatever the engine asks for
+      CHECK(!Writable(fs::u8path(active->pathForRole(kRoleLexiconDatabase))));
+      CHECK(!Writable(fs::u8path(active->pathForRole(kRoleBigramStore))));
+      CHECK(!store.probes.sawWritableFile);
     }
   }
 
@@ -793,7 +823,7 @@ static void TestRollback(const fs::path& base) {
 
   // with the package and its pointer wiped, the mark alone still holds
   fs::remove(store.formatDirectory() / "current.json");
-  fs::remove_all(store.formatDirectory() / "packages");
+  RemoveAll(store.formatDirectory() / "packages");
   {
     std::unique_ptr<Installer> installer = store.acquire();
     CHECK(installer->installedVersion().empty());
@@ -1053,6 +1083,7 @@ static void TestInterruptedInstalls(const fs::path& base) {
   // a package that lost a file is not usable, and reinstalling repairs it
   CHECK(store.install(Version("2027.03.1")) == InstallStatus::Installed);
   const fs::path package = store.formatDirectory() / "packages" / store.packages()[0];
+  MakeWritable(package / "bigrams.ckb");
   fs::remove(package / "bigrams.ckb");
   CHECK(!store.open(&error));
   CHECK(Contains(error, "bigrams.ckb"));
@@ -1405,7 +1436,7 @@ int main(int argc, char** argv) {
     return VerifyCommand(argv[2], argv[3], argv[4]);
 
   const fs::path base = fs::u8path(argc > 1 ? argv[1] : ".") / "lexicon-package";
-  fs::remove_all(base);
+  RemoveAll(base);
   fs::create_directories(base);
 
   TestSHA256();
