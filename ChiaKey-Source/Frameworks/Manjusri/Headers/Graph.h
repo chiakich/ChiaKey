@@ -225,7 +225,8 @@ class SubblockBuilder {
 class Graph {
  public:
   // does not own the language model
-  Graph(LanguageModel* lm, size_t queryGenerationSpan = 8);
+  // a span of 0 takes the lexicon's max_phrase_syllables
+  Graph(LanguageModel* lm, size_t queryGenerationSpan = 0);
 
   void clear();
   void build(StringFilter* filter = 0);
@@ -337,7 +338,12 @@ inline ostream& operator<<(ostream& stream, const Graph& graph) {
 
 inline Graph::Graph(LanguageModel* lm, size_t queryGenerationSpan)
     : m_LM(lm),
-      m_queryGenerationSpan(queryGenerationSpan),
+      m_queryGenerationSpan(
+          queryGenerationSpan
+              ? queryGenerationSpan
+              : (lm ? lm->lexiconParameters()
+                    : LexiconParameters())
+                    .maxPhraseSyllables),
       m_buildTime(0.0),
       m_walkTime(0.0) {
   resetSource();
@@ -464,7 +470,7 @@ inline void Graph::build(StringFilter* filter) {
       // candidate cache: nothing precedes this node, so only a correction the
       // user has shown to be general can apply here
       string cachedCurrentText;
-      if (m_LM->overrideGeneralizesAcrossContexts(subblock))
+      if (m_LM->overrideGeneralizesAcrossContexts(subblock, location.second))
         cachedCurrentText = m_LM->fetchCachedOverrideSelection(subblock);
 
       if (cachedCurrentText.size()) {
@@ -507,8 +513,16 @@ inline void Graph::build(StringFilter* filter) {
       node.addUnigramBackoffs(
           m_LM->findUnigrams(pnode.queryString(), true, filter));
 
-      const string contextPick = m_LM->fetchCachedContextOverrideSelection(
-          pnode.queryString(), subblock);
+      string context = pnode.queryString();
+      if (context == m_LM->BOSQueryString()) {
+        const size_t next = location.first + location.second;
+        context = next < qblocks.size() ? m_LM->sentenceStartContext(qblocks[next])
+                                        : string();
+      }
+      const string contextPick =
+          context.empty() ? string()
+                          : m_LM->fetchCachedContextOverrideSelection(context,
+                                                                      subblock);
       if (contextPick.size())
         contextPicks.push_back(
             pair<string, vector<string> >(contextPick, pnode.candidates()));
@@ -523,7 +537,7 @@ inline void Graph::build(StringFilter* filter) {
       node.addContextPick((*citer).first, (*citer).second);
 
     if (!contextPicks.size() &&
-        m_LM->overrideGeneralizesAcrossContexts(subblock))
+        m_LM->overrideGeneralizesAcrossContexts(subblock, location.second))
       cachedCurrentText = m_LM->fetchCachedOverrideSelection(subblock);
 
     if (cachedCurrentText.size())

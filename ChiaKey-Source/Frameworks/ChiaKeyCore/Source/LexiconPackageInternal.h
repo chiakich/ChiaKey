@@ -94,12 +94,17 @@ std::string PackageDirectoryName(const Manifest& manifest,
 class SHA256 {
  public:
   SHA256();
+  ~SHA256();
+  SHA256(const SHA256&) = delete;
+  SHA256& operator=(const SHA256&) = delete;
   void update(const void* data, std::size_t length);
   // 32 bytes; the object is spent afterwards
   std::string finish();
 
  private:
   void compress(const unsigned char* block);
+  // CommonCrypto or CNG when available: package files run to hundreds of MB
+  void* platform_;
   std::uint32_t state_[8];
   std::uint64_t length_;
   unsigned char buffer_[64];

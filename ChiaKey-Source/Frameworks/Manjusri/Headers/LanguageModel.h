@@ -539,6 +539,32 @@ class LanguageModel {
   // already-correct lexicon answer by 22% while still needing fewer manual
   // selections than trusting it unconditionally.
   static const size_t c_overrideGeneralizationContexts = 3;
+  static const int c_lexiconCachePages = 200;
+
+  // Contexts a one-syllable reading needs before its override generalises:
+  // homophones are many there, and at 3 刪 beat 山 and 聲 beat 生 everywhere.
+  // Measured on the user's LINE corpus (replay one half, evaluate the other,
+  // both ways): at 5, manual selections drop on both passes (2483 -> 2422,
+  // 768 -> 687) and held-out exact rises (10040 -> 10058). Tunable for
+  // Scripts/eval-walker-goldset.sh --single-syllable-generalization.
+  static size_t& SingleSyllableGeneralizationContexts() {
+    static size_t contexts = 5;
+    return contexts;
+  }
+  // The context a sentence-start pick is kept under: BOS plus the reading
+  // after the picked span (EOS when the span ends the input). The start of a
+  // sentence alone says nothing about what is typed, so one 我再 picked there
+  // turned every sentence-initial 我在 into 我再. Plain BOS rows from earlier
+  // builds no longer match anything.
+  const string sentenceStartContext(const string& nextQString) {
+    return BOSQueryString() + nextQString;
+  }
+  static size_t BreadthCap() {
+    const size_t single = SingleSyllableGeneralizationContexts();
+    return single > c_overrideGeneralizationContexts
+               ? single
+               : (size_t)c_overrideGeneralizationContexts;
+  }
 
   // What a learned bigram is worth, as an explicit decision rather than a
   // side effect. This used to come from cachedMaxUnigramProbability(), which on
@@ -582,7 +608,9 @@ class LanguageModel {
                                             const string& qstring);
   virtual const string fetchCachedContextOverrideSelection(
       const string& previousQString, const string& qstring);
-  virtual bool overrideGeneralizesAcrossContexts(const string& qstring);
+  // syllables: the reading's length, 0 when unknown
+  virtual bool overrideGeneralizesAcrossContexts(const string& qstring,
+                                                 size_t syllables = 0);
 
   virtual void cacheUserBigram(const string& combinedQueryString,
                                const string& previous, const string& current);
@@ -667,7 +695,11 @@ class LanguageModel {
 
   static const string BreadthContextKey(const string& previousQString,
                                         const string& qstring) {
-    return qstring + "\t" + previousQString;
+    // every sentence start is one context, whatever reading follows it
+    return qstring + "\t" +
+           (previousQString.size() && previousQString[0] == '!'
+                ? string("!")
+                : previousQString);
   }
 
   virtual bool breadthContextCounted(const string& contextKey);
@@ -923,8 +955,9 @@ inline void LanguageModel::MigrateUserLearningTables(
   // upgrade would leave them inert and throw away learning the user relies on.
   // Crediting them at the gate is the opposite mistake: it exempts the whole
   // historical table from the check that stops one stray pick from overriding
-  // every context. One short of the gate does neither -- dormant on upgrade,
-  // and one confirmation restores the ones still wanted. The marker keeps this
+  // every context. One short of the multi-syllable gate does neither --
+  // dormant on upgrade, and one confirmation restores the ones still wanted
+  // (three for a single syllable, which needs five contexts). The marker keeps this
   // to a single migration; re-running it would promote entries for free.
   OVSQLiteStatementRef grandfathered = userDB->prepare(
       "SELECT 1 FROM user_learning_stats "
@@ -1397,9 +1430,10 @@ inline void LanguageModel::cacheContextOverrideSelection(
 
   if (isNewContext) {
     size_t& breadth = m_overrideContextBreadth[qstring];
-    // Beyond the generalization gate the count means nothing more; capping it
-    // also caps how many counted pairs one reading ever stores.
-    if (breadth < c_overrideGeneralizationContexts) {
+    // Beyond the highest generalization gate the count means nothing more;
+    // capping it also caps how many counted pairs one reading ever stores.
+    // The syllable count is not known here, so every reading counts to it.
+    if (breadth < BreadthCap()) {
       breadth++;
       m_dirtyContextBreadth.insert(qstring);
       m_dirtyBreadthContexts.insert(contextKey);
@@ -1442,11 +1476,13 @@ inline const string LanguageModel::fetchCachedContextOverrideSelection(
 }
 
 inline bool LanguageModel::overrideGeneralizesAcrossContexts(
-    const string& qstring) {
+    const string& qstring, size_t syllables) {
   map<string, size_t>::iterator iter = m_overrideContextBreadth.find(qstring);
   if (iter == m_overrideContextBreadth.end()) return false;
 
-  return (*iter).second >= c_overrideGeneralizationContexts;
+  return (*iter).second >= (syllables == 1
+                                ? SingleSyllableGeneralizationContexts()
+                                : c_overrideGeneralizationContexts);
 }
 
 inline LanguageModel::LanguageModel(
@@ -1475,6 +1511,10 @@ inline LanguageModel::LanguageModel(
       m_candidateOverrideCache(overrideStoreCapacity),
       m_contextOverrideCache(overrideStoreCapacity * 2),
       m_unigramTableName("unigrams") {
+  // Every host process keeps its own cache of a file the OS already caches;
+  // the default 2000 pages cost 12-16 MB each, and 200 measured no slower.
+  m_connection->execute("PRAGMA main.cache_size = %d", c_lexiconCachePages);
+
   // see if table 'supplement.unigrams' exists
   OVSQLiteStatementRef supplementFind =
       m_connection->prepare("SELECT * FROM supplement.unigrams LIMIT 1");
@@ -1711,12 +1751,12 @@ inline UnigramVector LanguageModel::findPhraseCompletions(
       m_unigramTableName +
       " WHERE qstring >= ?1 AND qstring < ?2 AND " + textMatch +
       "length(current) > length(?3) "
-      "AND length(current) <= 8" + predicatesSQL;
+      "AND length(current) <= ?4" + predicatesSQL;
   if (m_cfgUseUserTable) {
     sql += " UNION SELECT " + userUnigramColumns() + " FROM "
         "userdb.user_unigrams WHERE qstring >= ?1 AND qstring < ?2 AND " +
         textMatch + "length(current) > length(?3) "
-        "AND length(current) <= 8" + predicatesSQL;
+        "AND length(current) <= ?4" + predicatesSQL;
   }
   sql += " ORDER BY probability DESC, current, qstring";
   OVSQLiteStatementRef statement = m_connection->prepare(sql.c_str());
@@ -1724,6 +1764,7 @@ inline UnigramVector LanguageModel::findPhraseCompletions(
   statement->bindTextToColumn(readingPrefix, 1);
   statement->bindTextToColumn(upper, 2);
   statement->bindTextToColumn(textPrefix, 3);
+  statement->bindIntToColumn((int)m_parameters.maxPhraseSyllables, 4);
   // For a fixed prefix, the composer identifies candidates by suffix (or
   // full text for partial readings), so duplicate texts share one slot.
   set<string> seen;
@@ -1933,6 +1974,25 @@ inline bool LanguageModel::addUserUnigram(const string& qstring,
 inline double LanguageModel::cachedMaxUnigramProbability() {
   if (m_maxUnigramProbability != 0.0) return m_maxUnigramProbability;
 
+  // No index on probability, so this reads the whole table. Through the
+  // default 2000-page cache that held 8 MB at once on the first learned
+  // pick, the input method's peak footprint. A 16-page limit reads the same
+  // rows; the old limit is back before any lookup (the pages the scan
+  // evicted were evicted by the full-size scan too).
+  const size_t dot = m_unigramTableName.find('.');
+  const string schema =
+      dot == string::npos ? string() : m_unigramTableName.substr(0, dot + 1);
+  // prepared rather than execute()d, which would end a read batch
+  int cacheSize = 0;
+  OVSQLiteStatementRef pragma =
+      m_connection->prepare("PRAGMA %scache_size", schema.c_str());
+  if (pragma && pragma->step() == SQLITE_ROW) cacheSize = pragma->intOfColumn(0);
+  if (cacheSize > 0) {
+    pragma = m_connection->prepare("PRAGMA %scache_size = 16", schema.c_str());
+    if (pragma) pragma->step();
+  }
+  pragma = OVSQLiteStatementRef();
+
   string selectMaxCommand = "SELECT MAX(probability) from '";
   selectMaxCommand += m_unigramTableName;
   selectMaxCommand += "'";
@@ -1943,6 +2003,13 @@ inline double LanguageModel::cachedMaxUnigramProbability() {
       m_maxUnigramProbability = selectMax->doubleOfColumn(0);
       // cerr << "max probability: " << m_maxUnigramProbability << endl;
     }
+  }
+  selectMax = OVSQLiteStatementRef();
+
+  if (cacheSize > 0) {
+    pragma = m_connection->prepare("PRAGMA %scache_size = %d", schema.c_str(),
+                                   cacheSize);
+    if (pragma) pragma->step();
   }
 
   // make it non-zero

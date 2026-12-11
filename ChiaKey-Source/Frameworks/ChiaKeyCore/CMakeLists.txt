@@ -186,6 +186,9 @@ if(BUILD_TESTING)
     add_executable(chiakey_core_smoke
         "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests/ChiaKeyCoreSmoke.cpp")
     target_link_libraries(chiakey_core_smoke PRIVATE chiakey_core)
+    # makes its own V2 package with the package internals' SHA-256
+    target_include_directories(chiakey_core_smoke PRIVATE
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source")
 
     # Not a test: run by hand to measure what a keystroke costs.
     add_executable(chiakey_keystroke_bench

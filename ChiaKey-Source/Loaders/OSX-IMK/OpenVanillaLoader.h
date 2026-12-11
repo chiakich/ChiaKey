@@ -49,6 +49,8 @@ class ActivePackage;
 
   OVLoaderUserPersistence *_userPersistence;
   NSMutableArray *_mergedCannedMessagesArray;
+  // set by the first merge; until then there is no list to keep current
+  BOOL _cannedMessagesMerged;
 
   // user canned messages support
   PVPropertyList *_userCannedMessagePlist;
