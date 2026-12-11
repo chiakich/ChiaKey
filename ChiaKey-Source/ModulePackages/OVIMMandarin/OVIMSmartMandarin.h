@@ -68,9 +68,12 @@ class ManjusriComposer {
       : m_graph(lm /* , 20 */ /* pinyin */),
         m_LM(lm),
         m_cursorLeftBound(0),
-        m_cursorRightBound(0) {}
+        m_cursorRightBound(0) {
+    m_pendingStartEnd = 0;
+  }
 
   void clear() {
+    m_pendingStartEnd = 0;
     m_graph.clear();
     m_latestCandidate.clear();
     m_latestCandidateContextPicks.clear();
@@ -78,19 +81,29 @@ class ManjusriComposer {
   }
 
   bool insertAt(size_t index, const string qstring, StringFilter* filter = 0) {
-    // cerr << "insertAt " << (filter ? "has filter" : "has no filter") << endl;
+    // A sentence-start pick made at the end of the input could only be keyed
+    // to EOS; the reading typed right after it is the context it belongs to.
+    // Learned before the build so the rebuilt node keeps the pick.
+    if (m_pendingStartEnd && index == m_pendingStartEnd)
+      m_LM->cacheContextOverrideSelection(
+          m_LM->sentenceStartContext(qstring), m_pendingStartQString,
+          m_pendingStartText);
+    m_pendingStartEnd = 0;
     return m_graph.insertQueryBlockAndBuild(qstring, index, filter);
   }
 
   void deleteAt(size_t index, StringFilter* filter = 0) {
+    m_pendingStartEnd = 0;
     m_graph.removeQueryBlockAndBuild(index, filter);
   }
 
   void backspaceAt(size_t index, StringFilter* filter = 0) {
+    m_pendingStartEnd = 0;
     m_graph.removeQueryBlockAndBuild(index - 1, filter);
   }
 
   bool toggleForcedBreakAt(size_t index, StringFilter* filter = 0) {
+    m_pendingStartEnd = 0;
     return m_graph.toggleForcedBreakAt(index, filter);
   }
 
@@ -388,12 +401,36 @@ class ManjusriComposer {
         // pick the lexicon would have made anyway needs no override, and
         // clears any stale one.
         if (shouldCacheSelection) {
+          string context = previous;
+          bool atEnd = false;
+          const bool atStart = previous == m_LM->BOSQueryString();
+          if (atStart) {
+            const StringVector blocks = m_graph.queryBlocks();
+            const size_t next = node.location().first + node.location().second;
+            if (next < blocks.size()) {
+              context = m_LM->sentenceStartContext(blocks[next]);
+              atEnd = blocks[next] == m_LM->EOSQueryString();
+            }
+          }
+          m_pendingStartEnd = 0;
           if (node.isTextLexiconFirstCandidate(candi.first.first) &&
-              !keepLexiconFirst)
-            m_LM->removeCachedContextSelection(previous, node.queryString());
-          else
-            m_LM->cacheContextOverrideSelection(previous, node.queryString(),
+              !keepLexiconFirst) {
+            m_LM->removeCachedContextSelection(context, node.queryString());
+            // and the pick made when this was still the end of the input
+            if (atStart)
+              m_LM->removeCachedContextSelection(
+                  m_LM->sentenceStartContext(m_LM->EOSQueryString()),
+                  node.queryString());
+          } else {
+            m_LM->cacheContextOverrideSelection(context, node.queryString(),
                                                 candi.first.first);
+            if (atEnd) {
+              m_pendingStartEnd =
+                  node.location().first + node.location().second;
+              m_pendingStartQString = node.queryString();
+              m_pendingStartText = candi.first.first;
+            }
+          }
         }
 
         if (previous != m_LM->BOSQueryString()) {
@@ -452,6 +489,11 @@ class ManjusriComposer {
 
  protected:
   Graph m_graph;
+  // a sentence-start pick made at the end of the input, waiting for the
+  // reading that follows it; 0 when there is none
+  size_t m_pendingStartEnd;
+  string m_pendingStartQString;
+  string m_pendingStartText;
   //      Path m_latestPath;
   FastPath m_latestFastPath;
 

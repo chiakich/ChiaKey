@@ -240,6 +240,42 @@ int main(int argc, char** argv) {
     delete lm;
     delete db;
   }
+  // A sentence-start pick made right after typing the word is at the end of
+  // the input; once the next reading is typed, the pick must hold for that
+  // sentence opening, not only for input that stops there.
+  {
+    OVSQLiteConnection* db = BuildFixture(path);
+    LanguageModel* lm =
+        new LanguageModel(db, 0, false, false, false, true, true);
+    Node::SetUNK(lm->UNKUnigram().probability, lm->UNKUnigram().backoff);
+
+    ManjusriComposer composer(lm);
+    Start(composer, vector<string>({"R1"}));
+    CHECK(composer.composedString() == "P");
+    CHECK(Pick(composer, 0, "Q"));
+    composer.insertAt(2, "T3");
+    composer.update();
+    CHECK(composer.composedString() == "Qz");
+
+    ManjusriComposer later(lm);
+    Start(later, vector<string>({"R1", "T3"}));
+    CHECK(later.composedString() == "Qz");
+    Start(later, vector<string>({"R1"}));
+    CHECK(later.composedString() == "Q");
+    // another reading after it is another sentence
+    Start(later, vector<string>({"R1", "T4"}));
+    CHECK(later.composedString() == "Pw");
+
+    // taking the lexicon's text back forgets both
+    Start(later, vector<string>({"R1", "T3"}));
+    CHECK(Pick(later, 0, "P"));
+    Start(later, vector<string>({"R1", "T3"}));
+    CHECK(later.composedString() == "Pz");
+    Start(later, vector<string>({"R1"}));
+    CHECK(later.composedString() == "P");
+    delete lm;
+    delete db;
+  }
   remove(path.c_str());
 
   if (failures) {

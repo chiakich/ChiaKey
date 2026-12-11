@@ -385,9 +385,25 @@ static void TestContextKeyedOverrides() {
     lm.cacheContextOverrideSelection("p2", "q", "A");
     CHECK(!lm.overrideGeneralizesAcrossContexts("q"));
 
-    // third distinct context: the correction has proved itself
+    // third distinct context: the correction has proved itself for a
+    // reading of two or more syllables...
     lm.cacheContextOverrideSelection("p3", "q", "A");
     CHECK(lm.overrideGeneralizesAcrossContexts("q"));
+    CHECK(lm.overrideGeneralizesAcrossContexts("q", 2));
+    // ...but a single syllable, with its many homophones, needs five
+    CHECK(!lm.overrideGeneralizesAcrossContexts("q", 1));
+    lm.cacheContextOverrideSelection("p4", "q", "A");
+    CHECK(!lm.overrideGeneralizesAcrossContexts("q", 1));
+    lm.cacheContextOverrideSelection("p5", "q", "A");
+    CHECK(lm.overrideGeneralizesAcrossContexts("q", 1));
+
+    // every sentence start is one context, whatever reading follows it
+    lm.cacheContextOverrideSelection(lm.sentenceStartContext("n1"), "s", "A");
+    lm.cacheContextOverrideSelection(lm.sentenceStartContext("n2"), "s", "A");
+    lm.cacheContextOverrideSelection("p1", "s", "A");
+    CHECK(!lm.overrideGeneralizesAcrossContexts("s", 2));
+    lm.cacheContextOverrideSelection("p2", "s", "A");
+    CHECK(lm.overrideGeneralizesAcrossContexts("s", 2));
 
     // re-learning a context already seen must not inflate the breadth
     lm.cacheContextOverrideSelection("p1", "other", "B");
@@ -749,10 +765,11 @@ static void TestEvictionDoesNotRecountContext() {
     lm.cacheContextOverrideSelection("x4", "r1", "B");  // q1@p3 evicted
     lm.cacheContextOverrideSelection("p3", "q1", "A");
     CHECK(lm.saveUserBigramCacheAndCandidateOverrideCache(true, true));
-    // +x3 only: r1 reached the gate, so x4 is not recorded, and re-correcting
-    // the evicted q1@p3 adds nothing because its pair row already exists.
+    // +x3 and x4: r1 counts up to LanguageModel::BreadthCap(), the highest
+    // gate. Re-correcting the evicted q1@p3 adds nothing because its pair row
+    // already exists.
     CHECK(FirstText(db, "SELECT COUNT(*) FROM user_learning_stats "
-                        "WHERE store = 'override_breadth_ctx'") == "6");
+                        "WHERE store = 'override_breadth_ctx'") == "7");
 
     // A revert forgets the counted contexts along with the breadth.
     lm.removeCachedSelection("q1");
@@ -761,7 +778,7 @@ static void TestEvictionDoesNotRecountContext() {
                         "WHERE store = 'override_breadth_ctx' "
                         "AND qstring LIKE 'q1%'") == "0");
     CHECK(FirstText(db, "SELECT COUNT(*) FROM user_learning_stats "
-                        "WHERE store = 'override_breadth_ctx'") == "3");
+                        "WHERE store = 'override_breadth_ctx'") == "4");
   }
 
   delete db;
