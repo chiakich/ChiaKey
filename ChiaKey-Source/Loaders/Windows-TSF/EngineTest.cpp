@@ -295,6 +295,50 @@ std::string Entry(const char* key, const char* value) {
     return std::string("\t<key>") + key + "</key>\n\t<string>" + value + "</string>\n";
 }
 
+// Picks a different candidate for 你好, then types it again: the pick sticks
+// only when learning is on. Picks 你好 back so later tests see it.
+bool PickSticks(const std::string& preferences, const std::string& plistEntries) {
+    WritePlist(preferences + "\\SmartMandarin.plist", plistEntries);
+    std::unique_ptr<EngineSession> session = EngineSession::Create();
+    Type(*session, "su3cl3");
+    const EngineResult list = session->handleKey(Key(VK_DOWN));
+    if (!list.candidatesVisible || list.candidates.size() < 2) {
+        Check(false, "a candidate list to pick from");
+        return false;
+    }
+    KeyEvent pick;
+    pick.candidateIndex = 1;
+    const std::wstring picked = session->handleKey(pick).compositionText;
+    session->handleKey(Key(VK_RETURN));
+    Type(*session, "su3cl3");
+    const bool sticks = session->handleKey(Key(VK_RIGHT)).compositionText == picked;
+    session->reset();
+
+    // undo with learning on, whatever the test set
+    WritePlist(preferences + "\\SmartMandarin.plist", Entry("KeyboardLayout", "Standard"));
+    session = EngineSession::Create();
+    Type(*session, "su3cl3");
+    const EngineResult again = session->handleKey(Key(VK_DOWN));
+    for (size_t i = 0; i < again.candidates.size(); ++i) {
+        if (again.candidates[i].text != L"你好") continue;
+        KeyEvent back;
+        back.candidateIndex = i;
+        session->handleKey(back);
+        break;
+    }
+    session->handleKey(Key(VK_RETURN));
+    session->reset();
+    return sticks && picked != L"你好";
+}
+
+void TestLearningPauseFollowsPlist(const std::string& preferences) {
+    Check(!PickSticks(preferences, Entry("KeyboardLayout", "Standard") +
+                                       Entry("LearningPaused", "true")),
+          "a paused runtime does not learn a pick");
+    Check(PickSticks(preferences, Entry("KeyboardLayout", "Standard")),
+          "dropping the key from the plist resumes learning without a restart");
+}
+
 void TestSettings(const std::string& writableDir) {
     const std::string preferences = writableDir + "\\Preferences";
     WritePlist(preferences + "\\Windows.plist",
@@ -412,6 +456,15 @@ void TestSettings(const std::string& writableDir) {
               session->handleKey(Key(VK_OEM_PERIOD)).committedText == L"。",
           "` then . types a full-width period");
     session->reset();
+
+    ChiaKey::EngineConfig paused;
+    paused.learningPaused = true;
+    WritePlist(preferences + "\\SmartMandarin.plist", Entry("KeyboardLayout", "Standard"));
+    Check(!ReadEngineConfig(preferences, paused).learningPaused,
+          "a plist without the key turns a paused runtime's learning back on");
+    Check(!ReadEngineConfig(writableDir + "\\no-such-folder", paused).learningPaused,
+          "so does a missing plist");
+    TestLearningPauseFollowsPlist(preferences);
     WritePlist(preferences + "\\SmartMandarin.plist", Entry("KeyboardLayout", "Standard"));
 }
 

@@ -757,6 +757,8 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
     config.locale = frontend.uiLanguage == "en" ? "en" : frontend.uiLanguage == "zh-CN" ? "zh_CN" : "zh_TW";
     config.expandableCandidatePanel = frontend.expandableCandidatePanel;
     config.horizontalCandidatePanel = frontend.horizontalCandidatePanel;
+    // absent means on, so a reset or deleted plist does not leave learning paused
+    config.learningPaused = false;
     const std::string path = OVPathHelper::PathCat(preferencesPath, kSmartMandarinPlist);
     if (!OVPathHelper::PathExists(path)) return config;
     // the map points into the plist's own dictionary, so the plist has to outlive it
@@ -776,7 +778,7 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
                   config.shiftKeyAlwaysCommitUppercaseCharacters);
     config.backtickPunctuationPrefix =
         BoolValue(map, "BacktickPunctuationPrefix", config.backtickPunctuationPrefix);
-    config.learningPaused = BoolValue(map, "LearningPaused", config.learningPaused);
+    config.learningPaused = BoolValue(map, "LearningPaused", false);
     if (map.hasKey("ComposingTextBufferSize")) {
         const int size = map.intValueForKey("ComposingTextBufferSize");
         if (size > 0) config.composingTextBufferSize = static_cast<size_t>(size);
