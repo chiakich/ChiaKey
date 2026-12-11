@@ -401,6 +401,12 @@ App 本體與系統目錄內不留詞庫。同一台機器的其他使用者第�
    建置端的 CI 必須用 3.6.11 實際開啟一次，並跑完整的 `PRAGMA integrity_check`。
    用戶端安裝時只跑 `quick_check`：位元組已由簽章過的雜湊固定，完整檢查在 Windows 上
    佔安裝時間 44%（133 MB 套件）。
+5. 選用的 `single_char_order` 表（qstring、current、rank，主鍵 qstring + current）：
+   傳統注音模式下單一讀音的候選字順序，rank 0 在最前，目標是接近微軟注音。
+   qstring 與 `unigrams` 相同，是 absolute order 的讀音鍵。
+   選單順序為：使用者加的單字詞（`userdb.user_unigrams`，依機率）、表中有列的字、
+   其餘字依 `Mandarin-bpmf-cin` 原本順序。好打注音不讀這張表，選字與組句都不變。
+   不認得這張表的引擎直接忽略它，安裝檢查也不要求它存在。
 
 ### 參數
 
