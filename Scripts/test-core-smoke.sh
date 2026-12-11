@@ -51,6 +51,7 @@ clang++ \
   -std=c++17 \
   "${CORE_DEFINES[@]}" \
   "${CORE_INCLUDES[@]}" \
+  -I"$SOURCE_DIR/Frameworks/ChiaKeyCore/Source" \
   "$SOURCE_DIR/Frameworks/ChiaKeyCore/Tests/ChiaKeyCoreSmoke.cpp" \
   "${CORE_SOURCES[@]}" \
   "${CORE_LIBRARIES[@]}" \
