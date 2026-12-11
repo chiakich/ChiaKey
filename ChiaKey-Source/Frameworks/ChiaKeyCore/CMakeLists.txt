@@ -198,6 +198,12 @@ if(BUILD_TESTING)
         target_link_libraries(chiakey_keystroke_bench PRIVATE psapi)
     endif()
 
+    # Not a test: drives the engine for external fair-eval harnesses.
+    add_executable(chiakey_commit
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tools/ChiaKeyCommit.cpp")
+    target_link_libraries(chiakey_commit PRIVATE chiakey_core)
+    set_target_properties(chiakey_commit PROPERTIES OUTPUT_NAME chiakey-commit)
+
     # Builds its own packages, so unlike the smoke test it needs no lexicon.
     add_executable(chiakey_lexicon_package_tests
         "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests/LexiconPackageTests.cpp")
