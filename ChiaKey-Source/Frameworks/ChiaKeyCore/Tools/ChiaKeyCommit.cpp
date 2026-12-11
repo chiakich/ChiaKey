@@ -10,7 +10,8 @@
 //
 // The engine has no preceding-text input, so text_before is accepted and
 // ignored. Learning is paused, and Space here never opens the candidate
-// window, so rows do not affect each other. A Space after a finished syllable is typed as a space.
+// window, so rows do not affect each other. A Space after a finished
+// syllable is typed as a space.
 //
 #if defined(_WIN32)
 #include <fcntl.h>
@@ -84,7 +85,7 @@ int main(int argc, char* argv[]) {
   }
   std::string error;
   ChiaKey::EngineConfig config;
-  // a stray Space would open the candidate window, where Return picks and learns
+  // a stray Space would open the candidate window, where Return picks instead of committing
   config.showCandidateListWithSpace = false;
   // the guarantee, rather than relying on Return never learning
   config.learningPaused = true;
