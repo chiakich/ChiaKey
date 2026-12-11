@@ -58,33 +58,42 @@ inline void OVIMMandarinOrderBySingleCharacterRank(OVSQLiteConnection* db,
   for (size_t i = 0; i < keyed.size(); ++i) (*items)[i] = keyed[i].second;
 }
 
-// The user's one-character phrases for a reading, most probable first. Empty
-// when Smart Mandarin has not attached the learning database.
-inline vector<string> OVIMMandarinSingleCharacterUserPhrases(
-    OVSQLiteConnection* db, const string& qstring) {
-  vector<string> phrases;
+// The user's one-character phrases for a reading, most probable first, from
+// table (userdb.user_unigrams when Smart Mandarin attached the learning
+// database to the lexicon). False when the table cannot be read.
+inline bool OVIMMandarinSingleCharacterUserPhrases(OVSQLiteConnection* db,
+                                                   const char* table,
+                                                   const string& qstring,
+                                                   vector<string>* phrases) {
+  if (!db) return false;
   OVSQLiteStatementRef select = db->prepare(
-      "SELECT current FROM userdb.user_unigrams WHERE qstring = ? "
-      "ORDER BY probability DESC");
-  if (!select) return phrases;
+      "SELECT current FROM %s WHERE qstring = ? "
+      "ORDER BY probability DESC, rowid",
+      table);
+  if (!select) return false;
   select->bindTextToColumn(qstring, 1);
   while (select->step() == SQLITE_ROW) {
     const char* text = select->textOfColumn(0);
     if (text && OVIMMandarinIsSingleCharacter(text) &&
-        find(phrases.begin(), phrases.end(), string(text)) == phrases.end())
-      phrases.push_back(text);
+        find(phrases->begin(), phrases->end(), string(text)) == phrases->end())
+      phrases->push_back(text);
   }
-  return phrases;
+  return true;
 }
 
-// User phrases first, then the lexicon's ranked characters, then the rest.
-inline void OVIMMandarinOrderReadingCandidates(OVSQLiteConnection* db,
+// User phrases first, then the lexicon's ranked characters, then the rest;
+// userDB stands in when the lexicon has no learning database attached.
+inline void OVIMMandarinOrderReadingCandidates(OVSQLiteConnection* lexicon,
+                                               OVSQLiteConnection* userDB,
                                                const string& qstring,
                                                vector<string>* items) {
-  if (!db || qstring.empty()) return;
-  OVIMMandarinOrderBySingleCharacterRank(db, qstring, items);
-  const vector<string> phrases =
-      OVIMMandarinSingleCharacterUserPhrases(db, qstring);
+  if (!lexicon || qstring.empty()) return;
+  OVIMMandarinOrderBySingleCharacterRank(lexicon, qstring, items);
+  vector<string> phrases;
+  if (!OVIMMandarinSingleCharacterUserPhrases(
+          lexicon, "userdb.user_unigrams", qstring, &phrases))
+    OVIMMandarinSingleCharacterUserPhrases(userDB, "user_unigrams", qstring,
+                                           &phrases);
   items->insert(items->begin(), phrases.begin(), phrases.end());
 }
 

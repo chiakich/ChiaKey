@@ -24,14 +24,15 @@ static string Join(const vector<string>& items) {
   return joined;
 }
 
-static string Ordered(OVSQLiteConnection* db, const string& qstring) {
+static string Ordered(OVSQLiteConnection* db, const string& qstring,
+                      OVSQLiteConnection* userDB = 0) {
   vector<string> items;
   items.push_back("一");
   items.push_back("億");
   items.push_back("亦");
   items.push_back("意");
   items.push_back("ㄧˋ");
-  OVIMMandarinOrderReadingCandidates(db, qstring, &items);
+  OVIMMandarinOrderReadingCandidates(db, userDB, qstring, &items);
   return Join(items);
 }
 
@@ -53,6 +54,16 @@ int main() {
   // another reading's rows change nothing
   CHECK(Ordered(db, "F0") == "一 億 亦 意 ㄧˋ");
 
+  // a session that only uses Traditional Mandarin: nothing attached yet, so
+  // the module's own connection to the learning database answers
+  OVSQLiteConnection* own = OVSQLiteConnection::Open(":memory:");
+  own->execute(
+      "CREATE TABLE user_unigrams (qstring, current, probability, backoff)");
+  own->execute("INSERT INTO user_unigrams VALUES('5_', '翼', 0.001, 0)");
+  own->execute("INSERT INTO user_unigrams VALUES('5_', '屹', 0.001, 0)");
+  // equal legacy scores keep the order they were added in
+  CHECK(Ordered(db, "5_", own) == "翼 屹 意 一 億 亦 ㄧˋ");
+
   db->execute("ATTACH DATABASE ':memory:' AS userdb");
   db->execute(
       "CREATE TABLE userdb.user_unigrams (qstring, current, probability, "
@@ -64,6 +75,9 @@ int main() {
   // the user's own characters lead, most probable first; a duplicate later in
   // the list is dropped by the caller's unique push
   CHECK(Ordered(db, "5_") == "亦 弈 意 一 億 亦 ㄧˋ");
+  // once attached, the attached table is the one read
+  CHECK(Ordered(db, "5_", own) == "亦 弈 意 一 億 亦 ㄧˋ");
+  delete own;
 
   CHECK(OVIMMandarinIsSingleCharacter("意"));
   CHECK(OVIMMandarinIsSingleCharacter("a"));
