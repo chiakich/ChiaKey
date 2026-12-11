@@ -25,6 +25,8 @@
   CVToolTipController *_tooltipController;
   CVAboutController *_aboutController;
   CVInputMethodToggleWindowController *_inputMethodToggleWindowController;
+  BOOL _controllersInitialized;
+  float _candidateTextHeight;
 
   OpenVanillaLoader *_loader;
 
@@ -58,6 +60,15 @@
 - (CVVerticalCandidateController *)verticalCandidateController;
 - (CVHorizontalCandidateController *)horizontalCandidateController;
 - (CVPlainTextCandidateController *)plainTextCandidateController;
+- (CVPlainTextCandidateController *)loadedPlainTextCandidateController;
+- (CVVerticalCandidateController *)loadedVerticalCandidateController;
+- (CVHorizontalCandidateController *)loadedHorizontalCandidateController;
+// Applied to the candidate windows now loaded and to any loaded later.
+- (void)setCandidateTextHeight:(float)height;
+- (CVSymbolController *)loadedSymbolController;
+- (CVToolTipController *)loadedTooltipController;
+- (CVSearchController *)loadedSearchController;
+- (CVInputMethodToggleWindowController *)loadedInputMethodToggleWindowController;
 - (CVSymbolController *)symbolController;
 - (CVToolTipController *)tooltipController;
 - (CVSearchController *)searchController;

@@ -13,6 +13,7 @@
 
 #include <bcrypt.h>
 #elif defined(__APPLE__)
+#include <CommonCrypto/CommonDigest.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <Security/Security.h>
 #endif
@@ -45,13 +46,53 @@ inline std::uint32_t RotateRight(std::uint32_t value, int bits) {
   return (value >> bits) | (value << (32 - bits));
 }
 
+#if defined(_WIN32)
+struct PlatformHash {
+  BCRYPT_ALG_HANDLE algorithm = nullptr;
+  BCRYPT_HASH_HANDLE hash = nullptr;
+  ~PlatformHash() {
+    if (hash) BCryptDestroyHash(hash);
+    if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
+  }
+};
+
+PlatformHash* OpenPlatformHash() {
+  PlatformHash* platform = new PlatformHash;
+  if (BCryptOpenAlgorithmProvider(&platform->algorithm,
+                                  BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0 ||
+      BCryptCreateHash(platform->algorithm, &platform->hash, nullptr, 0,
+                       nullptr, 0, 0) != 0) {
+    delete platform;
+    return nullptr;
+  }
+  return platform;
+}
+#elif defined(__APPLE__)
+typedef CC_SHA256_CTX PlatformHash;
+
+PlatformHash* OpenPlatformHash() {
+  PlatformHash* platform = new PlatformHash;
+  CC_SHA256_Init(platform);
+  return platform;
+}
+#endif
+
 }  // namespace
 
-SHA256::SHA256() : length_(0), buffered_(0) {
+SHA256::SHA256() : platform_(nullptr), length_(0), buffered_(0) {
   static const std::uint32_t initial[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372,
                                            0xa54ff53a, 0x510e527f, 0x9b05688c,
                                            0x1f83d9ab, 0x5be0cd19};
   std::memcpy(state_, initial, sizeof(state_));
+#if defined(_WIN32) || defined(__APPLE__)
+  platform_ = OpenPlatformHash();
+#endif
+}
+
+SHA256::~SHA256() {
+#if defined(_WIN32) || defined(__APPLE__)
+  delete static_cast<PlatformHash*>(platform_);
+#endif
 }
 
 void SHA256::compress(const unsigned char* block) {
@@ -101,6 +142,23 @@ void SHA256::compress(const unsigned char* block) {
 
 void SHA256::update(const void* data, std::size_t length) {
   const unsigned char* at = static_cast<const unsigned char*>(data);
+#if defined(_WIN32) || defined(__APPLE__)
+  if (platform_) {
+    PlatformHash* platform = static_cast<PlatformHash*>(platform_);
+    // both take 32-bit lengths
+    while (length) {
+      const std::size_t take = length < 0x40000000 ? length : 0x40000000;
+#if defined(_WIN32)
+      BCryptHashData(platform->hash, const_cast<PUCHAR>(at), (ULONG)take, 0);
+#else
+      CC_SHA256_Update(platform, at, (CC_LONG)take);
+#endif
+      at += take;
+      length -= take;
+    }
+    return;
+  }
+#endif
   length_ += length;
   if (buffered_) {
     const std::size_t take =
@@ -121,6 +179,19 @@ void SHA256::update(const void* data, std::size_t length) {
 }
 
 std::string SHA256::finish() {
+#if defined(_WIN32) || defined(__APPLE__)
+  if (platform_) {
+    std::string digest(32, '\0');
+    PlatformHash* platform = static_cast<PlatformHash*>(platform_);
+#if defined(_WIN32)
+    BCryptFinishHash(platform->hash, reinterpret_cast<PUCHAR>(&digest[0]), 32,
+                     0);
+#else
+    CC_SHA256_Final(reinterpret_cast<unsigned char*>(&digest[0]), platform);
+#endif
+    return digest;
+  }
+#endif
   const std::uint64_t bits = length_ * 8;
   static const unsigned char padding[64] = {0x80};
   update(padding, buffered_ < 56 ? 56 - buffered_ : 120 - buffered_);

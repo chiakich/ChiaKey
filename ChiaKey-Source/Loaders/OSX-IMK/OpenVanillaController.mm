@@ -354,10 +354,7 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
 
     CVApplicationController *applicationController =
         (CVApplicationController *)[NSApp delegate];
-    [[applicationController verticalCandidateController]
-        setCandidateTextHeight:fontHeight];
-    [[applicationController horizontalCandidateController]
-        setCandidateTextHeight:fontHeight];
+    [applicationController setCandidateTextHeight:fontHeight];
   }
 
   // NSLog(@"activateServer (client %08x)", sender);
@@ -374,7 +371,7 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
   // Must precede restoreWindowStatus: the symbol window asks the active context
   // for the caret to place itself, and would otherwise read the outgoing client.
   [OpenVanillaController setActiveContext:self sender:sender];
-  [[(CVApplicationController *)[NSApp delegate] symbolController]
+  [[(CVApplicationController *)[NSApp delegate] loadedSymbolController]
       restoreWindowStatus];
 }
 
@@ -439,10 +436,10 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
   _context->deactivate();
   CVApplicationController *applicationController =
       (CVApplicationController *)[NSApp delegate];
-  [[applicationController verticalCandidateController]
+  [[applicationController loadedVerticalCandidateController]
       updateContent:_context->candidateService()->accessVerticalCandidatePanel()
             atPoint:NSMakePoint(0., 0.)];
-  [[applicationController horizontalCandidateController]
+  [[applicationController loadedHorizontalCandidateController]
       updateContent:_context->candidateService()
                         ->accessHorizontalCandidatePanel()
             atPoint:NSMakePoint(0., 0.)];
@@ -452,8 +449,8 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
       ->accessHorizontalCandidatePanel()
       ->finishUpdate();
 
-  [[applicationController tooltipController] hide];
-  [[applicationController searchController] hide];
+  [[applicationController loadedTooltipController] hide];
+  [[applicationController loadedSearchController] hide];
 
   PVLoaderService *loaderService = [OpenVanillaLoader sharedLoaderService];
   loaderService->setPrompt("");
@@ -763,11 +760,11 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
   CVApplicationController *applicationController =
       (CVApplicationController *)[NSApp delegate];
   if (contextUsable) {
-    [[applicationController verticalCandidateController]
+    [[applicationController loadedVerticalCandidateController]
         updateContent:_context->candidateService()
                           ->accessVerticalCandidatePanel()
               atPoint:NSMakePoint(0., 0.)];
-    [[applicationController horizontalCandidateController]
+    [[applicationController loadedHorizontalCandidateController]
         updateContent:_context->candidateService()
                           ->accessHorizontalCandidatePanel()
               atPoint:NSMakePoint(0., 0.)];
@@ -782,9 +779,9 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
 
   // NSLog(@"deactivateServer (client %08x)", sender);
 
-  [[applicationController symbolController] temporaryHide];
-  [[applicationController tooltipController] hide];
-  [[applicationController searchController] hide];
+  [[applicationController loadedSymbolController] temporaryHide];
+  [[applicationController loadedTooltipController] hide];
+  [[applicationController loadedSearchController] hide];
   // Outlives a reload (only shutDown deletes it), so this needs no gate.
   PVLoaderService *loaderService = [OpenVanillaLoader sharedLoaderService];
   if (loaderService) {
@@ -949,7 +946,7 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
     if (!([event modifierFlags] & NSEventModifierFlagControl)) {
       id appDelegate = [NSApp delegate];
       NSWindow *window =
-          [[appDelegate inputMethodToggleWindowController] window];
+          [[appDelegate loadedInputMethodToggleWindowController] window];
       if ([window isVisible]) {
         [window orderOut:self];
       }
@@ -1313,7 +1310,7 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
       cursorPosition = [[appDelegate searchController] cursorPosition];
       fontHeight = [[appDelegate searchController] bufferHeight];
     } else {
-      [[appDelegate searchController] hide];
+      [[appDelegate loadedSearchController] hide];
       if (_context->composingText()->shouldUpdate() ||
           _context->readingText()->shouldUpdate()) {
         if (cursorIndex && cursorIndex >= [_composingBuffer length])
@@ -1351,13 +1348,14 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
     // Core panels can switch between horizontal completion and vertical
     // selection in one event. Explicitly dismiss the previous native window.
     if (lastUsedPanel != horizontalPanel || !horizontalPanel->isVisible())
-      [[appDelegate horizontalCandidateController] hide];
+      [[appDelegate loadedHorizontalCandidateController] hide];
     if (lastUsedPanel != verticalPanel || !verticalPanel->isVisible())
-      [[appDelegate verticalCandidateController] hide];
+      [[appDelegate loadedVerticalCandidateController] hide];
     if (lastUsedPanel !=
             _context->candidateService()->accessPlainTextCandidatePanel() ||
         !_context->candidateService()->accessPlainTextCandidatePanel()->isVisible())
-      [[[appDelegate plainTextCandidateController] window] orderOut:self];
+      [[[appDelegate loadedPlainTextCandidateController] window]
+          orderOut:self];
 
     if (lastUsedPanel == horizontalPanel || lastUsedPanel == verticalPanel) {
       if (lastUsedPanel == verticalPanel) {
@@ -1394,7 +1392,7 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
               atPoint:cursorPosition];
       _context->composingText()->clearToolTip();
     } else {
-      [[appDelegate tooltipController] hide];
+      [[appDelegate loadedTooltipController] hide];
     }
 
     if (loaderService->shouldBeep()) {
@@ -1476,11 +1474,11 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
       (CVApplicationController *)[NSApp delegate];
   // Null before boot has built one; the windows below still want hiding.
   if (loaderService) loaderService->resetState();
-  [[applicationController verticalCandidateController] hide];
-  [[applicationController horizontalCandidateController] hide];
+  [[applicationController loadedVerticalCandidateController] hide];
+  [[applicationController loadedHorizontalCandidateController] hide];
   //	[[[NSApp delegate] plainTextCandidateController] hideTextWindow];
-  [[applicationController tooltipController] hide];
-  [[applicationController searchController] hide];
+  [[applicationController loadedTooltipController] hide];
+  [[applicationController loadedSearchController] hide];
 }
 - (void)switchInputMethodAction:(id)sender {
   // The menu is built from loader state and is empty while the loader is

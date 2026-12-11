@@ -5,6 +5,7 @@
 
 #include <sqlite3.h>
 
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -19,6 +20,27 @@ inline std::string ReadAll(const std::string& path) {
   std::ostringstream bytes;
   bytes << in.rdbuf();
   return bytes.str();
+}
+
+// Installed package files are read-only; tests that damage one undo that.
+inline void MakeWritable(const std::string& path) {
+  std::error_code ec;
+  std::filesystem::permissions(std::filesystem::u8path(path),
+                               std::filesystem::perms::owner_write,
+                               std::filesystem::perm_options::add, ec);
+}
+
+// remove_all for trees holding installed packages, which Windows refuses
+inline void RemoveAll(const std::filesystem::path& root) {
+  std::error_code ec;
+  for (std::filesystem::recursive_directory_iterator it(root, ec), end;
+       !ec && it != end; it.increment(ec)) {
+    std::error_code ignored;
+    if (it->is_regular_file(ignored))
+      std::filesystem::permissions(it->path(), std::filesystem::perms::owner_write,
+                                   std::filesystem::perm_options::add, ignored);
+  }
+  std::filesystem::remove_all(root, ec);
 }
 
 inline bool WriteAll(const std::string& path, const std::string& bytes) {

@@ -30,6 +30,7 @@
 #include "OVWildcard.h"
 #endif
 
+#include <cstdint>
 #include <iostream>
 #include <map>
 #include <string>

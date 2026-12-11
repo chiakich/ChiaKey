@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   const fs::path base = fs::path(argv[1]) / "editor-lexicon";
-  fs::remove_all(base);
+  LexiconPackageFixture::RemoveAll(base);
   fs::create_directories(base);
   const string root = (base / "LexiconV2").u8string();
   const string v1 = (base / "ChiaKeySource.db").u8string();
@@ -158,6 +158,8 @@ int main(int argc, char** argv) {
   }
 
   const string goodStore = ReadAll(store);
+  LexiconPackageFixture::MakeWritable(packaged);
+  LexiconPackageFixture::MakeWritable(store);
   // byte 8 starts the pairing id: the store no longer belongs to the lexicon
   {
     string damaged = goodStore;

@@ -3,7 +3,7 @@ name: Core MSVC build
 on:
   pull_request:
   push:
-    branches: [main, dev]
+    branches: [main, dev, lexicon-v2]
   workflow_dispatch:
 
 permissions:

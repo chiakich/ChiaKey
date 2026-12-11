@@ -10,6 +10,9 @@
 
 #include <sqlite3.h>
 #include "MJSRUserPhrasePrior.h"
+#include "BigramStoreWriter.h"
+#include "LexiconPackageInternal.h"
+#include "MJSRBigramStoreFromLexicon.h"
 #include <sys/stat.h>
 
 #if defined(_WIN32)
@@ -26,6 +29,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <random>
 #include <sstream>
 #include <string>
 
@@ -2020,11 +2024,18 @@ int RunCRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir
 
 }  // namespace
 
+// One read: MSVC's stream copy of rdbuf() goes a character at a time, which
+// made this most of the smoke's time on 100 MB lexicons.
 std::string ReadBytes(const std::string& path) {
-  std::ifstream in(path.c_str(), std::ios::binary);
-  std::ostringstream bytes;
-  bytes << in.rdbuf();
-  return bytes.str();
+  std::ifstream in(path.c_str(), std::ios::binary | std::ios::ate);
+  if (!in) return std::string();
+  const std::streamoff size = in.tellg();
+  if (size <= 0) return std::string();
+  std::string bytes((std::size_t)size, '\0');
+  in.seekg(0);
+  in.read(&bytes[0], size);
+  bytes.resize((std::size_t)in.gcount());
+  return bytes;
 }
 
 bool WriteBytes(const std::string& path, const std::string& bytes) {
@@ -2034,6 +2045,66 @@ bool WriteBytes(const std::string& path, const std::string& bytes) {
 }
 
 // packageDirectory holds a dev package: manifest.json, lexicon.db, bigrams.ckb.
+// What Scripts/make-dev-lexicon-v2.sh makes, so CTest needs no shell or
+// sqlite3 tool to cover the package path.
+std::string MakeDevPackage(const std::string& sourceLexicon,
+                           const std::string& directory) {
+  std::error_code ignored;
+  std::filesystem::remove_all(directory, ignored);
+  std::filesystem::create_directories(directory);
+  const std::string lexicon = directory + "/lexicon.db";
+  const std::string store = directory + "/bigrams.ckb";
+  if (!WriteBytes(lexicon, ReadBytes(sourceLexicon))) return std::string();
+
+  std::string pairing(Manjusri::BigramStore::c_pairingIDSize, '\0');
+  std::random_device random;
+  for (char& c : pairing) c = (char)(random() & 0xff);
+  const std::string pairingHex = ChiaKey::LexiconV2::ToHex(pairing);
+
+  sqlite3* db = nullptr;
+  if (sqlite3_open(lexicon.c_str(), &db) != SQLITE_OK) {
+    sqlite3_close(db);
+    return std::string();
+  }
+  Manjusri::BigramStoreWriter writer(-12, 0);
+  std::string error;
+  bool made = Manjusri::AddBigramsFromLexicon(db, writer, nullptr) &&
+              writer.write(store, pairing, &error);
+  const std::string sql =
+      "DROP TABLE IF EXISTS bigrams;"
+      "CREATE TABLE parameters (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+      "DELETE FROM chiaki_db_metadata WHERE key IN"
+      " ('schema_version', 'pairing_id', 'bigram_count');"
+      "INSERT INTO chiaki_db_metadata VALUES('schema_version', '2');"
+      "INSERT INTO chiaki_db_metadata VALUES('pairing_id', '" +
+      pairingHex + "');VACUUM;";
+  made = made && sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) ==
+                     SQLITE_OK;
+  sqlite3_close(db);
+  if (!made) return std::string();
+
+  std::ostringstream manifest;
+  manifest << "{\n  \"format\": 2,\n  \"version\": \"dev\",\n"
+           << "  \"published_at\": \"2026-01-01T00:00:00Z\",\n"
+           << "  \"key_id\": \"dev\",\n  \"files\": [\n";
+  const char* const roles[][2] = {{"lexicon-db", "lexicon.db"},
+                                  {"bigram-store", "bigrams.ckb"}};
+  for (int i = 0; i < 2; ++i) {
+    const std::string path = directory + "/" + roles[i][1];
+    manifest << "    {\"role\": \"" << roles[i][0] << "\", \"name\": \""
+             << roles[i][1]
+             << "\", \"size\": " << std::filesystem::file_size(path)
+             << ", \"sha256\": \""
+             << ChiaKey::LexiconV2::SHA256Hex(ReadBytes(path)) << "\"}"
+             << (i ? "\n" : ",\n");
+  }
+  manifest << "  ],\n  \"probes\": [\n    {\"layout\": \"Standard\", "
+              "\"keys\": \"su3cl3\", \"expect\": \"你好\"}\n  ]\n}\n";
+  if (!WriteBytes(directory + "/manifest.json", manifest.str()))
+    return std::string();
+  return directory;
+}
+
 int RunLexiconPackageSmoke(const std::string& repoRoot,
                            const std::string& writableDir,
                            const std::string& lexiconDatabasePath,
@@ -2041,6 +2112,16 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
   using namespace ChiaKey::LexiconV2;
   const std::string root = writableDir + "/LexiconV2";
   const char* const files[] = {"manifest.json", "lexicon.db", "bigrams.ckb"};
+  // installed files are read-only, which Windows refuses to delete
+  struct PackagesWritableAgain {
+    std::string root;
+    ~PackagesWritableAgain() {
+      std::error_code ec;
+      for (std::filesystem::recursive_directory_iterator it(root, ec), end;
+           !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec)) SetFileReadOnly(it->path().u8string(), false);
+    }
+  } restorePackages{root};
 
   const std::string scratch = writableDir + "/probe-scratch";
   std::filesystem::create_directories(scratch);
@@ -2096,6 +2177,8 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     store = installed->pathForRole(kRoleBigramStore);
   }
   const std::string lexiconBefore = ReadBytes(lexicon);
+  const int learnedBefore =
+      TableRows(writableDir + "/SmartMandarinUserData.db", "user_bigram_cache");
 
   ChiaKey::RuntimePaths paths;
   paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
@@ -2116,11 +2199,26 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     engine->runtime()->setPrimaryInputMethod(
         ChiaKey::Runtime::SmartMandarinIdentifier());
     engine->reset();
-    // ㄋㄧˇ ㄏㄠˇ, then commit so the learning path writes its database
+    // ㄋㄧˇ ㄏㄠˇ, then pick a candidate so the learning path writes its
+    // database, attached to the connection whose lexicon is read-only on disk
     for (char key : std::string("su3cl3")) engine->handleAsciiKey(key);
     if (engine->snapshot().composingText != "你好")
       return Fail("lexicon package composed: " +
                   engine->snapshot().composingText);
+    if ((std::filesystem::status(lexicon).permissions() &
+         std::filesystem::perms::owner_write) != std::filesystem::perms::none)
+      return Fail("the installed lexicon.db is writable");
+    engine->handleAsciiKey(' ');
+    const ChiaKey::EngineState state = engine->snapshot();
+    std::size_t pick = 0;
+    for (std::size_t index = 1; index < state.candidateState.candidates.size();
+         ++index)
+      if (state.candidateState.candidates[index].size() == 3) {
+        pick = index;
+        break;
+      }
+    if (!pick || !engine->selectCandidate(pick))
+      return Fail("no single-character candidate to learn from on a package");
     ChiaKey::KeyEvent enter;
     enter.keyCode = 13;
     engine->handleKey(enter);
@@ -2139,6 +2237,10 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
         !std::ifstream(store.c_str()).good())
       return Fail("a package in use was removed by an install");
   }
+  // saved as the engine's context ends
+  if (TableRows(writableDir + "/SmartMandarinUserData.db", "user_bigram_cache") <=
+      std::max(learnedBefore, 0))
+    return Fail("learning on a read-only package lexicon was not saved");
 
   // released: now it may go
   {
@@ -2184,6 +2286,7 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
   // a store from another build: same size, so only the pairing check sees it
   std::string foreign = ReadBytes(store);
   foreign[8] = (char)(foreign[8] ^ 0x5a);
+  SetFileReadOnly(store, false);
   if (!WriteBytes(store, foreign)) return Fail("could not rewrite bigrams.ckb");
   {
     std::string error;
@@ -2258,12 +2361,14 @@ int main(int argc, char* argv[]) {
           RunTeardownLearningSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
 
-  // optional: a dev package built by Scripts/make-dev-lexicon-v2.sh
-  if (argc > 4) {
-    if (int result = RunLexiconPackageSmoke(repoRoot, writableDir,
-                                            lexiconDatabasePath, argv[4]))
-      return result;
-  }
+  // a dev package from Scripts/make-dev-lexicon-v2.sh, or one made here
+  const std::string package =
+      argc > 4 ? std::string(argv[4])
+               : MakeDevPackage(lexiconDatabasePath, writableDir + "/dev-package");
+  if (package.empty()) return Fail("cannot make a dev V2 package");
+  if (int result = RunLexiconPackageSmoke(repoRoot, writableDir,
+                                          lexiconDatabasePath, package))
+    return result;
 
   std::cout << "ChiaKeyCoreSmoke: OK" << std::endl;
   return 0;

@@ -25,6 +25,8 @@ struct LexiconParameters {
   double userPhrasePrior;
   // log10 of the interpolation weight every word backs off with.
   double backoffWeight;
+  // longest phrase the graph builds and completion offers
+  size_t maxPhraseSyllables;
   // keys whose value was unusable, space-separated, for the caller to log
   std::string rejected;
 
@@ -34,7 +36,8 @@ struct LexiconParameters {
         learnedBigramScore(0.0),
         unigramPromotion(1.0),
         userPhrasePrior(-4.5),
-        backoffWeight(-0.5228787) {}
+        backoffWeight(-0.5228787),
+        maxPhraseSyllables(8) {}
 };
 
 // A lexicon update can change these without an app release, so a value outside
@@ -55,6 +58,14 @@ inline void ApplyLexiconParameter(LexiconParameters& parameters,
       {"user_phrase_prior", &LexiconParameters::userPhrasePrior, -8.0, -2.0},
       {"backoff_weight", &LexiconParameters::backoffWeight, -3.0, 0.0},
   };
+  if (key == "max_phrase_syllables") {
+    // graph building grows with the span, so the ceiling is kept low
+    if (value >= 4 && value <= 12 && value == (double)(size_t)value)
+      parameters.maxPhraseSyllables = (size_t)value;
+    else
+      parameters.rejected += key + " ";
+    return;
+  }
   for (size_t i = 0; i < sizeof(ranges) / sizeof(ranges[0]); ++i) {
     if (key != ranges[i].key) continue;
     if (value >= ranges[i].low && value <= ranges[i].high)
