@@ -179,6 +179,12 @@ add_executable(chiakey_lexicon_package_tool
     "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tools/LexiconPackageTool.cpp")
 target_link_libraries(chiakey_lexicon_package_tool PRIVATE
     chiakey_lexicon_download)
+# what the tool reports in its User-Agent when no --app-version is passed
+set(CHIAKEY_TOOL_VERSION "" CACHE STRING "App version of LexiconPackageTool")
+if(CHIAKEY_TOOL_VERSION)
+    target_compile_definitions(chiakey_lexicon_package_tool PRIVATE
+        CHIAKEY_VERSION_STRING="${CHIAKEY_TOOL_VERSION}")
+endif()
 
 # --- smoke test --------------------------------------------------------------
 
