@@ -550,6 +550,14 @@ class LanguageModel {
     static size_t contexts = 5;
     return contexts;
   }
+  // The context a sentence-start pick is kept under: BOS plus the reading
+  // after the picked span (EOS when the span ends the input). The start of a
+  // sentence alone says nothing about what is typed, so one 我再 picked there
+  // turned every sentence-initial 我在 into 我再. Plain BOS rows from earlier
+  // builds no longer match anything.
+  const string sentenceStartContext(const string& nextQString) {
+    return BOSQueryString() + nextQString;
+  }
   static size_t BreadthCap() {
     const size_t single = SingleSyllableGeneralizationContexts();
     return single > c_overrideGeneralizationContexts
@@ -686,7 +694,11 @@ class LanguageModel {
 
   static const string BreadthContextKey(const string& previousQString,
                                         const string& qstring) {
-    return qstring + "\t" + previousQString;
+    // every sentence start is one context, whatever reading follows it
+    return qstring + "\t" +
+           (previousQString.size() && previousQString[0] == '!'
+                ? string("!")
+                : previousQString);
   }
 
   virtual bool breadthContextCounted(const string& contextKey);

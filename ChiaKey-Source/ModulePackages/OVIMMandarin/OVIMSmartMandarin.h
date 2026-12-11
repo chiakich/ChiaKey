@@ -386,11 +386,18 @@ class ManjusriComposer {
         // pick the lexicon would have made anyway needs no override, and
         // clears any stale one.
         if (shouldCacheSelection) {
+          string context = previous;
+          if (previous == m_LM->BOSQueryString()) {
+            const StringVector blocks = m_graph.queryBlocks();
+            const size_t next = node.location().first + node.location().second;
+            if (next < blocks.size())
+              context = m_LM->sentenceStartContext(blocks[next]);
+          }
           if (node.isTextLexiconFirstCandidate(candi.first.first) &&
               !keepLexiconFirst)
-            m_LM->removeCachedContextSelection(previous, node.queryString());
+            m_LM->removeCachedContextSelection(context, node.queryString());
           else
-            m_LM->cacheContextOverrideSelection(previous, node.queryString(),
+            m_LM->cacheContextOverrideSelection(context, node.queryString(),
                                                 candi.first.first);
         }
 

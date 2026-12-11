@@ -397,6 +397,14 @@ static void TestContextKeyedOverrides() {
     lm.cacheContextOverrideSelection("p5", "q", "A");
     CHECK(lm.overrideGeneralizesAcrossContexts("q", 1));
 
+    // every sentence start is one context, whatever reading follows it
+    lm.cacheContextOverrideSelection(lm.sentenceStartContext("n1"), "s", "A");
+    lm.cacheContextOverrideSelection(lm.sentenceStartContext("n2"), "s", "A");
+    lm.cacheContextOverrideSelection("p1", "s", "A");
+    CHECK(!lm.overrideGeneralizesAcrossContexts("s", 2));
+    lm.cacheContextOverrideSelection("p2", "s", "A");
+    CHECK(lm.overrideGeneralizesAcrossContexts("s", 2));
+
     // re-learning a context already seen must not inflate the breadth
     lm.cacheContextOverrideSelection("p1", "other", "B");
     lm.cacheContextOverrideSelection("p1", "other", "B");

@@ -507,8 +507,16 @@ inline void Graph::build(StringFilter* filter) {
       node.addUnigramBackoffs(
           m_LM->findUnigrams(pnode.queryString(), true, filter));
 
-      const string contextPick = m_LM->fetchCachedContextOverrideSelection(
-          pnode.queryString(), subblock);
+      string context = pnode.queryString();
+      if (context == m_LM->BOSQueryString()) {
+        const size_t next = location.first + location.second;
+        context = next < qblocks.size() ? m_LM->sentenceStartContext(qblocks[next])
+                                        : string();
+      }
+      const string contextPick =
+          context.empty() ? string()
+                          : m_LM->fetchCachedContextOverrideSelection(context,
+                                                                      subblock);
       if (contextPick.size())
         contextPicks.push_back(
             pair<string, vector<string> >(contextPick, pnode.candidates()));
