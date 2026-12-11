@@ -30,6 +30,8 @@
 //
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -76,6 +78,10 @@ void Usage() {
        << "        [--bigram-store CKB]\n"
        << "        [--unigram-promotion X]\n"
        << "        [--user-db PATH] [--mismatches FILE]\n"
+       << "        [--explain FILE [--explain-all]]\n"
+       << "        (--explain writes one JSON line per mismatch: the walk's\n"
+       << "         best path and the best path spelling the gold text, each\n"
+       << "         node with its unigram, backoff, bigram and length bonus)\n"
        << "        (eval never writes to --user-db)\n"
        << "  WalkerGoldSet replay --lexicon DB --gold TSV [--passes N]\n"
        << "        [--length-prior X] [--user-db PATH] [--reset-user-db]\n"
@@ -657,6 +663,260 @@ const vector<GoldRow> LoadGold(const string& path) {
   return rows;
 }
 
+// ---- explain ---------------------------------------------------------------
+
+// What the walk saw: the best path, and the best path that spells the gold
+// text, both scored exactly as Graph::fastWalkMemoized() scores them.
+class ExplainedGraph : public Graph {
+ public:
+  explicit ExplainedGraph(LanguageModel* lm) : Graph(lm) {}
+
+  const NodeSet& nodes() const { return m_nodes; }
+
+  // The texts the walk itself would try for this node after previous.
+  StringScorePairVector walkTexts(const Node& node, const string& previous) {
+    const size_t end = node.location().first + node.location().second;
+    return node.scoredCandidates(
+        previous, m_correctedStarts.count(end) ? 0 : c_walkCandidateLimit);
+  }
+
+  // Same recursion as fastWalkMemoized(), keeping only texts that match the
+  // gold characters over the node's span. pruned marks a text the walk's
+  // candidate limit kept it from trying.
+  FastPath goldWalk(const vector<string>& gold, set<const Node*>* pruned) {
+    GoldMemo memo;
+    return goldWalkMemoized(gold, "", Location(0, 0), memo, pruned);
+  }
+
+  // The first position the gold text cannot be continued from, or 0.
+  size_t goldDeadEnd(const vector<string>& gold) const {
+    set<size_t> reachable;
+    reachable.insert(1);
+    size_t furthest = 1;
+    for (size_t at = 1; at <= gold.size(); ++at) {
+      if (!reachable.count(at)) continue;
+      furthest = at;
+      for (NodeSet::const_iterator n = m_nodes.begin(); n != m_nodes.end(); ++n)
+        if ((*n).location().first == at && GoldText(gold, *n).size() &&
+            HasText(*n, GoldText(gold, *n)))
+          reachable.insert(at + (*n).location().second);
+    }
+    return reachable.count(gold.size() + 1) ? 0 : furthest;
+  }
+
+  static string GoldText(const vector<string>& gold, const Node& node) {
+    const size_t start = node.location().first, length = node.location().second;
+    if (start < 1 || start + length > gold.size() + 1) return string();
+    string text;
+    for (size_t i = start - 1; i < start - 1 + length; ++i) text += gold[i];
+    return text;
+  }
+
+ private:
+  typedef map<pair<size_t, string>, FastPath> GoldMemo;
+
+  static bool HasText(const Node& node, const string& text) {
+    const vector<string> texts = node.candidates();
+    return find(texts.begin(), texts.end(), text) != texts.end();
+  }
+
+  FastPath goldWalkMemoized(const vector<string>& gold, const string& previous,
+                            const Location& location, GoldMemo& memo,
+                            set<const Node*>* pruned) {
+    pair<size_t, string> key(location.first + location.second, previous);
+    GoldMemo::const_iterator cached = memo.find(key);
+    if (cached != memo.end()) return cached->second;
+
+    vector<NodeSet::const_iterator> currentNodes =
+        FindNodesFollowing(m_nodes, location);
+    if (!currentNodes.size()) {
+      FastPath result;
+      result.push_back(PathNode("", 0.0, m_nodes.end()));
+      memo[key] = result;
+      return result;
+    }
+
+    const size_t last = gold.size() + 1;
+    vector<FastPath> nextPaths;
+    for (size_t c = 0; c < currentNodes.size(); ++c) {
+      const Node& node = *currentNodes[c];
+      const size_t start = node.location().first;
+      // BOS and EOS carry no gold text
+      const bool free = start == 0 || start == last;
+      const string wanted = free ? string() : GoldText(gold, node);
+      if (!free && wanted.empty()) continue;
+
+      StringScorePairVector texts = walkTexts(node, previous);
+      if (!free) {
+        StringScorePairVector kept;
+        for (size_t t = 0; t < texts.size(); ++t)
+          if (texts[t].first == wanted) kept.push_back(texts[t]);
+        if (kept.empty()) {
+          // scored as the walk would have, had the limit let it try
+          const StringScorePairVector all =
+              node.scoredCandidates(previous, numeric_limits<size_t>::max());
+          for (size_t t = 0; t < all.size(); ++t)
+            if (all[t].first == wanted) kept.push_back(all[t]);
+          if (kept.size()) pruned->insert(&node);
+        }
+        texts = kept;
+      }
+
+      for (size_t t = 0; t < texts.size(); ++t) {
+        FastPath nextPath;
+        if (node.location().second)
+          nextPath = goldWalkMemoized(
+              gold, texts[t].first,
+              Location(start + node.location().second, 0), memo, pruned);
+        if (nextPath.empty()) continue;
+        nextPath.insert(nextPath.begin(),
+                        PathNode(texts[t].first,
+                                 texts[t].second + node.lengthPrior() +
+                                     nextPath[0].score,
+                                 currentNodes[c]));
+        nextPaths.push_back(nextPath);
+      }
+    }
+
+    FastPath best;
+    for (size_t i = 0; i < nextPaths.size(); ++i)
+      if (best.empty() || nextPaths[i][0].score > best[0].score)
+        best = nextPaths[i];
+    memo[key] = best;
+    return best;
+  }
+};
+
+string JSONString(const string& text) {
+  string out = "\"";
+  for (size_t i = 0; i < text.size(); ++i) {
+    const unsigned char c = (unsigned char)text[i];
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += (char)c;
+    } else if (c < 0x20) {
+      char escaped[8];
+      snprintf(escaped, sizeof(escaped), "\\u%04x", c);
+      out += escaped;
+    } else {
+      out += (char)c;
+    }
+  }
+  return out + "\"";
+}
+
+string JSONNumber(double value) {
+  ostringstream out;
+  out.precision(6);
+  out << fixed << value;
+  return out.str();
+}
+
+// One object per node: the rows its score came from and what it added.
+string ExplainPath(const FastPath& path, const NodeSet& nodes,
+                   const set<const Node*>& pruned, double* total,
+                   bool* consistent) {
+  string out = "[";
+  string previous;
+  *total = path.empty() ? 0.0 : path[0].score;
+  *consistent = true;
+  for (size_t i = 0; i + 1 < path.size(); ++i) {
+    const PathNode& step = path[i];
+    if (step.nodePointer == nodes.end()) break;
+    const Node& node = *step.nodePointer;
+    const double added = step.score - path[i + 1].score;
+
+    Score unigram = 0, bigram = 0;
+    const bool hasUnigram = node.unigramScore(step.text, &unigram);
+    const bool hasBigram = node.bigramScore(previous, step.text, &bigram);
+    const Score backoff = node.backoffAfter(previous);
+    double base = hasUnigram ? unigram + backoff
+                             : backoff + Node::UNKProbability();
+    string source = hasUnigram ? "unigram" : "unk";
+    if (hasBigram && (!hasUnigram || bigram > base)) {
+      base = bigram;
+      source = "bigram";
+    }
+    const double recomputed = base + node.lengthPrior();
+    if (node.isOverridden() || fabs(recomputed - added) > 1e-6) {
+      *consistent = false;
+      source += node.isOverridden() ? "+override" : "+other";
+    }
+
+    if (i) out += ",";
+    out += "{\"text\":" + JSONString(step.text) +
+           ",\"qstring\":" + JSONString(node.queryString()) +
+           ",\"start\":" + to_string(node.location().first) +
+           ",\"length\":" + to_string(node.location().second) +
+           ",\"previous\":" + JSONString(previous) + ",\"unigram\":" +
+           (hasUnigram ? JSONNumber(unigram) : "null") +
+           ",\"backoff\":" + JSONNumber(backoff) + ",\"bigram\":" +
+           (hasBigram ? JSONNumber(bigram) : "null") +
+           ",\"source\":" + JSONString(source) +
+           ",\"length_bonus\":" + JSONNumber(node.lengthPrior()) +
+           ",\"added\":" + JSONNumber(added) +
+           (pruned.count(&node) ? ",\"pruned_by_candidate_limit\":true" : "") +
+           "}";
+    previous = step.text;
+  }
+  return out + "]";
+}
+
+string ExplainRow(ExplainedGraph& graph, const GoldRow& row,
+                  const FastPath& best, const string& got) {
+  string out = "{\"expected\":" + JSONString(row.expected) +
+               ",\"got\":" + JSONString(got) + ",\"readings\":" +
+               JSONString([&] {
+                 string joined;
+                 for (size_t i = 0; i < row.readings.size(); ++i)
+                   joined += (i ? " " : "") + row.readings[i];
+                 return joined;
+               }());
+
+  double bestTotal = 0;
+  bool bestConsistent = true;
+  const set<const Node*> none;
+  out += ",\"best\":{\"nodes\":" +
+         ExplainPath(best, graph.nodes(), none, &bestTotal, &bestConsistent);
+  out += ",\"total\":" + JSONNumber(bestTotal) + "}";
+
+  const vector<string> gold = OVUTF8Helper::SplitStringByCodePoint(row.expected);
+  string reason;
+  FastPath goldPath;
+  set<const Node*> pruned;
+  if (gold.size() != row.readings.size()) {
+    reason = "expected text has " + to_string(gold.size()) +
+             " characters for " + to_string(row.readings.size()) +
+             " readings";
+  } else {
+    // relies on the corrected starts the caller's fastWalk() recorded
+    goldPath = graph.goldWalk(gold, &pruned);
+    if (goldPath.empty()) {
+      const size_t at = graph.goldDeadEnd(gold);
+      reason = at ? "no node for " + gold[at - 1] + " at position " +
+                        to_string(at)
+                  : "no complete gold path";
+    }
+  }
+
+  bool goldConsistent = true;
+  if (reason.size()) {
+    out += ",\"gold\":null,\"gold_unreachable\":" + JSONString(reason);
+  } else {
+    double goldTotal = 0;
+    out += ",\"gold\":{\"nodes\":" +
+           ExplainPath(goldPath, graph.nodes(), pruned, &goldTotal,
+                       &goldConsistent);
+    out += ",\"total\":" + JSONNumber(goldTotal) + "}";
+    out += ",\"delta\":" + JSONNumber(bestTotal - goldTotal);
+  }
+  // false when an added score is not max(bigram, unigram + backoff) + bonus,
+  // i.e. the breakdown does not explain it
+  out += string(",\"breakdown_matches\":") +
+         (bestConsistent && goldConsistent ? "true" : "false");
+  return out + "}";
+}
+
 int Eval(const vector<string>& args) {
   const string lexicon = ArgValue(args, "--lexicon");
   const string gold = ArgValue(args, "--gold");
@@ -667,6 +927,8 @@ int Eval(const vector<string>& args) {
 
   const string userDBPath = ArgValue(args, "--user-db");
   const string mismatchPath = ArgValue(args, "--mismatches");
+  const string explainPath = ArgValue(args, "--explain");
+  const bool explainAll = HasArg(args, "--explain-all");
 
   OVSQLiteConnection* db = OVSQLiteConnection::Open(lexicon);
   if (!db) {
@@ -729,6 +991,8 @@ int Eval(const vector<string>& args) {
     mismatches.open(mismatchPath.c_str());
     mismatches << "# expected\tgot\tguessed_readings" << endl;
   }
+  ofstream explained;
+  if (explainPath.size()) explained.open(explainPath.c_str());
 
   size_t exact = 0, lengthMismatch = 0;
   size_t charsTotal = 0, charsCorrect = 0;
@@ -737,13 +1001,15 @@ int Eval(const vector<string>& args) {
   for (size_t i = 0; i < rows.size(); i++) {
     const GoldRow& row = rows[i];
 
-    Graph graph(&lm);
+    ExplainedGraph graph(&lm);
     graph.clear();
     for (size_t r = 0; r < row.readings.size(); r++)
       graph.insertQueryBlockAndBuild(row.readings[r], r + 1);
 
     FastPath path = graph.fastWalk("", Location(0, 0));
     const string got = FastPathAsString(path);
+    if (explained.is_open() && (explainAll || got != row.expected))
+      explained << ExplainRow(graph, row, path, got) << "\n";
 
     vector<string> expectedChars =
         OVUTF8Helper::SplitStringByCodePoint(row.expected);
