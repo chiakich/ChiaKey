@@ -135,7 +135,8 @@ int main(int argc, char** argv) {
   }
 
   // ...until the same correction has been made after enough distinct readings,
-  // at which point it generalises to contexts never visited.
+  // at which point it generalises to contexts never visited. R1 is a single
+  // syllable, where homophones are many: three readings are not enough.
   {
     LanguageModel lm(db, 0, false, false, false, true, true);
     Node::SetUNK(lm.UNKUnigram().probability, lm.UNKUnigram().backoff);
@@ -145,6 +146,12 @@ int main(int argc, char** argv) {
     lm.cacheContextOverrideSelection("Z3", "R1", "RARE");
 
     string text = WalkText(&lm);
+    cout << "three contexts:   " << text << endl;
+    CHECK(text.find("COMMON") != string::npos);
+
+    lm.cacheContextOverrideSelection("Z4", "R1", "RARE");
+    lm.cacheContextOverrideSelection("Z5", "R1", "RARE");
+    text = WalkText(&lm);
     cout << "generalized:      " << text << endl;
     CHECK(text.find("RARE") != string::npos);
     CHECK(text.find("COMMON") == string::npos);

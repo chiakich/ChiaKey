@@ -464,7 +464,7 @@ inline void Graph::build(StringFilter* filter) {
       // candidate cache: nothing precedes this node, so only a correction the
       // user has shown to be general can apply here
       string cachedCurrentText;
-      if (m_LM->overrideGeneralizesAcrossContexts(subblock))
+      if (m_LM->overrideGeneralizesAcrossContexts(subblock, location.second))
         cachedCurrentText = m_LM->fetchCachedOverrideSelection(subblock);
 
       if (cachedCurrentText.size()) {
@@ -523,7 +523,7 @@ inline void Graph::build(StringFilter* filter) {
       node.addContextPick((*citer).first, (*citer).second);
 
     if (!contextPicks.size() &&
-        m_LM->overrideGeneralizesAcrossContexts(subblock))
+        m_LM->overrideGeneralizesAcrossContexts(subblock, location.second))
       cachedCurrentText = m_LM->fetchCachedOverrideSelection(subblock);
 
     if (cachedCurrentText.size())

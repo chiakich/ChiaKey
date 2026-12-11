@@ -749,10 +749,11 @@ static void TestEvictionDoesNotRecountContext() {
     lm.cacheContextOverrideSelection("x4", "r1", "B");  // q1@p3 evicted
     lm.cacheContextOverrideSelection("p3", "q1", "A");
     CHECK(lm.saveUserBigramCacheAndCandidateOverrideCache(true, true));
-    // +x3 only: r1 reached the gate, so x4 is not recorded, and re-correcting
-    // the evicted q1@p3 adds nothing because its pair row already exists.
+    // +x3 and x4: r1 counts up to LanguageModel::BreadthCap(), the highest
+    // gate. Re-correcting the evicted q1@p3 adds nothing because its pair row
+    // already exists.
     CHECK(FirstText(db, "SELECT COUNT(*) FROM user_learning_stats "
-                        "WHERE store = 'override_breadth_ctx'") == "6");
+                        "WHERE store = 'override_breadth_ctx'") == "7");
 
     // A revert forgets the counted contexts along with the breadth.
     lm.removeCachedSelection("q1");
@@ -761,7 +762,7 @@ static void TestEvictionDoesNotRecountContext() {
                         "WHERE store = 'override_breadth_ctx' "
                         "AND qstring LIKE 'q1%'") == "0");
     CHECK(FirstText(db, "SELECT COUNT(*) FROM user_learning_stats "
-                        "WHERE store = 'override_breadth_ctx'") == "3");
+                        "WHERE store = 'override_breadth_ctx'") == "4");
   }
 
   delete db;

@@ -540,6 +540,23 @@ class LanguageModel {
   // selections than trusting it unconditionally.
   static const size_t c_overrideGeneralizationContexts = 3;
 
+  // Contexts a one-syllable reading needs before its override generalises:
+  // homophones are many there, and at 3 刪 beat 山 and 聲 beat 生 everywhere.
+  // Measured on the user's LINE corpus (replay one half, evaluate the other,
+  // both ways): at 5, manual selections drop on both passes (2483 -> 2422,
+  // 768 -> 687) and held-out exact rises (10040 -> 10058). Tunable for
+  // Scripts/eval-walker-goldset.sh --single-syllable-generalization.
+  static size_t& SingleSyllableGeneralizationContexts() {
+    static size_t contexts = 5;
+    return contexts;
+  }
+  static size_t BreadthCap() {
+    const size_t single = SingleSyllableGeneralizationContexts();
+    return single > c_overrideGeneralizationContexts
+               ? single
+               : (size_t)c_overrideGeneralizationContexts;
+  }
+
   // What a learned bigram is worth, as an explicit decision rather than a
   // side effect. This used to come from cachedMaxUnigramProbability(), which on
   // the shipped lexicon evaluates to ~0.0 -- log10(1), a certainty no real
@@ -582,7 +599,9 @@ class LanguageModel {
                                             const string& qstring);
   virtual const string fetchCachedContextOverrideSelection(
       const string& previousQString, const string& qstring);
-  virtual bool overrideGeneralizesAcrossContexts(const string& qstring);
+  // syllables: the reading's length, 0 when unknown
+  virtual bool overrideGeneralizesAcrossContexts(const string& qstring,
+                                                 size_t syllables = 0);
 
   virtual void cacheUserBigram(const string& combinedQueryString,
                                const string& previous, const string& current);
@@ -1399,7 +1418,7 @@ inline void LanguageModel::cacheContextOverrideSelection(
     size_t& breadth = m_overrideContextBreadth[qstring];
     // Beyond the generalization gate the count means nothing more; capping it
     // also caps how many counted pairs one reading ever stores.
-    if (breadth < c_overrideGeneralizationContexts) {
+    if (breadth < BreadthCap()) {
       breadth++;
       m_dirtyContextBreadth.insert(qstring);
       m_dirtyBreadthContexts.insert(contextKey);
@@ -1442,11 +1461,13 @@ inline const string LanguageModel::fetchCachedContextOverrideSelection(
 }
 
 inline bool LanguageModel::overrideGeneralizesAcrossContexts(
-    const string& qstring) {
+    const string& qstring, size_t syllables) {
   map<string, size_t>::iterator iter = m_overrideContextBreadth.find(qstring);
   if (iter == m_overrideContextBreadth.end()) return false;
 
-  return (*iter).second >= c_overrideGeneralizationContexts;
+  return (*iter).second >= (syllables == 1
+                                ? SingleSyllableGeneralizationContexts()
+                                : c_overrideGeneralizationContexts);
 }
 
 inline LanguageModel::LanguageModel(

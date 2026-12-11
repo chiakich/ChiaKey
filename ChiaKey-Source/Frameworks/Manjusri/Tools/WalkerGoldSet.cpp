@@ -723,6 +723,9 @@ int Eval(const vector<string>& args) {
   if (HasArg(args, "--unigram-promotion"))
     Node::SetUnigramPromotion(
         (Score)atof(ArgValue(args, "--unigram-promotion", "1.0").c_str()));
+  if (HasArg(args, "--single-syllable-generalization"))
+    LanguageModel::SingleSyllableGeneralizationContexts() = (size_t)atoi(
+        ArgValue(args, "--single-syllable-generalization", "3").c_str());
 
   ofstream mismatches;
   if (mismatchPath.size()) {
@@ -912,6 +915,9 @@ int Replay(const vector<string>& args) {
   if (HasArg(args, "--unigram-promotion"))
     Node::SetUnigramPromotion(
         (Score)atof(ArgValue(args, "--unigram-promotion", "1.0").c_str()));
+  if (HasArg(args, "--single-syllable-generalization"))
+    LanguageModel::SingleSyllableGeneralizationContexts() = (size_t)atoi(
+        ArgValue(args, "--single-syllable-generalization", "3").c_str());
   if (HasArg(args, "--learned-score"))
     LanguageModel::SetLearnedBigramScore(
         atof(ArgValue(args, "--learned-score", "0.0").c_str()));
