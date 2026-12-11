@@ -539,6 +539,7 @@ class LanguageModel {
   // already-correct lexicon answer by 22% while still needing fewer manual
   // selections than trusting it unconditionally.
   static const size_t c_overrideGeneralizationContexts = 3;
+  static const int c_lexiconCachePages = 200;
 
   // What a learned bigram is worth, as an explicit decision rather than a
   // side effect. This used to come from cachedMaxUnigramProbability(), which on
@@ -1475,6 +1476,10 @@ inline LanguageModel::LanguageModel(
       m_candidateOverrideCache(overrideStoreCapacity),
       m_contextOverrideCache(overrideStoreCapacity * 2),
       m_unigramTableName("unigrams") {
+  // Every host process keeps its own cache of a file the OS already caches;
+  // the default 2000 pages cost 12-16 MB each, and 200 measured no slower.
+  m_connection->execute("PRAGMA main.cache_size = %d", c_lexiconCachePages);
+
   // see if table 'supplement.unigrams' exists
   OVSQLiteStatementRef supplementFind =
       m_connection->prepare("SELECT * FROM supplement.unigrams LIMIT 1");
