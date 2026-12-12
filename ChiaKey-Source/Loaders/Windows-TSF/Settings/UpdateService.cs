@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Reflection;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
@@ -189,8 +190,10 @@ namespace ChiaKey.Settings
                         current = next; continue;
                     }
                     if (response.ContentLength > limit) throw new InvalidDataException("更新檔案超過大小限制。");
+                    // sized up front: growing by doubling held up to twice the file, and ToArray a third copy
+                    long expected = response.ContentLength;
                     using (Stream input = response.GetResponseStream())
-                    using (MemoryStream output = new MemoryStream())
+                    using (MemoryStream output = expected > 0 ? new MemoryStream((int)expected) : new MemoryStream())
                     {
                         byte[] buffer = new byte[65536]; int count;
                         while ((count = input.Read(buffer, 0, buffer.Length)) != 0)
@@ -198,6 +201,7 @@ namespace ChiaKey.Settings
                             if (output.Length + count > limit) throw new InvalidDataException("更新檔案超過大小限制。");
                             output.Write(buffer, 0, count);
                         }
+                        if (output.Length == output.Capacity) return output.GetBuffer();
                         return output.ToArray();
                     }
                 }
@@ -731,6 +735,10 @@ namespace ChiaKey.Settings
                     if (!options.GetBool("AutoUpdateApp", true) && !options.GetBool("AutoUpdateLexicon", true)) return;
                     try { service.AutomaticPass(); }
                     catch (Exception error) { try { service.Status(Ui.Text("更新失敗：") + error.Message); } catch (IOException) { } }
+                    // A sleeping helper allocates too little to ever collect the large object heap,
+                    // so a downloaded lexicon stayed resident until the next login.
+                    GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                    GC.Collect();
                     // A one-minute tick notices uninstall/upgrade/opt-out without another network request.
                     Thread.Sleep(60000);
                 }
