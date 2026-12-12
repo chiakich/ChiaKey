@@ -1189,9 +1189,19 @@ namespace ChiaKey.Settings
                 UpdateService.RunBackground();
                 return;
             }
+            // every account's login runs this (HKLM Run), so an account that never ran the
+            // installer still gets the shipped lexicon; there is no V1 lexicon to fall back to
+            if (args.Length > 0 && args[0] == "/install-lexicon")
+            {
+                try { UpdateService.Default().InstallBundledLexiconPackage(); }
+                catch (Exception) { }
+                return;
+            }
             if (args.Length > 0 && args[0] == "/update-register")
             {
                 UpdateService service = UpdateService.Default();
+                try { service.InstallBundledLexiconPackage(); }
+                catch (Exception) { }
                 service.RegisterStartup();
                 if (service.Preferences.GetBool("AutoUpdateApp", true) || service.Preferences.GetBool("AutoUpdateLexicon", true))
                     UpdateService.StartBackgroundUpdater(Application.ExecutablePath);

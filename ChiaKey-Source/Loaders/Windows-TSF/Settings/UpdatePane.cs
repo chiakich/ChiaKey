@@ -129,7 +129,7 @@ namespace ChiaKey.Settings
                 // switching tabs back and forth should not hit GitHub each time; the button still does
                 if (!Visible || DateTime.UtcNow - shownCheckAt < ShownCheckInterval) return;
                 shownCheckAt = DateTime.UtcNow;
-                await Task.WhenAll(Check(app, false), Check(lexicon, true));
+                await Task.WhenAll(Check(app, false), Check(lexicon, true, true));
             };
             app.current.Text = service.AppReleaseVersion;
             lexicon.current.Text = Ui.Text("尚未檢查");
@@ -156,9 +156,48 @@ namespace ChiaKey.Settings
             }
         }
 
-        private async Task Check(Section section, bool isLexicon)
+        private async Task ShowLexiconPackageVersion(Section section)
+        {
+            try
+            {
+                string version = await Task.Run(delegate { return service.LexiconPackageVersion(); });
+                if (!IsDisposed) section.current.Text = version;
+            }
+            catch (Exception error) { if (!IsDisposed) section.status.Text = Ui.Text("無法讀取詞庫：") + error.Message; }
+        }
+
+        // A V2 build's tool checks, installs and reloads in one step, so there is no offer to show.
+        private async Task CheckLexiconPackage(Section section)
+        {
+            section.offer = null;
+            SetBusy(section, true, true);
+            section.status.Text = Ui.Text("正在檢查更新…");
+            try
+            {
+                int status = await Task.Run(delegate { return service.UpdateLexiconPackageNow(); });
+                string version = await Task.Run(delegate { return service.LexiconPackageVersion(); });
+                if (IsDisposed) return;
+                section.current.Text = section.latest.Text = version;
+                section.checkedAt.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+                section.status.Text = status == 0 ? Ui.Text("詞庫已更新。") :
+                    status == 3 ? Ui.Text("已是最新版本。") :
+                    status == 4 ? Ui.Text("另一個詞庫更新正在進行，請稍後再試。") :
+                    Ui.Text("檢查失敗：") + "exit " + status;
+            }
+            catch (Exception error) { if (!IsDisposed) section.status.Text = Ui.Text("檢查失敗：") + error.Message; }
+            finally { SetBusy(section, true, false); }
+        }
+
+        private async Task Check(Section section, bool isLexicon, bool shown = false)
         {
             if (section.busy || IsDisposed) return;
+            if (isLexicon && service.HasLexiconPackageTool)
+            {
+                // showing the pane only reads the installed version; installing waits for the button
+                if (shown) await ShowLexiconPackageVersion(section);
+                else await CheckLexiconPackage(section);
+                return;
+            }
             bool includeBeta = beta.Checked;
             section.offer = null;
             SetBusy(section, isLexicon, true);

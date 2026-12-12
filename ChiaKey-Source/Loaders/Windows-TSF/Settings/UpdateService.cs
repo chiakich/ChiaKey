@@ -15,6 +15,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Xml;
@@ -281,6 +282,7 @@ namespace ChiaKey.Settings
 
         internal string CurrentLexiconVersion()
         {
+            if (HasLexiconPackageTool) return LexiconPackageVersion();
             string pointer = Path.Combine(Root, "Lexicons", "active.txt");
             if (File.Exists(pointer))
             {
@@ -657,28 +659,101 @@ namespace ChiaKey.Settings
                 lexiconPackageRun = null;
             }
             if (DateTime.UtcNow - lexiconPackageLastRun < TimeSpan.FromHours(1)) return;
-            string directory = Path.GetDirectoryName(tool);
-            string bundled = Path.Combine(directory, "LexiconV2");
-            bool hasBundle = File.Exists(Path.Combine(bundled, "manifest.json"));
-            if (!network && !hasBundle) return;
+            string arguments;
+            if (network) arguments = LexiconPackageUpdateArguments("72000", "3600");
+            // the opt-out is about the network; the shipped package needs none
+            else if (HasBundledLexiconPackage) arguments = LexiconPackageInstallBundledArguments();
+            else return;
 
+            lexiconPackageLastRun = DateTime.UtcNow;
+            lexiconPackageRun = Process.Start(LexiconPackageStart(arguments, false));
+        }
+
+        internal bool HasLexiconPackageTool { get { return File.Exists(LexiconPackageTool); } }
+
+        private string BundledLexiconPackage
+        {
+            get { return Path.Combine(Path.GetDirectoryName(LexiconPackageTool), "LexiconV2"); }
+        }
+
+        private bool HasBundledLexiconPackage
+        {
+            get { return File.Exists(Path.Combine(BundledLexiconPackage, "manifest.json")); }
+        }
+
+        private string LexiconPackageRoot { get { return Path.Combine(Root, "LexiconV2"); } }
+
+        private string LexiconPackageCommonArguments()
+        {
             PrepareRoot();
             string scratch = Path.Combine(Path.GetTempPath(), "ChiaKeyLexiconProbes");
             Directory.CreateDirectory(scratch);
-            string common = " --root " + Quote(Path.Combine(Root, "LexiconV2")) +
-                " --resources " + Quote(directory) + " --scratch " + Quote(scratch);
-            string arguments;
-            if (network)
-            {
-                arguments = "update" + common + " --min-interval 72000 --max-delay 3600 --app-version " +
-                    Quote(AppReleaseVersion) + (hasBundle ? " --bundled " + Quote(bundled) : "");
-            }
-            // the opt-out is about the network; the shipped package needs none
-            else arguments = "install-bundled" + common + " --from " + Quote(bundled);
+            return " --root " + Quote(LexiconPackageRoot) +
+                " --resources " + Quote(Path.GetDirectoryName(LexiconPackageTool)) + " --scratch " + Quote(scratch);
+        }
 
-            lexiconPackageLastRun = DateTime.UtcNow;
-            lexiconPackageRun = Process.Start(new ProcessStartInfo(tool, arguments) {
-                UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden });
+        private string LexiconPackageUpdateArguments(string minInterval, string maxDelay)
+        {
+            return "update" + LexiconPackageCommonArguments() + " --min-interval " + minInterval +
+                " --max-delay " + maxDelay + " --app-version " + Quote(AppReleaseVersion) +
+                (HasBundledLexiconPackage ? " --bundled " + Quote(BundledLexiconPackage) : "");
+        }
+
+        private string LexiconPackageInstallBundledArguments()
+        {
+            return "install-bundled" + LexiconPackageCommonArguments() + " --from " + Quote(BundledLexiconPackage);
+        }
+
+        // only a run that is waited for reads the output; an unread pipe would block the tool
+        private ProcessStartInfo LexiconPackageStart(string arguments, bool capture)
+        {
+            return new ProcessStartInfo(LexiconPackageTool, arguments) {
+                UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
+                RedirectStandardOutput = capture, RedirectStandardError = capture };
+        }
+
+        // Exit codes as the tool documents them: 0 installed, 3 nothing to do, 4 busy, else failed.
+        private int RunLexiconPackageToolNow(string arguments, out string output)
+        {
+            using (Process run = Process.Start(LexiconPackageStart(arguments, true)))
+            {
+                // drain both pipes while waiting: a full pipe would block the tool
+                Task<string> stdout = run.StandardOutput.ReadToEndAsync();
+                Task<string> stderr = run.StandardError.ReadToEndAsync();
+                if (!run.WaitForExit(600000))
+                {
+                    try { run.Kill(); } catch (Exception) { }
+                    output = "";
+                    return -1;
+                }
+                output = stdout.Result;
+                stderr.Wait();
+                return run.ExitCode;
+            }
+        }
+
+        // The installer runs this, so the first keystroke after it has a lexicon even with
+        // updates turned off: a V2 build ships no V1 lexicon to fall back to.
+        internal int InstallBundledLexiconPackage()
+        {
+            if (!HasLexiconPackageTool || !HasBundledLexiconPackage) return 3;
+            string output;
+            return RunLexiconPackageToolNow(LexiconPackageInstallBundledArguments(), out output);
+        }
+
+        // The update pane's button checks now, past the tool's daily throttle and random delay.
+        internal int UpdateLexiconPackageNow()
+        {
+            string output;
+            return RunLexiconPackageToolNow(LexiconPackageUpdateArguments("0", "0"), out output);
+        }
+
+        internal string LexiconPackageVersion()
+        {
+            string output;
+            if (RunLexiconPackageToolNow("status --root " + Quote(LexiconPackageRoot), out output) != 0) return "0";
+            Match version = Regex.Match(output, @"\(version ([^)]+)\)");
+            return version.Success ? version.Groups[1].Value : "0";
         }
 
         // no path here ends in a backslash, which would escape the closing quote

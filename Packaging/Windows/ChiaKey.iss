@@ -11,7 +11,6 @@
 #ifndef OutputDir
   #define OutputDir "."
 #endif
-#define LexiconSize FileSize(AddBackslash(X64Dir) + "ChiaKeySource.db")
 
 [Setup]
 ; never change: it is how an upgrade finds the installed copy
@@ -55,6 +54,10 @@ SolidCompression=yes
 Name: "zh_TW"; MessagesFile: "ChineseTraditional.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+zh_TW.InstallingLexicon=正在安裝詞庫…
+en.InstallingLexicon=Installing the lexicon…
+
 [Messages]
 zh_TW.FinishedLabel=千秋輸入法已經安裝完成。%n%n已開啟的程式會在輸入閒置時自動載入新版，不必切換輸入法。組字、候選字與符號窗操作中會延後，直到操作完成。首次從不支援自動重新載入的舊版升級，仍需重開程式一次。如果輸入法清單裡沒有千秋輸入法，請到 Windows 設定的「時間與語言 > 語言與地區」加入「中文 (繁體，台灣)」。
 en.FinishedLabel=ChiaKey has been installed.%n%nOpen apps automatically load the update when input is idle, without switching input methods. Reloading waits for composition, candidate selection and symbol input to finish. The first upgrade from a version without automatic reload support still requires restarting apps once. If ChiaKey is not in the input method list, add "Chinese (Traditional, Taiwan)" under Settings > Time & language > Language & region.
@@ -64,7 +67,6 @@ en.FinishedLabel=ChiaKey has been installed.%n%nOpen apps automatically load the
 Source: "{#X86Dir}\ChiaKeyTsf.dll"; DestDir: "{app}\{#Version}\x86"; Flags: ignoreversion regserver 32bit uninsrestartdelete; Check: Is64BitInstallMode
 Source: "{#X64Dir}\ChiaKeyTsf.dll"; DestDir: "{app}\{#Version}"; Flags: ignoreversion regserver 64bit uninsrestartdelete; Check: Is64BitInstallMode
 Source: "{#X86Dir}\ChiaKeyTsf.dll"; DestDir: "{app}\{#Version}"; Flags: ignoreversion regserver 32bit uninsrestartdelete; Check: not Is64BitInstallMode
-Source: "{#X64Dir}\ChiaKeySource.db"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: LexiconNeeded
 Source: "{#X64Dir}\ChiaKeySettings.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: Is64BitInstallMode
 Source: "{#X86Dir}\ChiaKeySettings.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: not Is64BitInstallMode
 Source: "{#X64Dir}\Microsoft.Web.WebView2.Core.dll"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: Is64BitInstallMode
@@ -77,9 +79,11 @@ Source: "{#X64Dir}\ChiaKeyStateHost.exe"; DestDir: "{app}\{#Version}"; Flags: ig
 Source: "{#X86Dir}\ChiaKeyStateHost.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: not Is64BitInstallMode
 Source: "{#X64Dir}\LexiconPackageTool.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: Is64BitInstallMode
 Source: "{#X86Dir}\LexiconPackageTool.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: not Is64BitInstallMode
-; the pinned V2 package (Packaging/LexiconV2); the update helper installs it per user
+; the pinned V2 package (Packaging/LexiconV2), installed per user; the only lexicon shipped
 #if FileExists(AddBackslash(X64Dir) + "LexiconV2\manifest.json")
 Source: "{#X64Dir}\LexiconV2\*"; DestDir: "{app}\{#Version}\LexiconV2"; Flags: ignoreversion uninsrestartdelete
+#else
+  #error LexiconV2\manifest.json is missing next to the x64 build: the installer ships no other lexicon
 #endif
 Source: "{#X64Dir}\WebView2-LICENSE.txt"; DestDir: "{app}\{#Version}"; Flags: ignoreversion
 Source: "{#X64Dir}\phrase-editor.ico"; DestDir: "{app}\{#Version}"; Flags: ignoreversion
@@ -93,9 +97,10 @@ Name: "{autoprograms}\千秋輸入法\千秋輸入法詞彙編輯器"; Filename:
 Name: "{autoprograms}\千秋輸入法\千秋輸入法字典"; Filename: "{app}\{#Version}\ChiaKeySettings.exe"; Parameters: "/dictionary"; AppUserModelID: "ChiaKey.Dictionary"
 
 [Run]
-; Preserve update preferences and refresh the per-user startup path after an upgrade. The helper
-; must run as the original desktop user, never with the installer's elevated token.
-Filename: "{app}\{#Version}\ChiaKeySettings.exe"; Parameters: "/update-register"; Flags: runasoriginaluser nowait runhidden
+; Install the bundled lexicon package, then preserve update preferences and refresh the per-user
+; startup path after an upgrade. The helper must run as the original desktop user, never with the
+; installer's elevated token. It is waited for: there is no other lexicon until the package is in.
+Filename: "{app}\{#Version}\ChiaKeySettings.exe"; Parameters: "/update-register"; StatusMsg: "{cm:InstallingLexicon}"; Flags: runasoriginaluser waituntilterminated runhidden
 
 [UninstallRun]
 Filename: "{app}\{#Version}\ChiaKeyStateHost.exe"; Parameters: "/stop"; Flags: runhidden waituntilterminated skipifdoesntexist
@@ -107,6 +112,9 @@ Root: HKLM32; Subkey: "Software\ChiaKey\Tsf"; ValueType: string; ValueName: "Bac
 Root: HKLM64; Subkey: "Software\ChiaKey\Tsf"; ValueType: string; ValueName: "BackendPathV1"; ValueData: "{app}\{#Version}\ChiaKeyTsf.dll"; Flags: uninsdeletevalue uninsdeletekeyifempty; Check: Is64BitInstallMode
 Root: HKLM32; Subkey: "Software\ChiaKey\Tsf"; ValueType: string; ValueName: "BackendPathV1"; ValueData: "{app}\{#Version}\ChiaKeyTsf.dll"; Flags: uninsdeletevalue uninsdeletekeyifempty; Check: not Is64BitInstallMode
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "ChiaKeyUpdates"; Flags: uninsdeletevalue
+; Every account's login installs the shipped lexicon for that account when it has no usable one;
+; the installer's own run above only covers the account that installed.
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ChiaKeyLexicon"; ValueData: """{app}\{#Version}\ChiaKeySettings.exe"" /install-lexicon"; Flags: uninsdeletevalue
 
 [UninstallDelete]
 Type: dirifempty; Name: "{app}"
@@ -213,16 +221,6 @@ begin
   MoveAsideLoaded(Folder + '\x86\ChiaKeyTsf.dll');
   MoveAsideLoaded(Folder + '\ChiaKeySettings.exe');
   Result := '';
-end;
-
-// SQLite keeps the lexicon open without delete sharing, so it cannot be moved
-// aside; a version's lexicon is the same file every time anyway.
-function LexiconNeeded(): Boolean;
-var
-  Size: Integer;
-begin
-  Result := not FileSize(ExpandConstant('{app}\{#Version}\ChiaKeySource.db'), Size) or
-            (Size <> {#LexiconSize});
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
