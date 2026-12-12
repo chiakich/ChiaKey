@@ -7,6 +7,8 @@
 ## 舊 macOS 介面
 
 `https://cdn.chiaki.ch/chiakey/appcast.json` 永久保留 schema 1 和頂層 stable／beta。
+2.0.0-beta.3 起的 Mac 用戶端改讀下面的平台 feed；這個網址只給已出貨的舊版用，
+CDN 快取一小時。發佈時兩者內容相同，macOS feed 仍以這個網址的內容為合併基礎。
 每個 entry 的 tag、published_at、package_name、package_url、sha256、prerelease
 保留原語意，始終指向 macOS .pkg。新增欄位不改變舊欄位。
 
