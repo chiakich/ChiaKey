@@ -455,13 +455,14 @@ Windows 在 `{app}\<版本>\LexiconV2\`，內容只有 manifest、簽章與 mani
 
 1. 附帶哪一版由 `Packaging/LexiconV2/bundled-package.env` 決定（tag 加 manifest 的
    SHA-256），建置時對不上就失敗。兩個平台同一次發版附帶同一版。
-2. 安裝者在「沒有可用的已安裝套件」時把它裝進使用者目錄（`InstallBundledPackage`）：
+2. 安裝者在「沒有可用的已安裝套件」或「已安裝的版本比附帶的舊」時把它裝進使用者目錄
+   （`InstallBundledPackage`），所以每次更新 app 都一併更新詞庫，關掉詞庫自動更新也一樣：
    每次執行先做便宜的檢查（`ActivePackage::Open`），到期的那一輪在連網前再比對雜湊，
    所以同大小的損毀不必等網路也能修復。走的是同一條安裝流程：驗簽、檔案、結構、probe。
 3. 附帶的套件可以低於 `high-water.json`（`Installer::installBundled`），因為它來自已簽章的
    app 而不是網路，而且「有詞庫」比「停在 V1」好；這時不改寫 `high-water.json`，
    網路上的舊版仍然被擋，恢復連線後照常裝回較新的版本。
-4. 已有可用套件時（包括 `dev`）完全不動。
+4. 已有可用、且版本不比附帶的舊的套件時完全不動；`dev` 套件一律不動。
 
 `Scripts/drill-lexicon-v2-rollback.sh` 的第 1、9、10、11 步驗證以上行為。
 

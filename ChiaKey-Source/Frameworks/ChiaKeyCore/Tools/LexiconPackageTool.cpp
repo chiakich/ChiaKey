@@ -45,7 +45,7 @@ static int Usage() {
                "4 when another installer\nis busy, 1 on failure. A scheduled "
                "run passes --min-interval and --max-delay.\n"
                "--bundled names the package the app ships; it is installed "
-               "first whenever\nnothing installed is usable, network or not. "
+               "first whenever\nnothing installed is usable or it is older, network or not. "
                "install-bundled does only that.\n";
   return 2;
 }

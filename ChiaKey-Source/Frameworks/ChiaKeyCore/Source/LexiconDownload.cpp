@@ -31,6 +31,8 @@ const char* const c_stateDirectory = "update-state";
 const char* const c_lastCheckName = "last-check";
 const char* const c_lastAttemptName = "last-attempt";
 const char* const c_validatorsName = "validators";
+// manifest hash of a newer bundle the installer refused, so it is not retried
+const char* const c_rejectedBundleName = "rejected-bundle";
 
 struct Source {
   const char* name;
@@ -456,13 +458,6 @@ UpdateResult InstallBundledPackage(const InstallerOptions& options,
   };
   std::vector<int> formats = options.supportedFormats;
   std::sort(formats.rbegin(), formats.rend());
-  const auto usable = [&]() {
-    int format = 0;
-    if (checkHashes)
-      return InstalledPackageIsIntact(options.root, formats, &format);
-    return ActivePackage::Open(options.root, formats, nullptr) != nullptr;
-  };
-  if (usable()) return UpdateResult::UpToDate;
 
   const fs::path bundle = fs::u8path(bundleDirectory);
   std::string manifestBytes, error;
@@ -472,13 +467,48 @@ UpdateResult InstallBundledPackage(const InstallerOptions& options,
     text << in.rdbuf();
     manifestBytes = text.str();
     if (!in || manifestBytes.empty() || manifestBytes.size() > c_maxManifestSize)
-      return note("cannot read " + (bundle / kManifestName).u8string());
+      manifestBytes.clear();
   }
   // the signature is checked by the installer, from the staged copy
   Manifest manifest;
-  if (!ParseManifest(manifestBytes, ManifestOrigin::Remote, formats, &manifest,
-                     &error))
-    return note(error);
+  const bool readable =
+      !manifestBytes.empty() &&
+      ParseManifest(manifestBytes, ManifestOrigin::Remote, formats, &manifest,
+                    &error);
+
+  // An app update brings its lexicon along, updates turned off or not; a newer
+  // installed package, one in a newer format or a local dev one stays.
+  const fs::path rejectedPath =
+      fs::u8path(options.root) / c_stateDirectory / c_rejectedBundleName;
+  const std::string bundleHash = readable ? SHA256Hex(manifestBytes) : "";
+  const auto bundleIsNewer = [&]() {
+    if (!readable) return false;
+    std::unique_ptr<ActivePackage> installed =
+        ActivePackage::Open(options.root, formats, nullptr);
+    if (!installed || installed->manifest().isDev()) return false;
+    const Manifest& current = installed->manifest();
+    if (current.format != manifest.format)
+      return manifest.format > current.format;
+    std::string rejected;
+    if (ReadBytes(rejectedPath, 128, &rejected) &&
+        rejected.compare(0, bundleHash.size(), bundleHash) == 0)
+      return false;
+    int order = 0;
+    return CompareVersions(manifest.version, current.version, &order) &&
+           order > 0;
+  };
+  const auto usable = [&]() {
+    int format = 0;
+    const bool intact =
+        checkHashes ? InstalledPackageIsIntact(options.root, formats, &format)
+                    : ActivePackage::Open(options.root, formats, nullptr) !=
+                          nullptr;
+    return intact && !bundleIsNewer();
+  };
+  if (usable()) return UpdateResult::UpToDate;
+  if (manifestBytes.empty())
+    return note("cannot read " + (bundle / kManifestName).u8string());
+  if (!readable) return note(error);
 
   std::error_code failed;
   fs::create_directories(fs::u8path(options.root), failed);
@@ -504,8 +534,14 @@ UpdateResult InstallBundledPackage(const InstallerOptions& options,
       return note("cannot copy " + name);
     }
   }
+  const bool replacing = ActivePackage::Open(options.root, formats, nullptr) != nullptr;
   const InstallStatus status = installer->installBundled(stagingPath, &error);
   installer->cleanup();
+  // a refused upgrade leaves the usable package; retrying it every run only re-probes
+  if (status == InstallStatus::Rejected && replacing) {
+    fs::create_directories(rejectedPath.parent_path(), failed);
+    WriteBytes(rejectedPath, bundleHash + "\n");
+  }
   if (status == InstallStatus::Installed) return UpdateResult::Installed;
   if (status == InstallStatus::AlreadyInstalled) return UpdateResult::UpToDate;
   return note((status == InstallStatus::Rejected ? "rejected: "

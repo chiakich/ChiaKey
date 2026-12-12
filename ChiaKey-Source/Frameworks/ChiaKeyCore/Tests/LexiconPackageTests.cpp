@@ -1809,8 +1809,9 @@ static void TestDownloadFormats(const fs::path& base) {
   CHECK(RunUpdate(&store, &fetcher, {2, 3}).result == UpdateResult::UpToDate);
 }
 
-// The package the app ships: installed only when nothing usable is there,
-// below the rollback floor if need be, and never lowering it.
+// The package the app ships: installed when nothing usable is there or the
+// installed one is older, below the rollback floor if need be, and never
+// lowering it.
 static void TestBundledPackage(const fs::path& base) {
   Store store(base / "bundled");
   const fs::path bundle = base / "bundled-app" / "LexiconV2";
@@ -1875,6 +1876,62 @@ static void TestBundledPackage(const fs::path& base) {
   CHECK(InstallBundledPackage(store.options(),
                               (base / "no-such-bundle").u8string(), false,
                               &log) == UpdateResult::Failed);
+
+  // an app update with a newer bundle replaces an older installed package
+  {
+    Store older(base / "bundled-upgrade");
+    CHECK(older.install(Version("2027.01.1")) == InstallStatus::Installed);
+    CHECK(InstallBundledPackage(older.options(), bundle.u8string(), false,
+                                &log) == UpdateResult::Installed);
+    CHECK(Contains(older.current(), "2027.01.3-"));
+    CHECK(InstallBundledPackage(older.options(), bundle.u8string(), true,
+                                &log) == UpdateResult::UpToDate);
+  }
+
+  // a newer bundle the installer refuses is tried once, not every run
+  {
+    Store refused(base / "bundled-refused");
+    CHECK(refused.install(Version("2027.01.1")) == InstallStatus::Installed);
+    const string current = refused.current();
+    const fs::path bad = base / "bundled-refused-app";
+    PackageSpec spec = Version("2027.04.1");
+    spec.signer = c_keyB;
+    spec.signerSet = true;
+    BuildPackage(bad, spec);
+    log.clear();
+    CHECK(InstallBundledPackage(refused.options(), bad.u8string(), false,
+                                &log) == UpdateResult::Failed);
+    CHECK(Contains(log, "rejected"));
+    log.clear();
+    CHECK(InstallBundledPackage(refused.options(), bad.u8string(), false,
+                                &log) == UpdateResult::UpToDate);
+    CHECK(log.empty());
+    CHECK(refused.current() == current);
+    // a different bundle is still tried
+    CHECK(InstallBundledPackage(refused.options(), bundle.u8string(), false,
+                                &log) == UpdateResult::Installed);
+  }
+
+  // a local dev package is never replaced by a bundle
+  {
+    Store dev(base / "bundled-dev");
+    PackageSpec spec = Version("dev");
+    spec.afterSigning = [](const fs::path& d) {
+      fs::remove(d / kSignatureName);
+    };
+    CHECK(dev.install(spec, nullptr, true) == InstallStatus::Installed);
+    const string current = dev.current();
+    CHECK(InstallBundledPackage(dev.options(), bundle.u8string(), false,
+                                &log) == UpdateResult::UpToDate);
+    CHECK(dev.current() == current);
+  }
+
+  // an unreadable bundle beside a usable package is not a failure
+  CHECK(InstallBundledPackage(store.options(), bundle.u8string(), false,
+                              &log) == UpdateResult::Installed);
+  CHECK(InstallBundledPackage(store.options(),
+                              (base / "no-such-bundle").u8string(), false,
+                              &log) == UpdateResult::UpToDate);
 }
 
 static int VerifyCommand(const string& pointHex, const string& manifestPath,
