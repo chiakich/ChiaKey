@@ -623,13 +623,44 @@ namespace ChiaKey.Settings
 
         internal void RegisterStartup()
         {
-            Plist settings = Preferences;
             using (RegistryKey run = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
             {
-                if (settings.GetBool("AutoUpdateApp", true) || settings.GetBool("AutoUpdateLexicon", true))
-                    run.SetValue("ChiaKeyUpdates", "\"" + Executable + "\" /update-background");
+                if (WantsBackgroundUpdates) run.SetValue("ChiaKeyUpdates", StartupCommand);
                 else run.DeleteValue("ChiaKeyUpdates", false);
             }
+        }
+
+        private bool WantsBackgroundUpdates
+        {
+            get
+            {
+                Plist settings = Preferences;
+                return settings.GetBool("AutoUpdateApp", true) || settings.GetBool("AutoUpdateLexicon", true);
+            }
+        }
+
+        private string StartupCommand { get { return "\"" + Executable + "\" /update-background"; } }
+
+        private static string RegisteredStartupCommand()
+        {
+            using (RegistryKey run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+                return run == null ? null : run.GetValue("ChiaKeyUpdates") as string;
+        }
+
+        // Every account's login runs /install-lexicon, but only the account that ran the installer
+        // gets /update-register. Another account has no startup entry, or one naming a version an
+        // upgrade has since removed, so register this version's helper for it and start it once.
+        // An entry that already names this exe has started the helper at this login by itself.
+        internal void EnsureStartupRegistered()
+        {
+            string registered = RegisteredStartupCommand();
+            if (WantsBackgroundUpdates)
+            {
+                if (registered == StartupCommand) return;
+                RegisterStartup();
+                StartBackgroundUpdater(Executable);
+            }
+            else if (registered != null) RegisterStartup();
         }
 
         private void Status(string value)
@@ -855,7 +886,7 @@ namespace ChiaKey.Settings
                     using (RegistryKey run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
                     {
                         string command = run == null ? "" : run.GetValue("ChiaKeyUpdates", "") as string;
-                        if (command != "\"" + service.Executable + "\" /update-background") return;
+                        if (command != service.StartupCommand) return;
                     }
                     Plist options = service.Preferences;
                     if (!options.GetBool("AutoUpdateApp", true) && !options.GetBool("AutoUpdateLexicon", true)) return;
