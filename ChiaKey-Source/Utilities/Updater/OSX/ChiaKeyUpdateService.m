@@ -15,8 +15,10 @@ NSString *const ChiaKeyUpdateSharedDefaultsSuiteName = @"com.chiakey.ChiaKey";
 NSString *const ChiaKeyIncludeBetaReleasesDefaultsKey =
     @"ChiaKeyApplicationIncludeBetaReleases";
 
+// The per-platform feed, as Windows reads; the root appcast.json is kept only
+// for Mac clients already shipped, and the CDN holds it for an hour.
 static NSString *const ChiaKeyUpdateManifestURL =
-    @"https://cdn.chiaki.ch/chiakey/appcast.json";
+    @"https://cdn.chiaki.ch/chiakey/updates/macos/appcast.json";
 static NSString *const ChiaKeyApplicationReleasesURL =
     @"https://api.github.com/repos/chiakich/ChiaKey/releases";
 static NSString *const ChiaKeyReleaseNotesCDNPrefix =
