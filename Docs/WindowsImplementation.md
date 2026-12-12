@@ -32,7 +32,8 @@ Windows 仍標示為預覽版，GitHub release 的 stable／Beta 標記由共同
 必須提供與 CMake 專案版本相符的 tag（目前預設 `win-v0.1.0-beta.2`）；
 僅建置，檢查完成後另行發布，不自動更新 CDN。
 
-macOS 沿用 `/chiakey/appcast.json` 的 schema 1、頂層 stable／beta 與 `.pkg` URL。
+已出貨的 macOS 用戶端讀 `/chiakey/appcast.json`（schema 1、頂層 stable／beta 與 `.pkg` URL）；
+2.0.0-beta.3 起改讀下面的 macOS 平台 feed。
 平台 feed 在 `/chiakey/updates/macos/appcast.json` 與
 `/chiakey/updates/windows/appcast.json`，同樣使用 schema 1，加上 platform 與
 平台專屬 notes_url。詞庫維持既有共用介面。
