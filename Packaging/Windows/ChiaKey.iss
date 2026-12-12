@@ -100,7 +100,8 @@ Name: "{autoprograms}\千秋輸入法\千秋輸入法字典"; Filename: "{app}\{
 ; Install the bundled lexicon package, then preserve update preferences and refresh the per-user
 ; startup path after an upgrade. The helper must run as the original desktop user, never with the
 ; installer's elevated token. It is waited for: there is no other lexicon until the package is in.
-Filename: "{app}\{#Version}\ChiaKeySettings.exe"; Parameters: "/update-register"; StatusMsg: "{cm:InstallingLexicon}"; Flags: runasoriginaluser waituntilterminated runhidden
+; not the version folder: the helper it starts would hold it as its working folder
+Filename: "{app}\{#Version}\ChiaKeySettings.exe"; Parameters: "/update-register"; WorkingDir: "{sys}"; StatusMsg: "{cm:InstallingLexicon}"; Flags: runasoriginaluser waituntilterminated runhidden
 
 [UninstallRun]
 Filename: "{app}\{#Version}\ChiaKeyStateHost.exe"; Parameters: "/stop"; Flags: runhidden waituntilterminated skipifdoesntexist
@@ -157,6 +158,46 @@ begin
     RestartReplace(Path, '');
 end;
 
+// A folder that is some process's working folder cannot be renamed, but what is in it can
+// be moved out, even running programs. Earlier versions start their update helper and
+// update prompt there, and the prompt runs Setup. LICENSE.txt moves last, so a folder that
+// keeps anything still has it and the next upgrade retries.
+function MoveVersionContents(const OldPath, CleanupPath: String): Boolean;
+var
+  Found: TFindRec;
+  Names: TArrayOfString;
+  Count, I: Integer;
+  License: Boolean;
+begin
+  Result := CreateDir(CleanupPath);
+  if not Result then Exit;
+  Count := 0;
+  License := False;
+  if FindFirst(OldPath + '\*', Found) then
+  try
+    repeat
+      if CompareText(Found.Name, 'LICENSE.txt') = 0 then
+        License := True
+      else if (Found.Name <> '.') and (Found.Name <> '..') then
+      begin
+        SetArrayLength(Names, Count + 1);
+        Names[Count] := Found.Name;
+        Count := Count + 1;
+      end;
+    until not FindNext(Found);
+  finally
+    FindClose(Found);
+  end;
+  for I := 0 to Count - 1 do
+    if not RenameFile(OldPath + '\' + Names[I], CleanupPath + '\' + Names[I]) then
+    begin
+      Log('Old version file is in use; retry cleanup on next upgrade: ' + OldPath + '\' + Names[I]);
+      Result := False;
+    end;
+  if Result and License then
+    Result := RenameFile(OldPath + '\LICENSE.txt', CleanupPath + '\LICENSE.txt');
+end;
+
 procedure RemoveOlderVersions();
 var
   Found: TFindRec;
@@ -190,7 +231,22 @@ begin
           if RenameFile(OldPath, CleanupPath) then
             RemoveVersionTree(CleanupPath)
           else
-            Log('Old version is still in use; retry cleanup on next upgrade: ' + OldPath);
+          begin
+            if MoveVersionContents(OldPath, CleanupPath) then
+            begin
+              // Empty now. A process still working in it keeps it until reboot; a reinstall of
+              // that version before then fills it again, and a non-empty folder is not deleted.
+              if not RemoveDir(OldPath) then
+              begin
+                Log('Scheduling emptied old version directory for deletion: ' + OldPath);
+                RestartReplace(OldPath, '');
+              end;
+            end
+            else
+              Log('Old version is still in use; retry cleanup on next upgrade: ' + OldPath);
+            if DirExists(CleanupPath) then
+              RemoveVersionTree(CleanupPath);
+          end;
         end;
       end;
     until not FindNext(Found);

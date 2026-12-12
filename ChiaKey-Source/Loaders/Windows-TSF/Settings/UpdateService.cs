@@ -589,7 +589,9 @@ namespace ChiaKey.Settings
                     actualHash = BitConverter.ToString(sha.ComputeHash(installer)).Replace("-", "").ToLowerInvariant();
                 if (actualHash != expectedHash) throw new InvalidDataException("安裝檔已改變，請重新下載。");
                 string arguments = silent ? "/VERYSILENT /SUPPRESSMSGBOXES /SP- /NORESTART" : "/SP- /NORESTART";
-                var start = new ProcessStartInfo(path, arguments) { UseShellExecute = true, Verb = "runas" };
+                // Setup asks for elevation itself. Started elevated, it has no original user, so
+                // its runasoriginaluser step would leave the update helper running elevated.
+                var start = new ProcessStartInfo(path, arguments) { UseShellExecute = true };
                 if (launch == null) return Process.Start(start);
                 launch(start);
                 return null;
@@ -607,6 +609,75 @@ namespace ChiaKey.Settings
         {
             Process.Start(new ProcessStartInfo(executable, "/update-background") {
                 UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden });
+        }
+
+        internal const string FromShellArgument = "/from-shell";
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool GetTokenInformation(IntPtr token, int infoClass, out int info, int length, out int returned);
+
+        // An elevated process of a user whose sign-in token is filtered by UAC
+        // (TokenElevationTypeFull); not an administrator with UAC off.
+        internal static bool RunningElevated()
+        {
+            using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+            {
+                int type, length;
+                return GetTokenInformation(identity.Token, 18 /* TokenElevationType */, out type, 4, out length) && type == 2;
+            }
+        }
+
+        [ComImport, Guid("85CB6900-4D95-11CF-960C-0080C7F4EE85"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
+        private interface IShellWindows
+        {
+            void Count(); void Item(); void NewEnum(); void Register(); void RegisterPending(); void Revoke(); void OnNavigate(); void OnActivated();
+            [return: MarshalAs(UnmanagedType.IDispatch)]
+            object FindWindowSW(ref object location, ref object root, int windowClass, out int window, int options);
+        }
+
+        [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IServiceProvider
+        {
+            [return: MarshalAs(UnmanagedType.IUnknown)]
+            object QueryService(ref Guid service, ref Guid riid);
+        }
+
+        // Only the slot count before the method that is called matters.
+        [ComImport, Guid("000214E2-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellBrowser
+        {
+            void S1(); void S2(); void S3(); void S4(); void S5(); void S6(); void S7(); void S8(); void S9(); void S10(); void S11(); void S12();
+            IShellView QueryActiveShellView();
+        }
+
+        [ComImport, Guid("000214E3-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellView
+        {
+            void S1(); void S2(); void S3(); void S4(); void S5(); void S6(); void S7(); void S8(); void S9(); void S10(); void S11(); void S12();
+            [return: MarshalAs(UnmanagedType.IDispatch)]
+            object GetItemObject(uint item, ref Guid riid);
+        }
+
+        // Starts a program through the desktop's own shell, so it gets the signed-in user's
+        // unelevated token even when this process is elevated. Throws without a desktop shell.
+        internal static void StartThroughShell(string executable, string arguments, string directory)
+        {
+            object windows = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39")));
+            try
+            {
+                object location = 0, root = 0; int window;
+                // SWC_DESKTOP, SWFO_NEEDDISPATCH
+                object desktop = ((IShellWindows)windows).FindWindowSW(ref location, ref root, 8, out window, 1);
+                if (desktop == null) throw new InvalidOperationException("no desktop shell");
+                Guid topLevelBrowser = new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837");
+                Guid shellBrowser = typeof(IShellBrowser).GUID, dispatch = new Guid("00020400-0000-0000-C000-000000000046");
+                var browser = (IShellBrowser)((IServiceProvider)desktop).QueryService(ref topLevelBrowser, ref shellBrowser);
+                object view = browser.QueryActiveShellView().GetItemObject(0 /* SVGIO_BACKGROUND */, ref dispatch);
+                object shell = view.GetType().InvokeMember("Application", BindingFlags.GetProperty, null, view, null);
+                shell.GetType().InvokeMember("ShellExecute", BindingFlags.InvokeMethod, null, shell,
+                    new object[] { executable, arguments, directory, "open", 0 /* SW_HIDE */ });
+            }
+            finally { Marshal.FinalReleaseComObject(windows); }
         }
 
         internal void Configure(bool app, bool lexicon, bool includeBeta)
@@ -867,8 +938,17 @@ namespace ChiaKey.Settings
             catch (IOException) { }
         }
 
-        internal static void RunBackground()
+        internal static void RunBackground(bool fromShell = false)
         {
+            // A helper started by an elevated installer (a self-update started by a version that
+            // launched Setup elevated) would download and run tools elevated until sign-out. Hand
+            // over to the desktop shell; the startup entry still starts one at the next sign-in.
+            if (!fromShell && RunningElevated())
+            {
+                try { StartThroughShell(Application.ExecutablePath, "/update-background " + FromShellArgument, Environment.SystemDirectory); }
+                catch (Exception) { }
+                return;
+            }
             bool created;
             using (Mutex single = new Mutex(true, "Local\\ChiaKey.UpdateBackground", out created))
             {

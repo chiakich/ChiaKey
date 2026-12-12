@@ -228,8 +228,8 @@ namespace ChiaKey.Settings
             UpdateService.InstallApp(installer, appHash, delegate(System.Diagnostics.ProcessStartInfo start)
             {
                 launched = true;
-                Check(start.Verb == "runas" && start.UseShellExecute && start.FileName == installer,
-                    "verified installer is handed to elevation");
+                Check(string.IsNullOrEmpty(start.Verb) && start.UseShellExecute && start.FileName == installer,
+                    "verified installer is started unelevated and elevates itself, keeping the original user");
                 try { File.WriteAllBytes(installer, appBytes); throw new Exception("installer write allowed during launch"); }
                 catch (IOException) { ++checks; }
                 try { File.Replace(replacement, installer, null); throw new Exception("installer replacement allowed during launch"); }
