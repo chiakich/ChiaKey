@@ -1888,6 +1888,30 @@ static void TestBundledPackage(const fs::path& base) {
                                 &log) == UpdateResult::UpToDate);
   }
 
+  // a newer bundle the installer refuses is tried once, not every run
+  {
+    Store refused(base / "bundled-refused");
+    CHECK(refused.install(Version("2027.01.1")) == InstallStatus::Installed);
+    const string current = refused.current();
+    const fs::path bad = base / "bundled-refused-app";
+    PackageSpec spec = Version("2027.04.1");
+    spec.signer = c_keyB;
+    spec.signerSet = true;
+    BuildPackage(bad, spec);
+    log.clear();
+    CHECK(InstallBundledPackage(refused.options(), bad.u8string(), false,
+                                &log) == UpdateResult::Failed);
+    CHECK(Contains(log, "rejected"));
+    log.clear();
+    CHECK(InstallBundledPackage(refused.options(), bad.u8string(), false,
+                                &log) == UpdateResult::UpToDate);
+    CHECK(log.empty());
+    CHECK(refused.current() == current);
+    // a different bundle is still tried
+    CHECK(InstallBundledPackage(refused.options(), bundle.u8string(), false,
+                                &log) == UpdateResult::Installed);
+  }
+
   // a local dev package is never replaced by a bundle
   {
     Store dev(base / "bundled-dev");

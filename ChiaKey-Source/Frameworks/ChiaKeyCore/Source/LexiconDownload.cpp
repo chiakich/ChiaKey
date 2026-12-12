@@ -31,6 +31,8 @@ const char* const c_stateDirectory = "update-state";
 const char* const c_lastCheckName = "last-check";
 const char* const c_lastAttemptName = "last-attempt";
 const char* const c_validatorsName = "validators";
+// manifest hash of a newer bundle the installer refused, so it is not retried
+const char* const c_rejectedBundleName = "rejected-bundle";
 
 struct Source {
   const char* name;
@@ -475,15 +477,24 @@ UpdateResult InstallBundledPackage(const InstallerOptions& options,
                     &error);
 
   // An app update brings its lexicon along, updates turned off or not; a newer
-  // installed package or a local dev one stays.
+  // installed package, one in a newer format or a local dev one stays.
+  const fs::path rejectedPath =
+      fs::u8path(options.root) / c_stateDirectory / c_rejectedBundleName;
+  const std::string bundleHash = readable ? SHA256Hex(manifestBytes) : "";
   const auto bundleIsNewer = [&]() {
     if (!readable) return false;
     std::unique_ptr<ActivePackage> installed =
         ActivePackage::Open(options.root, formats, nullptr);
     if (!installed || installed->manifest().isDev()) return false;
+    const Manifest& current = installed->manifest();
+    if (current.format != manifest.format)
+      return manifest.format > current.format;
+    std::string rejected;
+    if (ReadBytes(rejectedPath, 128, &rejected) &&
+        rejected.compare(0, bundleHash.size(), bundleHash) == 0)
+      return false;
     int order = 0;
-    return CompareVersions(manifest.version, installed->manifest().version,
-                           &order) &&
+    return CompareVersions(manifest.version, current.version, &order) &&
            order > 0;
   };
   const auto usable = [&]() {
@@ -523,8 +534,14 @@ UpdateResult InstallBundledPackage(const InstallerOptions& options,
       return note("cannot copy " + name);
     }
   }
+  const bool replacing = ActivePackage::Open(options.root, formats, nullptr) != nullptr;
   const InstallStatus status = installer->installBundled(stagingPath, &error);
   installer->cleanup();
+  // a refused upgrade leaves the usable package; retrying it every run only re-probes
+  if (status == InstallStatus::Rejected && replacing) {
+    fs::create_directories(rejectedPath.parent_path(), failed);
+    WriteBytes(rejectedPath, bundleHash + "\n");
+  }
   if (status == InstallStatus::Installed) return UpdateResult::Installed;
   if (status == InstallStatus::AlreadyInstalled) return UpdateResult::UpToDate;
   return note((status == InstallStatus::Rejected ? "rejected: "
