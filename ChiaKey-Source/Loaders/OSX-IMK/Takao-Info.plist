@@ -30,9 +30,9 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>1.2.10</string>
+	<string>2.0.0</string>
 	<key>ChiaKeyReleaseTag</key>
-	<string>v1.2.10</string>
+	<string>v2.0.0-beta.1</string>
 	<key>ComponentInputModeDict</key>
 	<dict>
 		<key>tsInputModeListKey</key>
