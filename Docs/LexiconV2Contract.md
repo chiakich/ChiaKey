@@ -40,7 +40,7 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
 4. 先發 V2 詞庫，再發讀取 V2 的新版 app。
 5. 發佈格式對 macOS 與 Windows 完全對稱，沒有平台專屬欄位或規則。
 6. Manifest 要簽章。
-7. GitHub release 是主要下載來源，CDN 是備援。
+7. CDN 是主要下載來源，GitHub release 是備援（GitHub 的下載網域在中國大陸常連不上；R2 對外流量不收費）。
 8. 驗證、安裝、啟用、清理的邏輯放在共用 C++（ChiaKeyCore），兩個平台同一份實作。
 9. 靜止狀態下使用者電腦只保留一份詞庫。macOS 與 Windows 都不內建永久存在的詞庫。
    舊版本可以延後刪除，但不得長期佔用磁碟。
@@ -151,7 +151,7 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
 `<F>` 是套件格式版本（目前為 `2`）。每個格式有自己的指標，
 這樣格式升級後，只支援舊格式的引擎仍然找得到它讀得懂的最新套件。
 
-GitHub（資料檔的主要來源，manifest 的備援）：
+GitHub（manifest 與資料檔的備援）：
 
 ```text
 https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/latest/download/manifest-f<F>.json
@@ -159,7 +159,7 @@ https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/latest/download/manifest
 https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/download/<version>/<name>
 ```
 
-CDN（manifest 的主要來源，資料檔的備援；Cloudflare R2）：
+CDN（manifest 與資料檔的主要來源；Cloudflare R2）：
 
 ```text
 https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/manifest.json
@@ -185,9 +185,8 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
    「簽章有效但不比較新」就不會再問 GitHub。發佈流程上傳後必須確認 CDN 的
    `f<F>/manifest.json` 與 GitHub 指標位元組相同，不同就讓流程失敗；
    這兩個物件不可被邊緣快取（例如上傳時設 `Cache-Control: no-cache`）。
-4. 取得資料檔：每個檔案各自先試 GitHub 再試 CDN，都以同一份已驗簽的 manifest
+4. 取得資料檔：每個檔案各自先試 CDN 再試 GitHub，都以同一份已驗簽的 manifest
    比對 `size` 與 `sha256`。不會因為某個檔案下載失敗而改用另一份 manifest。
-   大檔因此平常不經過 CDN。
 5. CDN 上只有各格式的 `manifest.json` 與 `manifest.json.sig` 是可變物件，且最後才更新。
 6. 格式升級後，舊格式的指標繼續存在並停在最後一版；repo 中仍須保留該版 release。
 7. 新 repo 裡不是詞庫套件的 release（例如統計包 `stats-2026.12.11`）必須標成非 latest，
@@ -401,7 +400,7 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
    `LEXICON_SIGNING_KEY` secret，公鑰也在該 repo 的 `keys/2026a.pub`）。還沒有備用金鑰：
    `2026a` 一旦撤銷，要等發新版 app 才能再收到新套件。
 2. 下載程式已有：`ChiaKeyCore/LexiconDownload.h` 的 `UpdateLexiconPackage` 依上面
-   「發佈位置」跑完一輪（manifest 先 CDN、資料檔先 GitHub，驗簽、下載、安裝、清理），網路層由
+   「發佈位置」跑完一輪（manifest 與資料檔都先 CDN，驗簽、下載、安裝、清理），網路層由
    `CreatePlatformFetcher` 提供（Windows 為 WinHTTP，其他平台為系統的 libcurl），
    放在 `chiakey_lexicon_download`，引擎不連結它。命令列入口是
    `LexiconPackageTool update --root DIR --resources DIR --scratch DIR`

@@ -1566,9 +1566,9 @@ static void TestDownload(const fs::path& base) {
   CHECK(report.manifestSource == "cdn");
   CHECK(!report.notModified);
   CHECK(!fetcher.asked(c_github));
-  // data files come from GitHub, so the large bytes never touch the CDN
-  CHECK(fetcher.asked(string(c_release) + "2027.01.3/lexicon.db"));
-  CHECK(!fetcher.asked(string(c_cdn) + "f2/2027.01.3/"));
+  // data files come from the CDN too; GitHub is only the fallback
+  CHECK(fetcher.asked(string(c_cdn) + "f2/2027.01.3/lexicon.db"));
+  CHECK(!fetcher.asked(c_release));
   CHECK(Contains(store.current(), "2027.01.3-"));
   CHECK(store.open() != nullptr);
 
@@ -1588,16 +1588,17 @@ static void TestDownload(const fs::path& base) {
   CHECK(!fetcher.asked(c_release));
   store.now = c_published + 10 * c_day;
 
-  // the CDN's pointer is missing and GitHub's lexicon.db is damaged: GitHub
-  // supplies the manifest and the CDN that file, checked against it
+  // the CDN's pointer is missing and its lexicon.db is damaged: GitHub
+  // supplies the manifest and that file, checked against it
   fetcher.files.erase(string(c_cdn) + "f2/manifest.json");
-  fetcher.files[string(c_release) + "2027.01.10/lexicon.db"][100] ^= 1;
+  fetcher.files[string(c_cdn) + "f2/2027.01.10/lexicon.db"][100] ^= 1;
   report = RunUpdate(&store, &fetcher);
   CHECK(report.result == UpdateResult::Installed);
   CHECK(report.manifestSource == "github");
   CHECK(Contains(report.log, "sha256"));
-  CHECK(fetcher.asked(string(c_release) + "2027.01.10/bigrams.ckb"));
-  CHECK(!fetcher.asked(string(c_cdn) + "f2/2027.01.10/bigrams.ckb"));
+  CHECK(fetcher.asked(string(c_release) + "2027.01.10/lexicon.db"));
+  CHECK(fetcher.asked(string(c_cdn) + "f2/2027.01.10/bigrams.ckb"));
+  CHECK(!fetcher.asked(string(c_release) + "2027.01.10/bigrams.ckb"));
   CHECK(Contains(store.current(), "2027.01.10-"));
   CHECK(store.packages().size() == 1);
 

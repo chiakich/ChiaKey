@@ -108,7 +108,7 @@ struct UpdateReport {
 };
 
 // One update round: manifest from the CDN, conditionally against the copy last
-// verified, then GitHub; data files each from GitHub, then the CDN, checked
+// verified, then GitHub; data files each from the CDN, then GitHub, checked
 // against the same signed manifest; then Installer::install, and cleanup
 // whatever happened. Takes the highest supported format that has a manifest
 // published, never one below the installed package's. With no intact package
