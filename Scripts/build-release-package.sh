@@ -459,16 +459,19 @@ while [[ $# -gt 0 ]]; do
     --lexicon-repo)
       require_value "$1" "${2:-}"
       LEXICON_RELEASE_REPO="$2"
+      V1_LEXICON_EXPLICIT=1
       shift 2
       ;;
     --lexicon-tag)
       require_value "$1" "${2:-}"
       LEXICON_RELEASE_TAG="$2"
+      V1_LEXICON_EXPLICIT=1
       shift 2
       ;;
     --lexicon-manifest-url)
       require_value "$1" "${2:-}"
       LEXICON_RELEASE_MANIFEST_URL="$2"
+      V1_LEXICON_EXPLICIT=1
       shift 2
       ;;
     --bundle-lexicon-v2)
