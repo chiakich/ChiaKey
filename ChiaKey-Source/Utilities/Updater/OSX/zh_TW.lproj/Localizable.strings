@@ -1,6 +1,7 @@
 /* Updater UI strings */
 "ChiaKey %@ is available" = "ChiaKey %@ 可供更新";
 "ChiaKey Update" = "ChiaKey 更新";
+"ChiaKey has been updated to %@." = "ChiaKey 已更新到 %@。";
 "Downloading ChiaKey %@…" = "正在下載 ChiaKey %@…";
 "Installing the update…" = "正在安裝更新…";
 "Later" = "稍後";
