@@ -1192,6 +1192,8 @@ namespace ChiaKey.Settings
             if (args.Length > 0 && args[0] == "/update-register")
             {
                 UpdateService service = UpdateService.Default();
+                try { service.InstallBundledLexiconPackage(); }
+                catch (Exception) { }
                 service.RegisterStartup();
                 if (service.Preferences.GetBool("AutoUpdateApp", true) || service.Preferences.GetBool("AutoUpdateLexicon", true))
                     UpdateService.StartBackgroundUpdater(Application.ExecutablePath);

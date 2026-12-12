@@ -1108,4 +1108,8 @@ Version </en>
     <source>正在查詢…</source>
     <en>Searching…</en>
   </string>
+  <string>
+    <source>另一個詞庫更新正在進行，請稍後再試。</source>
+    <en>Another lexicon update is running. Try again later.</en>
+  </string>
 </strings>
