@@ -220,6 +220,14 @@ begin
   MoveAsideLoaded(Folder + '\ChiaKeyTsf.dll');
   MoveAsideLoaded(Folder + '\x86\ChiaKeyTsf.dll');
   MoveAsideLoaded(Folder + '\ChiaKeySettings.exe');
+  // A same-version reinstall would otherwise fail on these while they run (the
+  // update helper's tool waits out a random delay of up to an hour), and the
+  // rollback then removes the files moved aside above.
+  MoveAsideLoaded(Folder + '\LexiconPackageTool.exe');
+  MoveAsideLoaded(Folder + '\ChiaKeyStateHost.exe');
+  MoveAsideLoaded(Folder + '\Microsoft.Web.WebView2.Core.dll');
+  MoveAsideLoaded(Folder + '\Microsoft.Web.WebView2.WinForms.dll');
+  MoveAsideLoaded(Folder + '\WebView2Loader.dll');
   Result := '';
 end;
 
