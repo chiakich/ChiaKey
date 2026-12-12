@@ -45,7 +45,7 @@ struct Source {
 std::string FormatTag(int format) { return "f" + std::to_string(format); }
 
 // The CDN first: its request log is where installs are counted, and a 304
-// there costs a few hundred bytes. Data files stay GitHub-first.
+// there costs a few hundred bytes.
 std::vector<Source> ManifestSources(const ReleaseLocations& at, int format) {
   const std::string pointer = "manifest-" + FormatTag(format) + ".json";
   const std::string cdn = at.cdn + FormatTag(format) + "/";
@@ -57,8 +57,10 @@ std::vector<Source> ManifestSources(const ReleaseLocations& at, int format) {
 std::vector<std::pair<const char*, std::string>> FileURLs(
     const ReleaseLocations& at, int format, const std::string& version,
     const std::string& name) {
-  return {{"github", at.githubRelease + version + "/" + name},
-          {"cdn", at.cdn + FormatTag(format) + "/" + version + "/" + name}};
+  // CDN first: GitHub's download hosts are often unreachable from mainland
+  // China, and R2 serves the bytes without egress charges.
+  return {{"cdn", at.cdn + FormatTag(format) + "/" + version + "/" + name},
+          {"github", at.githubRelease + version + "/" + name}};
 }
 
 bool FetchText(HttpFetcher* fetcher, const std::string& url,
