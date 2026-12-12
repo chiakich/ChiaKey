@@ -1,6 +1,7 @@
 /* Updater UI strings */
 "ChiaKey %@ is available" = "ChiaKey %@ is available";
 "ChiaKey Update" = "ChiaKey Update";
+"ChiaKey has been updated to %@." = "ChiaKey has been updated to %@.";
 "Downloading ChiaKey %@…" = "Downloading ChiaKey %@…";
 "Installing the update…" = "Installing the update…";
 "Later" = "Later";

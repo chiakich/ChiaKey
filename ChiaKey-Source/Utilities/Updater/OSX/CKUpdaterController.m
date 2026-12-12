@@ -83,6 +83,20 @@ static BOOL CKFrontmostApplicationIsFullScreen(void) {
   [self _quit];
 }
 
+- (void)_showUpdatedAlert {
+  [NSApp activateIgnoringOtherApps:YES];
+
+  NSAlert *alert = [[[NSAlert alloc] init] autorelease];
+  [alert setMessageText:[NSString
+                            stringWithFormat:NSLocalizedString(
+                                                 @"ChiaKey has been updated to %@.",
+                                                 nil),
+                                             [_release tag]]];
+  [alert addButtonWithTitle:NSLocalizedString(@"OK", nil)];
+  [alert runModal];
+  [self _quit];
+}
+
 #pragma mark Progress window
 
 - (void)_showProgressWindow {
@@ -167,8 +181,9 @@ static BOOL CKFrontmostApplicationIsFullScreen(void) {
             [self _showErrorWithMessage:message];
             return;
           }
-          // installer's postinstall restarts the IME; nothing left to do.
-          [self _quit];
+          // The progress window just vanishing left people unsure it worked.
+          [_progressWindow orderOut:nil];
+          [self _showUpdatedAlert];
         });
       });
 }
