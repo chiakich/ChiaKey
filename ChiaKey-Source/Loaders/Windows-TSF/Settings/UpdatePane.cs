@@ -374,8 +374,10 @@ namespace ChiaKey.Settings
                 {
                     using (process) { process.WaitForExit(); return process.ExitCode; }
                 });
+                // Setup elevates itself, so a declined UAC prompt ends it with 2 (cancelled before installing)
                 message.Text = code == 0
                     ? Ui.Text("已更新至 ") + offer.Version + Ui.Text("。開著的程式會在輸入閒置時自動載入新版。")
+                    : code == 2 ? Ui.Text("已取消安裝。")
                     : Ui.Text("安裝沒有完成（代碼 ") + code + Ui.Text("）。");
             }
             catch (System.ComponentModel.Win32Exception error)

@@ -1184,9 +1184,13 @@ namespace ChiaKey.Settings
         [STAThread]
         private static void Main(string[] args)
         {
+            // Setup starts this in its version folder, and the helper and update prompt inherit
+            // the working folder. As long as one runs, the next upgrade cannot remove the folder.
+            try { Environment.CurrentDirectory = Environment.SystemDirectory; }
+            catch (Exception) { }
             if (args.Length > 0 && args[0] == "/update-background")
             {
-                UpdateService.RunBackground();
+                UpdateService.RunBackground(args.Length > 1 && args[1] == UpdateService.FromShellArgument);
                 return;
             }
             // every account's login runs this (HKLM Run), so an account that never ran the
