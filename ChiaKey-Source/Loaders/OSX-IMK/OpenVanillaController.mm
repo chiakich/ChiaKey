@@ -20,6 +20,9 @@
 static OpenVanillaController *OVCActiveContext = nil;
 static id OVCActiveContextSender = nil;
 static CFAbsoluteTime OVCLastKeyEventTime = 0;
+// IMK can deactivate a controller and keep sending it keys with no activation,
+// which leaves OVCActiveContext nil while a composition is open.
+static OpenVanillaController *OVCLastKeyedContext = nil;
 static OVCTemporaryEnglishSession OVCTemporaryEnglish;
 
 static void OVCUpdateEnglishSessionInputSource() {
@@ -180,6 +183,7 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
   if (OVCActiveContext == self) {
     [OpenVanillaController setActiveContext:nil sender:nil];
   }
+  if (OVCLastKeyedContext == self) OVCLastKeyedContext = nil;
 
   // Handed over rather than deleted here: ~PVLoaderContext unregisters itself
   // from the loader's context set, which a reload on another thread may be
@@ -299,7 +303,8 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
 }
 
 + (BOOL)compositionInProgress {
-  return [OVCActiveContext _hasUncommittedText];
+  return [OVCActiveContext _hasUncommittedText] ||
+         [OVCLastKeyedContext _hasUncommittedText];
 }
 
 + (NSTimeInterval)secondsSinceLastKeyEvent {
@@ -854,6 +859,7 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
 }
 - (BOOL)handleEvent:(NSEvent *)event client:(id)sender {
   OVCLastKeyEventTime = CFAbsoluteTimeGetCurrent();
+  OVCLastKeyedContext = self;
   // NSLog(@"handleEvent (client %08x), type = %08x, modifier = %08x, event:
   // %@", sender, [event type], [event modifierFlags], event);
 
