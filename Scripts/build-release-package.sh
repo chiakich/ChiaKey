@@ -533,12 +533,12 @@ rebuild_component_package_without_metadata_payload() {
   run /bin/rm -rf "${EXPANDED_COMPONENT_DIR}" "${CLEAN_COMPONENT_PKG}"
   run /usr/sbin/pkgutil --expand "${COMPONENT_PKG}" "${EXPANDED_COMPONENT_DIR}"
 
-  printf '+ rebuild Payload with cpio -R 0:0\n'
+  printf '+ rebuild Payload with cpio -R 0:0, xz-chunked (pbzx)\n'
   (
     cd "${STAGE_ROOT}"
     /usr/bin/find . -print \
       | /usr/bin/cpio -o --format odc -R 0:0 \
-      | /usr/bin/gzip -c > "${EXPANDED_COMPONENT_DIR}/Payload"
+      | /usr/bin/python3 -I "${ROOT_DIR}/Scripts/make-pbzx.py" > "${EXPANDED_COMPONENT_DIR}/Payload"
   )
 
   run /usr/bin/mkbom "${STAGE_ROOT}" "${EXPANDED_COMPONENT_DIR}/Bom"
