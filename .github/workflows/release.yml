@@ -292,11 +292,15 @@ jobs:
           # CompileXIB/ibtool failure shows the actual error instead of being
           # hidden by the script's default quiet mode.
           VERBOSE: ${{ inputs.verbose && '1' || '0' }}
+          # bundle-lexicon-v2.sh fetches the pinned V2 package with gh; it must be published, not a draft
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
           args=(--pkg-name "ChiaKey-${{ needs.prepare.outputs.tag }}.pkg")
           args[1]="${args[1]/ChiaKey-v/ChiaKey-}"
+          # ship the pinned V2 package and its updater (Packaging/LexiconV2/bundled-package.env)
+          args+=(--bundle-lexicon-v2)
 
           if [[ -n "${APP_CERT_P12}" ]]; then
             KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
