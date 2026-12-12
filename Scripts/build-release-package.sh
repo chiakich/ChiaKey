@@ -59,6 +59,8 @@ BUNDLE_LOCAL_LEXICON=0
 LOCAL_LEXICON_DB="${ACTIVE_LEXICON_DB}"
 BUNDLE_RELEASE_LEXICON=1
 BUNDLE_LEXICON_V2=0
+# set by an explicit V1 lexicon option; a V2 build otherwise ships no V1 lexicon
+V1_LEXICON_EXPLICIT=0
 LEXICON_V2_FROM=""
 NOTARIZE=0
 STAPLE=1
@@ -101,7 +103,8 @@ Options:
   --bundle-lexicon-v2                Ship the pinned V2 package and its updater
                                      (Packaging/LexiconV2/bundled-package.env)
                                      in the app. V2 builds then leave Lexicons/
-                                     alone.
+                                     alone and ship no V1 lexicon unless a V1
+                                     lexicon option is also given.
   --lexicon-v2-from DIR              Take that package from DIR instead of gh.
   --keep-work-dir                    Keep temporary staging files.
   -h, --help                         Show this help.
@@ -344,7 +347,8 @@ create_distribution_file() {
 }
 
 require_lexicon_database_source() {
-  if [[ -f "${SMART_MANDARIN_DB}" ||
+  if [[ "${V2_ONLY}" == "1" ||
+        -f "${SMART_MANDARIN_DB}" ||
         "${BUNDLE_LOCAL_LEXICON}" == "1" ||
         "${BUNDLE_RELEASE_LEXICON}" == "1" ]]; then
     return
@@ -435,33 +439,39 @@ while [[ $# -gt 0 ]]; do
     --bundle-local-lexicon)
       BUNDLE_LOCAL_LEXICON=1
       BUNDLE_RELEASE_LEXICON=0
+      V1_LEXICON_EXPLICIT=1
       shift
       ;;
     --local-lexicon)
       require_value "$1" "${2:-}"
       BUNDLE_LOCAL_LEXICON=1
       BUNDLE_RELEASE_LEXICON=0
+      V1_LEXICON_EXPLICIT=1
       LOCAL_LEXICON_DB="$2"
       shift 2
       ;;
     --bundle-release-lexicon)
       BUNDLE_RELEASE_LEXICON=1
       BUNDLE_LOCAL_LEXICON=0
+      V1_LEXICON_EXPLICIT=1
       shift
       ;;
     --lexicon-repo)
       require_value "$1" "${2:-}"
       LEXICON_RELEASE_REPO="$2"
+      V1_LEXICON_EXPLICIT=1
       shift 2
       ;;
     --lexicon-tag)
       require_value "$1" "${2:-}"
       LEXICON_RELEASE_TAG="$2"
+      V1_LEXICON_EXPLICIT=1
       shift 2
       ;;
     --lexicon-manifest-url)
       require_value "$1" "${2:-}"
       LEXICON_RELEASE_MANIFEST_URL="$2"
+      V1_LEXICON_EXPLICIT=1
       shift 2
       ;;
     --bundle-lexicon-v2)
@@ -489,6 +499,14 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+# The bundled V2 package is the lexicon from the first launch (postinstall
+# installs it), so a V2 build carries no V1 lexicon unless asked to.
+V2_ONLY=0
+if [[ "${BUNDLE_LEXICON_V2}" == "1" && "${V1_LEXICON_EXPLICIT}" == "0" ]]; then
+  V2_ONLY=1
+  BUNDLE_RELEASE_LEXICON=0
+fi
 
 case "${CONFIGURATION}" in
   Debug|Release) ;;
@@ -533,12 +551,12 @@ rebuild_component_package_without_metadata_payload() {
   run /bin/rm -rf "${EXPANDED_COMPONENT_DIR}" "${CLEAN_COMPONENT_PKG}"
   run /usr/sbin/pkgutil --expand "${COMPONENT_PKG}" "${EXPANDED_COMPONENT_DIR}"
 
-  printf '+ rebuild Payload with cpio -R 0:0\n'
+  printf '+ rebuild Payload with cpio -R 0:0, xz-chunked (pbzx)\n'
   (
     cd "${STAGE_ROOT}"
     /usr/bin/find . -print \
       | /usr/bin/cpio -o --format odc -R 0:0 \
-      | /usr/bin/gzip -c > "${EXPANDED_COMPONENT_DIR}/Payload"
+      | /usr/bin/python3 -I "${ROOT_DIR}/Scripts/make-pbzx.py" > "${EXPANDED_COMPONENT_DIR}/Payload"
   )
 
   run /usr/bin/mkbom "${STAGE_ROOT}" "${EXPANDED_COMPONENT_DIR}/Bom"
@@ -589,11 +607,11 @@ require_lexicon_database_source
 
 # A --skip-build product may still carry a database bundled by an older run of
 # this script; a release package must not ship it alongside the staged one.
-if [[ "${BUNDLE_RELEASE_LEXICON}" == "1" ]]; then
+if [[ "${BUNDLE_RELEASE_LEXICON}" == "1" || "${V2_ONLY}" == "1" ]]; then
   run /bin/rm -rf "${BUILT_RESOURCES}/Databases"
 fi
 
-if [[ "${BUNDLE_RELEASE_LEXICON}" != "1" && -f "${SMART_MANDARIN_DB}" ]]; then
+if [[ "${BUNDLE_RELEASE_LEXICON}" != "1" && "${V2_ONLY}" != "1" && -f "${SMART_MANDARIN_DB}" ]]; then
   run /bin/mkdir -p "${BUILT_RESOURCES}/Databases"
   run /usr/bin/ditto --norsrc "${DATABASES_DIR}" "${BUILT_RESOURCES}/Databases"
   if [[ -f "${BUILT_RESOURCES}/Databases/ChiaKeySource.db" ]]; then
