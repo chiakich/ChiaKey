@@ -71,6 +71,10 @@ set_target_properties(chiakey_third_party PROPERTIES POSITION_INDEPENDENT_CODE O
 add_library(chiakey_core STATIC
     "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/ChiaKeyCore.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/ChiaKeyCoreC.cpp"
+    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconPackageManifest.cpp"
+    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconPackageSignature.cpp"
+    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconPackageStore.cpp"
+    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconProbes.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/UserPhraseStore.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/OpenVanilla/Source/OVFrameworkInfo.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/PlainVanilla/Source/PVPropertyListExpat.cpp"
@@ -126,15 +130,25 @@ if(WIN32)
         OVAFREVERSELOOKUP_IDENTIFIER_PREFIX="ReverseLookup"
         "OVAFREVERSELOOKUP_SOURCE_TABLE_PATTERNS_SEMICOLON_SEPARATED=\"Generic-*\;Mandarin-bpmf-cin\"")
     # SHGetFolderPathW, used by OVDirectoryHelper for the user data directory.
-    target_link_libraries(chiakey_core PUBLIC shell32)
+    # bcrypt: ECDSA verification of the V2 lexicon manifest.
+    target_link_libraries(chiakey_core PUBLIC shell32 bcrypt)
 elseif(APPLE)
     # Under __APPLE__ the headers include each other framework-style, as
     # <OpenVanilla/...>; the shim directory is a tree of symlinks serving that.
     target_include_directories(chiakey_core PUBLIC
         "${CHIAKEY_SOURCE}/Frameworks/HeaderShims")
-else()
-    message(WARNING
-        "OVFileHelper.h and PVLoaderPolicy.h still have #error stops for Linux.")
+    # ECDSA verification of the V2 lexicon manifest.
+    target_link_libraries(chiakey_core PUBLIC
+        "-framework Security" "-framework CoreFoundation")
+endif()
+
+# Linux has no system ECDSA; ON on a Mac only to test this verifier. Windows keeps CNG.
+option(CHIAKEY_OPENSSL_VERIFIER
+       "Verify V2 lexicon signatures with OpenSSL (always on off Apple and Windows; ignored on Windows)" OFF)
+if(NOT WIN32 AND (CHIAKEY_OPENSSL_VERIFIER OR NOT APPLE))
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    target_link_libraries(chiakey_core PUBLIC OpenSSL::Crypto)
+    target_compile_definitions(chiakey_core PUBLIC CHIAKEY_OPENSSL_VERIFIER)
 endif()
 
 if(MSVC)
@@ -144,12 +158,83 @@ if(MSVC)
     # links this must set CMAKE_MSVC_RUNTIME_LIBRARY for both or neither.
 endif()
 
+# --- lexicon download --------------------------------------------------------
+
+# Separate from chiakey_core so the engine (and the TSF DLL) never links a
+# network library.
+add_library(chiakey_lexicon_download STATIC
+    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconDownload.cpp"
+    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconHttpFetcher.cpp")
+target_include_directories(chiakey_lexicon_download PRIVATE
+    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source")
+target_link_libraries(chiakey_lexicon_download PUBLIC chiakey_core)
+if(WIN32)
+    target_link_libraries(chiakey_lexicon_download PUBLIC winhttp)
+else()
+    find_package(CURL REQUIRED)
+    target_link_libraries(chiakey_lexicon_download PUBLIC CURL::libcurl)
+endif()
+if(APPLE)
+    # the system proxy settings
+    target_link_libraries(chiakey_lexicon_download PUBLIC "-framework CFNetwork")
+endif()
+
+# What installers run to download, check and install a package; probes need a
+# process with no engine in use.
+add_executable(chiakey_lexicon_package_tool
+    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tools/LexiconPackageTool.cpp")
+target_link_libraries(chiakey_lexicon_package_tool PRIVATE
+    chiakey_lexicon_download)
+# what the tool reports in its User-Agent when no --app-version is passed
+set(CHIAKEY_TOOL_VERSION "" CACHE STRING "App version of LexiconPackageTool")
+if(CHIAKEY_TOOL_VERSION)
+    target_compile_definitions(chiakey_lexicon_package_tool PRIVATE
+        CHIAKEY_VERSION_STRING="${CHIAKEY_TOOL_VERSION}")
+endif()
+
 # --- smoke test --------------------------------------------------------------
 
 if(BUILD_TESTING)
     add_executable(chiakey_core_smoke
         "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests/ChiaKeyCoreSmoke.cpp")
     target_link_libraries(chiakey_core_smoke PRIVATE chiakey_core)
+    # makes its own V2 package with the package internals' SHA-256
+    target_include_directories(chiakey_core_smoke PRIVATE
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source")
+
+    # Not a test: run by hand to measure what a keystroke costs.
+    add_executable(chiakey_keystroke_bench
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tools/KeystrokeBench.cpp")
+    target_link_libraries(chiakey_keystroke_bench PRIVATE chiakey_core)
+    if(WIN32)
+        target_link_libraries(chiakey_keystroke_bench PRIVATE psapi)
+    endif()
+
+    # Not a test: drives the engine for external fair-eval harnesses.
+    add_executable(chiakey_commit
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tools/ChiaKeyCommit.cpp")
+    target_link_libraries(chiakey_commit PRIVATE chiakey_core)
+    set_target_properties(chiakey_commit PROPERTIES OUTPUT_NAME chiakey-commit)
+
+    # Builds its own packages, so unlike the smoke test it needs no lexicon.
+    add_executable(chiakey_lexicon_package_tests
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests/LexiconPackageTests.cpp")
+    target_link_libraries(chiakey_lexicon_package_tests PRIVATE
+        chiakey_lexicon_download)
+    # the internal header: the tests reach below the public API
+    target_include_directories(chiakey_lexicon_package_tests PRIVATE
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source")
+    add_test(NAME chiakey_lexicon_package
+        COMMAND chiakey_lexicon_package_tests "${CMAKE_CURRENT_BINARY_DIR}")
+
+    # Which lexicon a phrase editor reads; installs its own package too.
+    add_executable(chiakey_editor_lexicon_tests
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests/EditorLexiconTests.cpp")
+    target_link_libraries(chiakey_editor_lexicon_tests PRIVATE chiakey_core)
+    target_include_directories(chiakey_editor_lexicon_tests PRIVATE
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source")
+    add_test(NAME chiakey_editor_lexicon
+        COMMAND chiakey_editor_lexicon_tests "${CMAKE_CURRENT_BINARY_DIR}")
 
     if(EXISTS "${CHIAKEY_LEXICON_DATABASE}")
         # The engine learns into the writable path, so a leftover one would

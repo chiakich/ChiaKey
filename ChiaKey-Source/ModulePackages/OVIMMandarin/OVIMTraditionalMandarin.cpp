@@ -28,6 +28,7 @@
 
 #include "OVIMTraditionalMandarin.h"
 
+#include "OVIMMandarinCandidateOrder.h"
 #include "OVIMMandarinKeyUtils.h"
 
 namespace OpenVanilla {
@@ -83,6 +84,23 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
     OVTextBuffer* readingText, OVTextBuffer* composingText,
     OVCandidateService* candidateService, OVLoaderService* loaderService) {
   vector<string> rawResults = dataTable->valuesForKey(queryString);
+  if (dataTable == m_module->m_BPMFTable && !m_readingBuffer.isEmpty()) {
+    OVSQLiteDatabaseService* lexicon = dynamic_cast<OVSQLiteDatabaseService*>(
+        loaderService->SQLiteDatabaseService());
+    // the lexicon and the learning tables key readings in absolute order
+    const string qstring = m_readingBuffer.absoluteOrderQueryString();
+    if (lexicon) {
+      OVSQLiteConnection* db = lexicon->connection();
+      OVIMMandarinOrderBySingleCharacterRank(db, qstring, &rawResults);
+      vector<string> phrases;
+      if (!OVIMMandarinSingleCharacterUserPhrases(db, "userdb.user_unigrams",
+                                                  qstring, &phrases))
+        OVIMMandarinSingleCharacterUserPhrases(
+            m_module->userPhraseConnection(), "user_unigrams", qstring,
+            &phrases);
+      rawResults.insert(rawResults.begin(), phrases.begin(), phrases.end());
+    }
+  }
 
   // now we filter out the characters/strings not supported by the current
   // encoding
@@ -443,13 +461,23 @@ pair<bool, string> OVIMTraditionalMandarinContext::findPunctuationKey(
 OVIMTraditionalMandarin::OVIMTraditionalMandarin()
     : m_punctuationTable(0),
       m_BPMFTable(0),
-      m_useStandardLayoutQueryString(false) {}
+      m_useStandardLayoutQueryString(false),
+      m_userPhrases(0) {}
 
 OVIMTraditionalMandarin::~OVIMTraditionalMandarin() {
   if (m_punctuationTable && m_punctuationTable != m_BPMFTable)
     delete m_punctuationTable;
 
   if (m_BPMFTable) delete m_BPMFTable;
+  delete m_userPhrases;
+}
+
+OVSQLiteConnection* OVIMTraditionalMandarin::userPhraseConnection() {
+  // never creates the file: that is Smart Mandarin's to set up
+  if (!m_userPhrases && m_userPhrasePath.size() &&
+      OVPathHelper::PathExists(m_userPhrasePath))
+    m_userPhrases = OVSQLiteConnection::Open(m_userPhrasePath);
+  return m_userPhrases;
 }
 
 OVEventHandlingContext* OVIMTraditionalMandarin::createContext() {
@@ -542,12 +570,18 @@ bool OVIMTraditionalMandarin::initialize(OVPathInfo* pathInfo,
     return false;
   }
 
+  m_userPhrasePath =
+      OVPathHelper::PathCat(pathInfo->writablePath, "SmartMandarinUserData.db");
+
   // loaderService->logger("OVIMTraditionalMandarin") <<
   // "OVIMTraditionalMandarin initialized." << endl;
   return true;
 }
 
-void OVIMTraditionalMandarin::finalize() {}
+void OVIMTraditionalMandarin::finalize() {
+  delete m_userPhrases;
+  m_userPhrases = 0;
+}
 
 void OVIMTraditionalMandarin::loadConfig(OVKeyValueMap* moduleConfig,
                                          OVLoaderService* loaderService) {

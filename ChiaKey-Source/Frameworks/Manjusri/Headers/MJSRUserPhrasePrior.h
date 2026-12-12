@@ -20,7 +20,10 @@ file for terms.
 
 #include <sqlite3.h>
 
+#include <algorithm>
+#include <functional>
 #include <string>
+#include <vector>
 
 namespace Manjusri {
 
@@ -35,46 +38,74 @@ inline double UserPhrasePriorProbability(sqlite3* db,
   double prior = 0.0;
   if (!db) return kFallbackUserPhrasePrior;
 
+  // A V2 lexicon (it has a parameters table) reads user phrases at its own
+  // prior and never stores one: the user database is shared with V1 engines,
+  // and this is the value they rewrite onto their own scale.
+  sqlite3_stmt* probe = NULL;
+  const bool realProbabilities =
+      sqlite3_prepare_v2(db, "SELECT 1 FROM parameters LIMIT 1", -1, &probe,
+                         NULL) == SQLITE_OK;
+  sqlite3_finalize(probe);
+  if (realProbabilities) return kFallbackUserPhrasePrior;
+
   // Over real words only: punctuation and marker rows sit at 0 or above.
-  long long count = 0;
+  // Selected here rather than with ORDER BY ... OFFSET: there is no index on
+  // probability, so SQLite sorted every row on each start (about half a
+  // second on Windows).
+  std::vector<double> probabilities;
   sqlite3_stmt* statement = NULL;
-  std::string sql =
-      "SELECT COUNT(*) FROM " + unigramTable + " WHERE probability < 0";
-  if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, NULL) == SQLITE_OK &&
-      sqlite3_step(statement) == SQLITE_ROW) {
-    count = sqlite3_column_int64(statement, 0);
+  const std::string sql =
+      "SELECT probability FROM " + unigramTable + " WHERE probability < 0";
+  if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, NULL) == SQLITE_OK) {
+    while (sqlite3_step(statement) == SQLITE_ROW)
+      probabilities.push_back(sqlite3_column_double(statement, 0));
   }
   sqlite3_finalize(statement);
 
-  if (count > 0) {
-    statement = NULL;
-    sql = "SELECT probability FROM " + unigramTable +
-          " WHERE probability < 0 ORDER BY probability DESC LIMIT 1 OFFSET ?";
-    if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, NULL) ==
-        SQLITE_OK) {
-      sqlite3_bind_int64(statement, 1, count / 100);
-      if (sqlite3_step(statement) == SQLITE_ROW)
-        prior = sqlite3_column_double(statement, 0);
-    }
-    sqlite3_finalize(statement);
+  if (!probabilities.empty()) {
+    const size_t rank = probabilities.size() / 100;
+    std::nth_element(probabilities.begin(), probabilities.begin() + rank,
+                     probabilities.end(), std::greater<double>());
+    prior = probabilities[rank];
   }
 
   return prior < 0.0 ? prior : kFallbackUserPhrasePrior;
 }
 
-// Moves phrases earlier builds wrote onto `prior`. Those weights were never a
-// user's choice: the engine wrote the lexicon maximum (0.001, or -1e-7 where
-// the maximum was 0) and the editors and legacy imports wrote -1.0. No real
-// word sits above -1e-6, and an estimated weight landing on exactly -1.0 is not
-// worth telling apart. Some importers bound the value as text, hence the CAST.
+// The weights earlier builds wrote, which were never a user's choice: the
+// engine wrote the lexicon maximum (0.001, or -1e-7 where the maximum was 0)
+// and the editors and legacy imports wrote -1.0. No real word sits above -1e-6,
+// and an estimated weight landing on exactly -1.0 is not worth telling apart.
+// Some importers bound the value as text, hence the CAST.
+static const char* const kPlaceholderUserPhrasePriorCondition =
+    "CAST(probability AS REAL) > -0.0000005 OR "
+    "CAST(probability AS REAL) = -1.0";
+
+// Whether any phrase still carries one of those weights. Ask this before
+// computing the prior to move them onto: UserPhrasePriorProbability() reads
+// every row of the lexicon, which on the V1 lexicon filled the 16 MB page
+// cache of every host process at startup to rewrite nothing.
+inline bool UserPhrasePriorsNeedMigration(sqlite3* db,
+                                          const std::string& userTable) {
+  if (!db) return false;
+  sqlite3_stmt* statement = NULL;
+  const std::string sql = "SELECT 1 FROM " + userTable + " WHERE " +
+                          kPlaceholderUserPhrasePriorCondition + " LIMIT 1";
+  const bool found =
+      sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, NULL) == SQLITE_OK &&
+      sqlite3_step(statement) == SQLITE_ROW;
+  sqlite3_finalize(statement);
+  return found;
+}
+
+// Moves the phrases UserPhrasePriorsNeedMigration() finds onto `prior`.
 inline bool MigrateUserPhrasePriors(sqlite3* db, const std::string& userTable,
                                     double prior) {
   if (!db || prior >= 0.0) return false;
   sqlite3_stmt* statement = NULL;
   const std::string sql = "UPDATE " + userTable +
-                          " SET probability = ? WHERE "
-                          "CAST(probability AS REAL) > -0.0000005 OR "
-                          "CAST(probability AS REAL) = -1.0";
+                          " SET probability = ? WHERE " +
+                          kPlaceholderUserPhrasePriorCondition;
   if (sqlite3_prepare_v2(db, sql.c_str(), -1, &statement, NULL) != SQLITE_OK) {
     sqlite3_finalize(statement);
     return false;

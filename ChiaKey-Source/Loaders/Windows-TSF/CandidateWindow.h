@@ -6,18 +6,10 @@
 #include <functional>
 #include <vector>
 
+#include "CandidateStyle.h"
 #include "ChiaKeyEngine.h"
 
 namespace ChiaKey::WindowsTsf {
-
-struct CandidatePalette {
-    COLORREF background = RGB(0, 0, 0);
-    COLORREF pattern = RGB(32, 32, 32);
-    COLORREF foreground = RGB(255, 255, 255);
-    COLORREF highlight = RGB(140, 91, 156);
-    COLORREF highlightEnd = RGB(140, 91, 156);
-    bool usePattern = false;
-};
 
 // after Yahoo! KeyKey's BICandidateForm (Loaders/Windows-IMM/BaseIMEUI)
 class CandidateWindow final {
@@ -45,7 +37,7 @@ private:
     void paintMessage(HDC dc, const RECT& client);
     void paintExpanded(HDC dc, const RECT& client);
     void paintKey(HDC dc, int left, int rowTop, const std::wstring& key, bool highlighted);
-    void paintIndicator(HDC dc, const RECT& client, int footerTop, int arrowLeft);
+    void paintIndicator(HDC dc, const RECT& client, int footerTop, int arrowsLeft);
     void ensureWindow(HWND owner);
     void updateFonts(UINT dpi);
     void applySettings();
@@ -54,6 +46,10 @@ private:
     bool hasMorePages() const { return expanded_ && expandedFirstPage_ + expandedPageCount_ < pageCount_; }
     std::wstring pageIndicator() const;
     int scale(int value) const;
+    // where a row's candidate text starts, past its key
+    int textLeft() const;
+    // where the page arrows start, over the key column
+    int arrowLeft() const;
 
     HWND window_ = nullptr;
     HFONT candidateFont_ = nullptr;
@@ -61,10 +57,14 @@ private:
     HFONT indicatorFont_ = nullptr;
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
     int rowHeight_ = 0;
+    // the selection-key badge, sized from keyFont_: its height, and its width for the keys shown
+    int keyHeight_ = 0;
+    int keyWidth_ = 0;
     int candidateFontSize_ = 12;
     // the size the current fonts were made at
     int fontPoints_ = 0;
     CandidatePalette palette_;
+    CandidateChrome chrome_ = ChromeFor(CandidatePalette());
 
     std::vector<EngineCandidate> candidates_;
     size_t highlightedIndex_ = 0;

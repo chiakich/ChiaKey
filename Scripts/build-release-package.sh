@@ -58,6 +58,8 @@ VERBOSE="${VERBOSE:-0}"
 BUNDLE_LOCAL_LEXICON=0
 LOCAL_LEXICON_DB="${ACTIVE_LEXICON_DB}"
 BUNDLE_RELEASE_LEXICON=1
+BUNDLE_LEXICON_V2=0
+LEXICON_V2_FROM=""
 NOTARIZE=0
 STAPLE=1
 KEEP_WORK_DIR=0
@@ -96,6 +98,11 @@ Options:
   --lexicon-repo OWNER/REPO          Lexicon repo. Default: ${LEXICON_RELEASE_REPO}
   --lexicon-tag TAG                  Lexicon release tag. Default: latest release.
   --lexicon-manifest-url URL         Manifest URL. Overrides --lexicon-repo/tag.
+  --bundle-lexicon-v2                Ship the pinned V2 package and its updater
+                                     (Packaging/LexiconV2/bundled-package.env)
+                                     in the app. V2 builds then leave Lexicons/
+                                     alone.
+  --lexicon-v2-from DIR              Take that package from DIR instead of gh.
   --keep-work-dir                    Keep temporary staging files.
   -h, --help                         Show this help.
 
@@ -457,6 +464,16 @@ while [[ $# -gt 0 ]]; do
       LEXICON_RELEASE_MANIFEST_URL="$2"
       shift 2
       ;;
+    --bundle-lexicon-v2)
+      BUNDLE_LEXICON_V2=1
+      shift
+      ;;
+    --lexicon-v2-from)
+      require_value "$1" "${2:-}"
+      BUNDLE_LEXICON_V2=1
+      LEXICON_V2_FROM="$2"
+      shift 2
+      ;;
     --keep-work-dir)
       KEEP_WORK_DIR=1
       shift
@@ -605,6 +622,16 @@ fi
 
 if [[ "${BUNDLE_RELEASE_LEXICON}" == "1" ]]; then
   fetch_release_lexicon
+fi
+
+# A --skip-build product may still carry these from an earlier V2 run.
+run /bin/rm -rf "${BUILT_RESOURCES}/LexiconV2" "${BUILT_APP}/Contents/MacOS/LexiconPackageTool"
+if [[ "${BUNDLE_LEXICON_V2}" == "1" ]]; then
+  lexicon_v2_args=(--app "${BUILT_APP}")
+  if [[ -n "${LEXICON_V2_FROM}" ]]; then
+    lexicon_v2_args+=(--from "${LEXICON_V2_FROM}")
+  fi
+  run "${ROOT_DIR}/Scripts/bundle-lexicon-v2.sh" "${lexicon_v2_args[@]}"
 fi
 
 run /usr/bin/find "${BUILT_RESOURCES}" -name ".gitignore" -delete

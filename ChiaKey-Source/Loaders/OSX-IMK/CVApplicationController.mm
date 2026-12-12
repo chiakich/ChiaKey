@@ -5,6 +5,7 @@
 #import "CVNotifyController.h"
 #import "ChiaKeyServiceCoordination.h"
 #import "ChiaKeyUserPhraseCoordination.h"
+#import "OpenVanillaController.h"
 #import "OpenVanillaLoader.h"
 
 #include <libproc.h>
@@ -41,6 +42,16 @@ static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
 static const NSTimeInterval kChiaKeyApplicationAutoUpdateCheckInterval =
     24.0 * 60.0 * 60.0;
 
+// LexiconPackageTool's own throttle, kept in update-state/ under the V2 root,
+// so release and dev builds together still check once a day. 20 h, not 24, so
+// the hourly timer does not push the check a little later every day.
+static NSString *const kChiaKeyLexiconPackageMinimumInterval = @"72000";
+static NSString *const kChiaKeyLexiconPackageMaximumDelay = @"3600";
+static NSString *const ChiaKeyLexiconPackageUpdateLastResultDefaultsKey =
+    @"ChiaKeyLexiconPackageUpdateLastResult";
+// main thread only: one tool at a time, however often the timer fires
+static BOOL s_lexiconPackageToolRunning = NO;
+
 // Re-check cadence while the process stays resident, not the check
 // interval itself: the 24h throttles above still gate actual work. A
 // shorter re-arm keeps the wait after sleep/wake or a missed cycle bounded
@@ -64,7 +75,8 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
 @implementation CVApplicationController
 
 - (void)_initializeControllerIfNeeded {
-  if (_plainTextCandidateController) return;
+  if (_controllersInitialized) return;
+  _controllersInitialized = YES;
 
   _loader = nil;
 
@@ -76,15 +88,9 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
              name:OVLBootDidFinishNotification
            object:nil];
 
-  _plainTextCandidateController = [CVPlainTextCandidateController new];
-  _horizontalCandidateController = [CVHorizontalCandidateController new];
-  _verticalCandidateController = [CVVerticalCandidateController new];
-  _searchController = [CVSearchController new];
-  _symbolController = [CVSymbolController new];
-  _tooltipController = [CVToolTipController new];
-  _aboutController = [CVAboutController new];
-  _inputMethodToggleWindowController =
-      [CVInputMethodToggleWindowController new];
+  // Every window loads on first use: loading them all up front held about
+  // 5 MB of a process that stays resident all session, mostly for windows
+  // (symbols, About, the candidate style not in use) never opened.
 
 }
 
@@ -139,27 +145,74 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
 #pragma mark User Interface Controllers
 
 - (CVVerticalCandidateController *)verticalCandidateController {
+  if (!_verticalCandidateController) {
+    _verticalCandidateController = [CVVerticalCandidateController new];
+    if (_candidateTextHeight > 0)
+      [_verticalCandidateController setCandidateTextHeight:_candidateTextHeight];
+  }
   return _verticalCandidateController;
 }
 - (CVHorizontalCandidateController *)horizontalCandidateController {
+  if (!_horizontalCandidateController) {
+    _horizontalCandidateController = [CVHorizontalCandidateController new];
+    if (_candidateTextHeight > 0)
+      [_horizontalCandidateController
+          setCandidateTextHeight:_candidateTextHeight];
+  }
+  return _horizontalCandidateController;
+}
+- (void)setCandidateTextHeight:(float)height {
+  _candidateTextHeight = height;
+  [_verticalCandidateController setCandidateTextHeight:height];
+  [_horizontalCandidateController setCandidateTextHeight:height];
+}
+- (CVVerticalCandidateController *)loadedVerticalCandidateController {
+  return _verticalCandidateController;
+}
+- (CVHorizontalCandidateController *)loadedHorizontalCandidateController {
   return _horizontalCandidateController;
 }
 - (CVPlainTextCandidateController *)plainTextCandidateController {
+  if (!_plainTextCandidateController)
+    _plainTextCandidateController = [CVPlainTextCandidateController new];
   return _plainTextCandidateController;
 }
 - (CVSymbolController *)symbolController {
+  if (!_symbolController) _symbolController = [CVSymbolController new];
   return _symbolController;
 }
 - (CVToolTipController *)tooltipController {
+  if (!_tooltipController) _tooltipController = [CVToolTipController new];
   return _tooltipController;
 }
 - (CVSearchController *)searchController {
+  if (!_searchController) _searchController = [CVSearchController new];
   return _searchController;
 }
 - (CVAboutController *)aboutController {
+  if (!_aboutController) _aboutController = [CVAboutController new];
   return _aboutController;
 }
 - (CVInputMethodToggleWindowController *)inputMethodToggleWindowController {
+  if (!_inputMethodToggleWindowController)
+    _inputMethodToggleWindowController =
+        [CVInputMethodToggleWindowController new];
+  return _inputMethodToggleWindowController;
+}
+// Nil until first shown, so hiding never loads a window just to hide it.
+- (CVPlainTextCandidateController *)loadedPlainTextCandidateController {
+  return _plainTextCandidateController;
+}
+- (CVSymbolController *)loadedSymbolController {
+  return _symbolController;
+}
+- (CVToolTipController *)loadedTooltipController {
+  return _tooltipController;
+}
+- (CVSearchController *)loadedSearchController {
+  return _searchController;
+}
+- (CVInputMethodToggleWindowController *)loadedInputMethodToggleWindowController {
   return _inputMethodToggleWindowController;
 }
 
@@ -308,6 +361,32 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
   if (!ChiaKeyReloadQueueTakePending(&_reloadQueue, &settle)) return;
   NSLog(@"ChiaKey: running the reload deferred while boot was in progress");
   [self requestReloadSettlingLexicon:settle];
+}
+
+// Keys typed during a reload reach the client as raw ASCII, so a package
+// switch waits until the keyboard has been quiet this long.
+static const NSTimeInterval kLexiconPackageReloadIdleSeconds = 5.0;
+
+- (void)reloadIfLexiconPackageChanged {
+  [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                           selector:_cmd
+                                             object:nil];
+  BOOL ready = [OpenVanillaLoader waitForLoaderReadyWithTimeout:0];
+  if (ready && ![[OpenVanillaLoader sharedInstance] lexiconPackageChanged])
+    return;
+
+  if (!ready || [OpenVanillaController compositionInProgress] ||
+      [OpenVanillaController secondsSinceLastKeyEvent] <
+          kLexiconPackageReloadIdleSeconds) {
+    // asks again only while a switch is pending
+    [self performSelector:_cmd
+               withObject:nil
+               afterDelay:kLexiconPackageReloadIdleSeconds];
+    return;
+  }
+
+  NSLog(@"ChiaKey: the lexicon package changed; reloading");
+  [self requestReloadSettlingLexicon:NO];
 }
 
 - (NSString *)primaryInputMethod {
@@ -509,6 +588,8 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
 }
 
 - (void)_runSilentLexiconUpdateIfNeeded {
+  // V2 builds leave Lexicons/ to whichever V1 build shares this directory.
+  if ([self _lexiconPackageToolPath]) return;
   BOOL lexiconMissing = ![self _hasLexiconOnDisk];
   if (![self _shouldRunSilentLexiconUpdate:lexiconMissing]) return;
 
@@ -610,6 +691,8 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
 
 - (void)_runLexiconInstallerArgument:(NSString *)argument
                           completion:(void (^)(int status))completion {
+  // rollback and prune write Lexicons/, which a V2 build never does
+  if ([self _lexiconPackageToolPath]) return;
   NSString *scriptPath = [self _bundledLexiconInstallerPath];
   if (![scriptPath length]) return;
 
@@ -719,6 +802,107 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
   [self requestReloadSettlingLexicon:YES];
 }
 
+#pragma mark V2 lexicon packages
+
+// Only builds that ship a V2 package carry the tool next to the IME binary.
+- (NSString *)_lexiconPackageToolPath {
+  NSString *tool =
+      [[NSBundle mainBundle] pathForAuxiliaryExecutable:@"LexiconPackageTool"];
+  if (![tool length] ||
+      ![[NSFileManager defaultManager] isExecutableFileAtPath:tool])
+    return nil;
+  return tool;
+}
+
+- (NSString *)_bundledLexiconPackagePath {
+  NSString *bundled =
+      [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"LexiconV2"];
+  return [[NSFileManager defaultManager]
+             fileExistsAtPath:[bundled stringByAppendingPathComponent:
+                                           @"manifest.json"]]
+             ? bundled
+             : nil;
+}
+
+// Runs every hour and at launch; the tool decides whether a check is due and
+// waits a random delay before one, so nothing here throttles. The tool, not
+// this process, does the work: probes need a process with no engine in it,
+// and nothing on the input path may wait on the network.
+- (void)_runLexiconPackageToolIfNeeded {
+  NSString *tool = [self _lexiconPackageToolPath];
+  if (!tool || s_lexiconPackageToolRunning) return;
+
+  NSString *root = [ChiaKeyServiceUserDataDirectory()
+      stringByAppendingPathComponent:@"LexiconV2"];
+  NSString *resources = [[NSBundle mainBundle] resourcePath];
+  NSString *scratch = [NSTemporaryDirectory()
+      stringByAppendingPathComponent:@"ChiaKeyLexiconProbes"];
+  [[NSFileManager defaultManager] createDirectoryAtPath:scratch
+                            withIntermediateDirectories:YES
+                                             attributes:nil
+                                                  error:NULL];
+  NSString *bundled = [self _bundledLexiconPackagePath];
+  NSString *version = [[[NSBundle mainBundle] infoDictionary]
+      objectForKey:@"CFBundleVersion"];
+
+  NSMutableArray *arguments = [NSMutableArray array];
+  if ([self _isSilentLexiconUpdateEnabled]) {
+    [arguments addObjectsFromArray:@[
+      @"update", @"--root", root, @"--resources", resources, @"--scratch",
+      scratch, @"--min-interval", kChiaKeyLexiconPackageMinimumInterval,
+      @"--max-delay", kChiaKeyLexiconPackageMaximumDelay
+    ]];
+    if ([version length])
+      [arguments addObjectsFromArray:@[ @"--app-version", version ]];
+    if (bundled) [arguments addObjectsFromArray:@[ @"--bundled", bundled ]];
+  } else if (bundled) {
+    // the opt-out is about the network; the shipped package needs none
+    [arguments addObjectsFromArray:@[
+      @"install-bundled", @"--root", root, @"--from", bundled, @"--resources",
+      resources, @"--scratch", scratch
+    ]];
+  } else {
+    return;
+  }
+
+  s_lexiconPackageToolRunning = YES;
+  dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_BACKGROUND, 0), ^{
+    NSAutoreleasePool *pool = [NSAutoreleasePool new];
+    NSTask *task = [[NSTask alloc] init];
+    NSPipe *pipe = [NSPipe pipe];
+    [task setLaunchPath:tool];
+    [task setArguments:arguments];
+    [task setStandardOutput:pipe];
+    [task setStandardError:pipe];
+    int status = -1;
+    NSString *output = @"";
+    @try {
+      [task launch];
+      // read before waiting: a full pipe would block the tool
+      NSData *data = [[pipe fileHandleForReading] readDataToEndOfFile];
+      [task waitUntilExit];
+      status = [task terminationStatus];
+      output = [[[NSString alloc] initWithData:data
+                                      encoding:NSUTF8StringEncoding] autorelease];
+    } @catch (NSException *exception) {
+      output = [exception description];
+    }
+    [task release];
+    // the tool posts LexiconPackageDidChange itself after an install
+    NSString *result = [NSString
+        stringWithFormat:@"%@  status=%d\n%@", [NSDate date], status,
+                         output ? output : @""];
+    if (status != 3) NSLog(@"ChiaKey lexicon package tool: %@", result);
+    dispatch_async(dispatch_get_main_queue(), ^{
+      s_lexiconPackageToolRunning = NO;
+      NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+      [defaults setObject:result
+                   forKey:ChiaKeyLexiconPackageUpdateLastResultDefaultsKey];
+    });
+    [pool drain];
+  });
+}
+
 #pragma mark Application update check
 
 // The IME's whole role in updating itself is deciding "it is time to look" and
@@ -807,6 +991,7 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
   // ask whether the active database opened.
   [self _settleLexiconStateAfterLoad];
   [self _runSilentLexiconUpdateIfNeeded];
+  [self _runLexiconPackageToolIfNeeded];
   [self _runApplicationUpdateCheckIfNeeded];
 }
 
@@ -990,6 +1175,10 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
   [self requestReloadSettlingLexicon:NO];
 }
 
+- (void)_lexiconPackageDidChange:(NSNotification *)notification {
+  [self reloadIfLexiconPackageChanged];
+}
+
 - (void)_startObservingPreferencesRequests {
   NSDistributedNotificationCenter *center =
       [NSDistributedNotificationCenter defaultCenter];
@@ -1000,6 +1189,10 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
   [center addObserver:self
              selector:@selector(_moduleBlacklistDidChange:)
                  name:ChiaKeyModuleBlacklistDidChangeNotification
+               object:nil];
+  [center addObserver:self
+             selector:@selector(_lexiconPackageDidChange:)
+                 name:ChiaKeyLexiconPackageDidChangeNotification
                object:nil];
 }
 
@@ -1158,6 +1351,7 @@ static NSString *CVExecutablePathForPID(pid_t pid) {
   [self _startObservingPhraseEditor];
   [self _startObservingPreferencesRequests];
   [self _runSilentLexiconUpdateIfNeeded];
+  [self _runLexiconPackageToolIfNeeded];
   [self _runApplicationUpdateCheckIfNeeded];
   [self _startAutoUpdateCheckTimer];
   [self _startWatchingSecureInput];

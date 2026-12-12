@@ -295,6 +295,55 @@ std::string Entry(const char* key, const char* value) {
     return std::string("\t<key>") + key + "</key>\n\t<string>" + value + "</string>\n";
 }
 
+// Picks a different candidate for 你好, then types it again: the pick sticks
+// only when learning is on. Picks 你好 back so later tests see it.
+bool PickSticks(const std::string& preferences, const std::string& plistEntries) {
+    WritePlist(preferences + "\\SmartMandarin.plist", plistEntries);
+    std::unique_ptr<EngineSession> session = EngineSession::Create();
+    Type(*session, "su3cl3");
+    const EngineResult list = session->handleKey(Key(VK_DOWN));
+    // the first candidate that is not 你好, whatever the lexicon's order
+    size_t other = 0;
+    while (other < list.candidates.size() && list.candidates[other].text == L"你好") ++other;
+    bool sticks = false;
+    std::wstring picked;
+    if (list.candidatesVisible && other < list.candidates.size()) {
+        KeyEvent pick;
+        pick.candidateIndex = other;
+        picked = session->handleKey(pick).compositionText;
+        session->handleKey(Key(VK_RETURN));
+        Type(*session, "su3cl3");
+        sticks = session->handleKey(Key(VK_RIGHT)).compositionText == picked;
+    } else {
+        Check(false, "a candidate list to pick from");
+    }
+    session->reset();
+
+    // undo with learning on, whatever the test set
+    WritePlist(preferences + "\\SmartMandarin.plist", Entry("KeyboardLayout", "Standard"));
+    session = EngineSession::Create();
+    Type(*session, "su3cl3");
+    const EngineResult again = session->handleKey(Key(VK_DOWN));
+    for (size_t i = 0; i < again.candidates.size(); ++i) {
+        if (again.candidates[i].text != L"你好") continue;
+        KeyEvent back;
+        back.candidateIndex = i;
+        session->handleKey(back);
+        break;
+    }
+    session->handleKey(Key(VK_RETURN));
+    session->reset();
+    return sticks && picked != L"你好";
+}
+
+void TestLearningPauseFollowsPlist(const std::string& preferences) {
+    Check(!PickSticks(preferences, Entry("KeyboardLayout", "Standard") +
+                                       Entry("LearningPaused", "true")),
+          "a paused runtime does not learn a pick");
+    Check(PickSticks(preferences, Entry("KeyboardLayout", "Standard")),
+          "dropping the key from the plist resumes learning without a restart");
+}
+
 void TestSettings(const std::string& writableDir) {
     const std::string preferences = writableDir + "\\Preferences";
     WritePlist(preferences + "\\Windows.plist",
@@ -393,11 +442,14 @@ void TestSettings(const std::string& writableDir) {
     Check(config.keyboardLayout == "Standard" && config.showCandidateListWithSpace,
           "a missing key falls back to the config passed in");
     Check(!config.backtickPunctuationPrefix, "the ` punctuation prefix defaults off");
+    Check(!config.learningPaused, "learning is on by default");
 
     WritePlist(preferences + "\\SmartMandarin.plist",
-               Entry("KeyboardLayout", "Standard") + Entry("BacktickPunctuationPrefix", "true"));
+               Entry("KeyboardLayout", "Standard") + Entry("BacktickPunctuationPrefix", "true") +
+                   Entry("LearningPaused", "true"));
     Check(ReadEngineConfig(preferences, {}).backtickPunctuationPrefix,
           "the ` punctuation prefix is read");
+    Check(ReadEngineConfig(preferences, {}).learningPaused, "the learning pause is read");
     session = EngineSession::Create();
     EngineResult backtick = session->handleKey(Key(VK_OEM_3));
     Check(backtick.handled && backtick.committedText.empty(), "` waits for the next key");
@@ -409,6 +461,15 @@ void TestSettings(const std::string& writableDir) {
               session->handleKey(Key(VK_OEM_PERIOD)).committedText == L"。",
           "` then . types a full-width period");
     session->reset();
+
+    ChiaKey::EngineConfig paused;
+    paused.learningPaused = true;
+    WritePlist(preferences + "\\SmartMandarin.plist", Entry("KeyboardLayout", "Standard"));
+    Check(!ReadEngineConfig(preferences, paused).learningPaused,
+          "a plist without the key turns a paused runtime's learning back on");
+    Check(!ReadEngineConfig(writableDir + "\\no-such-folder", paused).learningPaused,
+          "so does a missing plist");
+    TestLearningPauseFollowsPlist(preferences);
     WritePlist(preferences + "\\SmartMandarin.plist", Entry("KeyboardLayout", "Standard"));
 }
 
@@ -860,6 +921,75 @@ void TestPhraseCompletion() {
     Check(!result.candidatesVisible, "disabled completion leaves normal composition");
 }
 
+bool RuntimeGoneWithin(DWORD milliseconds) {
+    const ULONGLONG until = GetTickCount64() + milliseconds;
+    while (RuntimeLoaded()) {
+        if (GetTickCount64() > until) return false;
+        Sleep(10);
+    }
+    return true;
+}
+
+// An app's runtime and its lexicon caches go a while after its last session
+// ends, unless a session comes back first or learning is still waiting for a save.
+void TestRuntimeLetGo(const std::string& writable) {
+    // TestSettings paused learning, and a plist without the key keeps that;
+    // the picks below must learn
+    WritePlist(writable + "\\Preferences\\SmartMandarin.plist",
+               Entry("KeyboardLayout", "Standard") + Entry("LearningPaused", "false"));
+    constexpr DWORD delay = 300;
+    // a delay no slow machine outlasts while the runtime must be seen to stay
+    SetRuntimeReleaseDelayForTests(60000);
+    std::unique_ptr<EngineSession> first = EngineSession::Create();
+    std::unique_ptr<EngineSession> second = EngineSession::Create();
+    const unsigned opened = RuntimesOpenedForTests();
+    Check(RuntimeLoaded(), "a session holds the runtime");
+    first.reset();
+    Check(RuntimeLoaded(), "the runtime stays while another session lives");
+    second.reset();
+    Check(RuntimeLoaded(), "the runtime outlives the last session for a while");
+
+    // back within the delay: the pending release is called off, caches still warm
+    first = EngineSession::Create();
+    Check(RuntimesOpenedForTests() == opened, "a session started within the delay reuses the runtime");
+
+    // a release falling due while a session lives must not take the runtime
+    SetRuntimeReleaseDelayForTests(1000);
+    first.reset();
+    first = EngineSession::Create();
+    Sleep(2000);
+    Check(RuntimeLoaded() && RuntimesOpenedForTests() == opened,
+          "a release overtaken by a new session is called off");
+    SetRuntimeReleaseDelayForTests(delay);
+    first.reset();
+    Check(RuntimeGoneWithin(20000), "the runtime goes once the delay passes with no session");
+
+    std::unique_ptr<EngineSession> session = EngineSession::Create();
+    Check(session && session->ready() && RuntimeLoaded(), "the next session opens a runtime again");
+    if (!session || !session->ready()) return;
+    Type(*session, "su3cl3");
+    Check(session->handleKey(Key(VK_RIGHT)).compositionText == L"你好", "and types with it");
+    session->reset();
+
+    // the phrase editor's lock puts every learning save off
+    const std::string lock = writable + "\\SmartMandarinUserData.editing";
+    CloseHandle(CreateFileA(lock.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr));
+    Type(*session, "su3cl3");
+    const EngineResult list = session->handleKey(Key(VK_DOWN));
+    Check(list.candidatesVisible && list.candidates.size() > 1, "a candidate list to pick from");
+    KeyEvent pick;
+    pick.candidateIndex = 1;
+    session->handleKey(pick);
+    session->handleKey(Key(VK_RETURN));
+    session.reset();
+    Sleep(delay * 3);
+    Check(RuntimeLoaded(), "a runtime holding learning no save could write is kept");
+
+    // no session needed: a later try saves it, then lets the runtime go
+    DeleteFileA(lock.c_str());
+    Check(RuntimeGoneWithin(20000), "once that learning is saved the runtime goes");
+}
+
 int main(int argc, char* argv[]) {
     if (argc == 3 && std::string(argv[1]) == "--history-child") {
         const std::string scope(argv[2]);
@@ -885,6 +1015,8 @@ int main(int argc, char* argv[]) {
         std::cerr << "runtime: " << error << std::endl;
         return 1;
     }
+    // the tests before TestRuntimeLetGo expect the runtime InitializeRuntime opened
+    SetRuntimeReleaseDelayForTests(60 * 60 * 1000);
 
     const auto methods = InputMethods();
     Check(methods.size() >= 4 && methods[0].first == "SmartMandarin" &&
@@ -908,6 +1040,7 @@ int main(int argc, char* argv[]) {
     TestSymbols();
     TestReverseLookup(paths);
     TestPhraseCompletion();
+    TestRuntimeLetGo(argv[2]);
     if (failures) return 1;
     std::cout << "chiakey_tsf_engine_test: OK" << std::endl;
     return 0;

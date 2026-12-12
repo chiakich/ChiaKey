@@ -3,6 +3,7 @@
 //
 
 #include "ChiaKeyCore/UserPhraseStore.h"
+#include "ChiaKeyCore/EditorLexicon.h"
 
 #if defined(__APPLE__)
 #include <OpenVanilla/OpenVanilla.h>
@@ -351,12 +352,11 @@ class UserPhraseStore::Impl {
  public:
   ~Impl() {
     endEditingSession();
-    if (lexicon) sqlite3_close(lexicon);
     if (user) sqlite3_close(user);
   }
 
   bool open(const std::string& writable, const std::string& lexiconPath,
-            std::string* errorMessage) {
+            const std::string& lexiconPackageRoot, std::string* errorMessage) {
     writablePath = writable;
     const std::string userPath = OVPathHelper::PathCat(writablePath, kUserDatabaseName);
     if (sqlite3_open(userPath.c_str(), &user) != SQLITE_OK) {
@@ -372,12 +372,10 @@ class UserPhraseStore::Impl {
     sqlite3_exec(user, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
     createSchema();
 
-    if (!lexiconPath.empty() &&
-        sqlite3_open_v2(lexiconPath.c_str(), &lexicon, SQLITE_OPEN_READONLY, nullptr) !=
-            SQLITE_OK) {
-      sqlite3_close(lexicon);
-      lexicon = nullptr;
-    }
+    std::vector<std::string> candidates;
+    if (!lexiconPath.empty()) candidates.push_back(lexiconPath);
+    lexiconOwner = EditorLexicon::Open(lexiconPackageRoot, candidates);
+    if (lexiconOwner) lexicon = lexiconOwner->connection();
     return true;
   }
 
@@ -583,6 +581,9 @@ class UserPhraseStore::Impl {
 
   std::string writablePath;
   sqlite3* user = nullptr;
+  // holds a package's in-use lock for as long as the store reads it
+  std::unique_ptr<EditorLexicon> lexiconOwner;
+  // lexiconOwner's connection; null when no lexicon opened
   sqlite3* lexicon = nullptr;
   double userPhrasePriorProbability = 0.0;
   bool sessionActive = false;
@@ -591,9 +592,11 @@ class UserPhraseStore::Impl {
 
 std::unique_ptr<UserPhraseStore> UserPhraseStore::Open(const std::string& writablePath,
                                                        const std::string& lexiconDatabasePath,
+                                                       const std::string& lexiconPackageRoot,
                                                        std::string* errorMessage) {
   std::unique_ptr<Impl> impl(new Impl);
-  if (!impl->open(writablePath, lexiconDatabasePath, errorMessage)) return nullptr;
+  if (!impl->open(writablePath, lexiconDatabasePath, lexiconPackageRoot, errorMessage))
+    return nullptr;
   return std::unique_ptr<UserPhraseStore>(new UserPhraseStore(std::move(impl)));
 }
 
@@ -833,7 +836,8 @@ bool UserPhraseStore::importFrom(const std::string& path, bool* learningDataRest
     return false;
   }
   // backups made before the p99 prior carry the old placeholder weights
-  Manjusri::MigrateUserPhrasePriors(impl_->user, "user_unigrams", impl_->userPhrasePrior());
+  if (Manjusri::UserPhrasePriorsNeedMigration(impl_->user, "user_unigrams"))
+    Manjusri::MigrateUserPhrasePriors(impl_->user, "user_unigrams", impl_->userPhrasePrior());
 
   // a block too large is reported; one we cannot read costs only the learning
   bool restored = !blobTooLarge;

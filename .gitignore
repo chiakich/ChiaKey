@@ -237,3 +237,6 @@ __pycache__/
 !.env.example
 *.p12
 *.p8
+
+# written by chiakey_lexicon_package_tests when run without a directory argument
+ChiaKey-Source/Frameworks/ChiaKeyCore/lexicon-package/

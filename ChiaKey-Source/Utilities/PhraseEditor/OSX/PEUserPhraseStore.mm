@@ -22,6 +22,7 @@
 
 #import "ChiaKeyServiceCoordination.h"
 #import "ChiaKeyUserPhraseCoordination.h"
+#include "ChiaKeyCore/EditorLexicon.h"
 #include "MJSRExportCipher.h"
 #include "MJSRLearningCacheTables.h"
 #include "MJSRUserPhrasePrior.h"
@@ -120,6 +121,7 @@ static std::string PEEscapeForLike(const std::string &s) {
 @interface PEUserPhraseStore ()
 - (void)_markDirtyAndScheduleChangeNotification;
 - (sqlite3 *)_lexiconDB;
+- (void)_closeLexicon;
 - (BOOL)_importFromFile:(NSString *)path
                  legacy:(BOOL)legacy
    learningDataRestored:(BOOL *)learningDataRestored;
@@ -133,7 +135,8 @@ static std::string PEEscapeForLike(const std::string &s) {
 
 @implementation PEUserPhraseStore {
   sqlite3 *_userDB;
-  sqlite3 *_lexDB;  // main lexicon, read-only, lazily opened, may stay NULL
+  // main lexicon, read-only, lazily opened, may stay NULL
+  ChiaKey::EditorLexicon *_lexicon;
   BOOL _lexTried;
   double _userPhrasePrior;  // 0 until first read from the lexicon
 
@@ -166,7 +169,7 @@ static std::string PEEscapeForLike(const std::string &s) {
 - (void)dealloc {
   [self endEditingSession];
   if (_userDB) sqlite3_close(_userDB);
-  if (_lexDB) sqlite3_close(_lexDB);
+  [self _closeLexicon];
   [_countCache release];
   [super dealloc];
 }
@@ -327,6 +330,10 @@ static std::string PEEscapeForLike(const std::string &s) {
     ChiaKeyPostUserPhraseNotification(
         ChiaKeyPhraseEditorDidEndEditingNotification);
   }
+
+  // A held package cannot be cleaned up after an update, and Preferences
+  // keeps this store for as long as it runs.
+  [self _closeLexicon];
 }
 
 - (void)_markDirtyAndScheduleChangeNotification {
@@ -669,27 +676,31 @@ static std::string PEOrderClause(PEPhraseSortKey sortKey, BOOL ascending) {
   return candidates;
 }
 
-- (sqlite3 *)_lexiconDB {
-  if (_lexTried) return _lexDB;
-  _lexTried = YES;
+// Overridable for the same reason as the candidate paths.
+- (NSString *)_lexiconPackageRoot {
+  return
+      [[self _userDataDirectory] stringByAppendingPathComponent:@"LexiconV2"];
+}
 
-  NSFileManager *fm = [NSFileManager defaultManager];
-  for (NSString *path in [self _lexiconCandidatePaths]) {
-    if (![fm fileExistsAtPath:path]) continue;
-    sqlite3 *db = NULL;
-    if (sqlite3_open_v2([path UTF8String], &db, SQLITE_OPEN_READONLY, NULL) ==
-        SQLITE_OK) {
-      sqlite3_stmt *probe = NULL;
-      if (sqlite3_prepare_v2(db, "SELECT qstring FROM unigrams LIMIT 1", -1,
-                             &probe, NULL) == SQLITE_OK) {
-        sqlite3_finalize(probe);
-        _lexDB = db;
-        break;
-      }
-    }
-    if (db) sqlite3_close(db);
+- (sqlite3 *)_lexiconDB {
+  if (!_lexTried) {
+    _lexTried = YES;
+    std::vector<std::string> candidates;
+    for (NSString *path in [self _lexiconCandidatePaths])
+      candidates.push_back(PEStdString(path));
+    _lexicon = ChiaKey::EditorLexicon::Open(
+                   PEStdString([self _lexiconPackageRoot]), candidates)
+                   .release();
   }
-  return _lexDB;
+  return _lexicon ? _lexicon->connection() : NULL;
+}
+
+- (void)_closeLexicon {
+  delete _lexicon;
+  _lexicon = NULL;
+  _lexTried = NO;
+  // read again from whichever lexicon opens next
+  _userPhrasePrior = 0.0;
 }
 
 - (BOOL)isLexiconAvailable {

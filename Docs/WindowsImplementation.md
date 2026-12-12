@@ -208,6 +208,34 @@ Windows Server 的原生 x64／Win32 CTest 可驗證引擎與更新／詞彙編�
 - 加詞寫入失敗時會顯示「該詞已經存在於資料庫中」。不再謊稱成功，但把寫入失敗
   說成已存在仍不對，需要讓 `addUserUnigram` 的回傳值多一種狀態。
 
+## 按鍵成本與 SQLite 鎖定
+
+2026-12-10 在 i7-8565U 上剖析（`chiakey_keystroke_bench`，5 萬個取樣）：每次按鍵的 CPU
+有 54% 花在 SQLite 取得共享鎖的流程，其中檢查殘留日誌檔的 `GetFileAttributesW` 就佔 38%；
+SQLite 真正查資料的部分不到 10%。原因是 autocommit 下每條查詢都對詞庫與使用者資料庫
+各做一輪鎖定（每輪約 43 微秒），而每次按鍵有 4 到 6 條查詢。
+
+- 作法：Smart Mandarin 處理一次按鍵或選字時包成一個讀取交易
+  （`OVSQLiteReadBatch`，在 `OVSQLiteWrapper.h`）。`execute()` 會先結束它，
+  學習資料的儲存因此照常自己開交易。直接執行預先編譯語句的寫入不經過 `execute()`，
+  要自己先呼叫 `endReadBatch()`（目前只有 `LanguageModel::addUserUnigram`）；
+  漏掉的話那筆寫入會併進讀取交易，到按鍵結束才提交，提交失敗就會遺失。
+- 代價：共享鎖現在持有整個按鍵的處理時間，不只是單條查詢。別的行程此時存檔要等；
+  單一按鍵超過 busy timeout（約 200 ms）時那次存檔會失敗，資料仍在記憶體，下次再寫。
+- 實驗結果（Windows，改動前的量測碼）：每次按鍵 CPU 少 55% 到 68%，鎖定相關取樣少 95%。
+  正式實作在 macOS 量到每次按鍵 0.172 → 0.119 ms。Windows（i7-8565U，同一時段交替跑
+  `89f1f65` 與 `bf166e5`）每次按鍵 CPU：V1 2.42 → 0.99 ms，V2 2.14 → 1.06 ms；
+  剖析中 `pagerSharedLock` 由 54% 降到 7.7%，剩下的成本是組字與配置記憶體。
+  這台筆電不同時段差距很大，絕對值只能在同一時段內比較。
+- 不可改用 `locking_mode=EXCLUSIVE`：每個宿主行程各有一份引擎，獨佔會擋住其他行程寫入
+  使用者資料庫。
+- 試過無效的：`cache_size`、`mmap_size`（內建 3.6.11 不支援）、`temp_store=MEMORY`。
+- 交易之後的主要成本是選字演算法與記憶體配置，不是 SQLite。
+- V1 載入慢的主因是使用者加詞預設分數的查詢：沒有索引，3.6.11 每次啟動都排序 37 萬列
+  （440 到 520 ms）。已改成單次掃描後在 C++ 選出第 99 百分位，結果相同。
+  Windows 上單獨量這條查詢：700 到 811 ms → 約 120 到 150 ms；V1 引擎載入 2180 → 314 ms。
+- macOS 連結系統的 SQLite，Windows 編譯內建的 3.6.11，兩邊不是同一個版本。
+
 ## Windows 更新機制
 
 偏好設定的「更新」頁開啟時即檢查本體與詞庫，也可分別手動檢查、下載與安裝。
@@ -244,3 +272,29 @@ helper 若發現外部 DB 被移除或損壞，會驗證前一版並修正指標
 啟動安裝器，涵蓋合法安裝、hash／SQLite／core 拒絕、回退、重新嘗試、Windows
 頻道、快取竄改與三天／每日節流；原有 TSF engine test 另測指標解析。
 正式發布前仍須實測網路下載、UAC／取消、登入排程、更新中組字與 AppContainer 載入。
+
+## V2 詞庫套件
+
+V2 詞庫的驗證、安裝、啟用、清理是共用 C++，規則見 `LexiconV2Contract.md`，
+介面在 `ChiaKeyCore/LexiconPackage.h`。它與上面的 V1 詞庫更新並行，互不影響。
+這部分在 macOS 上寫成；Windows 分支 2026-12-10 已用 MSVC 編譯，`chiakey_lexicon_package`
+等 CTest 全數通過（片語編輯器改讀套件的部分是之後加的，尚未在 Windows 編譯）：
+
+- 簽章用 CNG（`bcrypt`，已加進 `chiakey_core` 的連結）。測試內嵌一組 OpenSSL
+  簽出的固定向量，CNG 的結果對不上時會直接失敗。
+- 鎖是「開著的控制代碼」：引擎以 `FILE_SHARE_READ` 開啟 `in-use.lock`，
+  安裝者以不共用的方式開啟來測試是否有人在用。目錄內有開啟的控制代碼時無法改名，
+  所以清理時安裝者先關掉自己的控制代碼再改名，改名失敗就當作使用中。
+- `current.json` 以允許共用刪除的方式讀取。這未必足以讓安裝者在讀取當下完成
+  原子替換（`MoveFileExW`），所以寫入端會重試約半秒；實測若仍失敗，改用
+  `SetFileInformationByHandle` 搭配 `FILE_RENAME_FLAG_POSIX_SEMANTICS`。
+- 宿主行程（含 AppContainer）只用 `ActivePackage::Open`，它不寫任何東西；
+  `Installer` 只給 `ChiaKeySettings.exe` 用。設定程式是 C#，需要先在 `ChiaKeyCoreC`
+  加上對應的 C 介面。
+- 引擎載入已接上但未在 Windows 編譯：`DefaultPaths` 把
+  `%APPDATA%\ChiaKeyUpdates\LexiconV2` 填進 `RuntimePaths::lexiconPackageRoot`，
+  `Runtime::Create` 有可用套件就用、否則用原本的 `lexiconDatabasePath`；
+  `SharedRuntime` 每次刷新比對 `LexiconPackageState()`，套件換了就重建 runtime。
+  目前沒有任何東西會安裝套件，所以在下載與安裝接上之前行為與現在相同。
+  片語編輯器（`PhraseEditorExports.cpp`）仍拿 V1 詞庫路徑。
+- 測試裡的符號連結案例在沒有建立連結權限時會退化成「檔案不存在」，結果相同。

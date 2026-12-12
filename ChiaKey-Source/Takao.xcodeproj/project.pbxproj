@@ -249,6 +249,19 @@
 		6A4773150D5C607200C6C744 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 6A4772FD0D5C607200C6C744 /* main.mm */; };
 		6A4773170D5C607200C6C744 /* OpenVanillaController.mm in Sources */ = {isa = PBXBuildFile; fileRef = 6A4773010D5C607200C6C744 /* OpenVanillaController.mm */; };
 		6A4773180D5C607200C6C744 /* OpenVanillaLoader.mm in Sources */ = {isa = PBXBuildFile; fileRef = 6A4773030D5C607200C6C744 /* OpenVanillaLoader.mm */; };
+		CE00000000000000B16A0031 /* LexiconPackageManifest.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0041 /* LexiconPackageManifest.cpp */; };
+		CE00000000000000B16A0032 /* LexiconPackageSignature.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0042 /* LexiconPackageSignature.cpp */; };
+		CE00000000000000B16A0033 /* LexiconPackageStore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0043 /* LexiconPackageStore.cpp */; };
+		CE00000000000000ED170051 /* LexiconPackageManifest.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0041 /* LexiconPackageManifest.cpp */; };
+		CE00000000000000ED170052 /* LexiconPackageSignature.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0042 /* LexiconPackageSignature.cpp */; };
+		CE00000000000000ED170053 /* LexiconPackageStore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0043 /* LexiconPackageStore.cpp */; };
+		CE00000000000000ED170061 /* LexiconPackageManifest.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0041 /* LexiconPackageManifest.cpp */; };
+		CE00000000000000ED170062 /* LexiconPackageSignature.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0042 /* LexiconPackageSignature.cpp */; };
+		CE00000000000000ED170063 /* LexiconPackageStore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0043 /* LexiconPackageStore.cpp */; };
+		CE00000000000000ED170070 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D455A7FF106267A200CC2B47 /* Security.framework */; };
+		CE00000000000000B16A0034 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D455A7FF106267A200CC2B47 /* Security.framework */; };
+		CE00000000000000B16A0022 /* MJSRLexiconPairing.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0021 /* MJSRLexiconPairing.h */; };
+		CE00000000000000B16A0023 /* MJSRLexiconPairing.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0021 /* MJSRLexiconPairing.h */; };
 		6A47735B0D5C60D300C6C744 /* OpenVanilla.framework in CopyFiles */ = {isa = PBXBuildFile; fileRef = 6A476EE70D5C48CE00C6C744 /* OpenVanilla.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		6A47735C0D5C60D300C6C744 /* LFExtensions.framework in CopyFiles */ = {isa = PBXBuildFile; fileRef = 6A4771630D5C5E3900C6C744 /* LFExtensions.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		6A4773730D5C61E600C6C744 /* NSBezierPathAdditions.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A4771560D5C5DF400C6C744 /* NSBezierPathAdditions.h */; settings = {ATTRIBUTES = (Public, ); }; };
@@ -297,9 +310,13 @@
 		CE00000000000000000000C2 /* MJSRExportCipher.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000C1 /* MJSRExportCipher.h */; };
 		CE00000000000000000000D2 /* MJSRLearningCacheTables.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000D1 /* MJSRLearningCacheTables.h */; };
 		CE00000000000000000000F2 /* MJSRUserPhrasePrior.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000F1 /* MJSRUserPhrasePrior.h */; };
+		CE00000000000000B16A0012 /* MJSRLexiconParameters.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0011 /* MJSRLexiconParameters.h */; };
+		CE00000000000000B16A0002 /* BigramStore.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0001 /* BigramStore.h */; };
 		CE00000000000000000000C3 /* MJSRExportCipher.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000C1 /* MJSRExportCipher.h */; };
 		CE00000000000000000000D3 /* MJSRLearningCacheTables.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000D1 /* MJSRLearningCacheTables.h */; };
 		CE00000000000000000000F3 /* MJSRUserPhrasePrior.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000F1 /* MJSRUserPhrasePrior.h */; };
+		CE00000000000000B16A0013 /* MJSRLexiconParameters.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0011 /* MJSRLexiconParameters.h */; };
+		CE00000000000000B16A0003 /* BigramStore.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0001 /* BigramStore.h */; };
 		6AC80D921095CFAC00F0B8F0 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6AC80D901095CFAC00F0B8F0 /* InfoPlist.strings */; };
 		6AC80DD21095CFC600F0B8F0 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6AC80DD01095CFC600F0B8F0 /* InfoPlist.strings */; };
 		6AC898F70EB5FA2C009217C5 /* PackageMain.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6AC898D00EB5F9BC009217C5 /* PackageMain.cpp */; };
@@ -885,6 +902,13 @@
 		CE00000000000000000000C1 /* MJSRExportCipher.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MJSRExportCipher.h; sourceTree = "<group>"; };
 		CE00000000000000000000D1 /* MJSRLearningCacheTables.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MJSRLearningCacheTables.h; sourceTree = "<group>"; };
 		CE00000000000000000000F1 /* MJSRUserPhrasePrior.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MJSRUserPhrasePrior.h; sourceTree = "<group>"; };
+		CE00000000000000B16A0011 /* MJSRLexiconParameters.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MJSRLexiconParameters.h; sourceTree = "<group>"; };
+		CE00000000000000B16A0041 /* LexiconPackageManifest.cpp */ = {isa = PBXFileReference; fileEncoding = 4; explicitFileType = sourcecode.cpp.objcpp; name = LexiconPackageManifest.cpp; path = "Frameworks/ChiaKeyCore/Source/LexiconPackageManifest.cpp"; sourceTree = "<group>"; };
+		CE00000000000000B16A0042 /* LexiconPackageSignature.cpp */ = {isa = PBXFileReference; fileEncoding = 4; explicitFileType = sourcecode.cpp.objcpp; name = LexiconPackageSignature.cpp; path = "Frameworks/ChiaKeyCore/Source/LexiconPackageSignature.cpp"; sourceTree = "<group>"; };
+		CE00000000000000B16A0043 /* LexiconPackageStore.cpp */ = {isa = PBXFileReference; fileEncoding = 4; explicitFileType = sourcecode.cpp.objcpp; name = LexiconPackageStore.cpp; path = "Frameworks/ChiaKeyCore/Source/LexiconPackageStore.cpp"; sourceTree = "<group>"; };
+		CE00000000000000B16A0044 /* LexiconPackage.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = LexiconPackage.h; path = "Frameworks/ChiaKeyCore/Headers/ChiaKeyCore/LexiconPackage.h"; sourceTree = "<group>"; };
+		CE00000000000000B16A0021 /* MJSRLexiconPairing.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MJSRLexiconPairing.h; sourceTree = "<group>"; };
+		CE00000000000000B16A0001 /* BigramStore.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = BigramStore.h; sourceTree = "<group>"; };
 		6A428A9F0D741BC600ABCDA1 /* BPMFUserPhraseHelper.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = BPMFUserPhraseHelper.cpp; sourceTree = "<group>"; };
 		6A476EE70D5C48CE00C6C744 /* OpenVanilla.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = OpenVanilla.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		6A476EE90D5C48CE00C6C744 /* OpenVanilla-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "OpenVanilla-Info.plist"; sourceTree = "<group>"; };
@@ -1386,6 +1410,7 @@
 				6A47737B0D5C621400C6C744 /* InputMethodKit.framework in Frameworks */,
 				6A7E65870E1BB3600071ED92 /* libSystem.B.tbd in Frameworks */,
 				5B3CE69429914F7800641F53 /* libsqlite3.tbd in Frameworks */,
+				CE00000000000000B16A0034 /* Security.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1480,6 +1505,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CE00000000000000000000BC /* Contacts.framework in Frameworks */,
+				CE00000000000000ED170070 /* Security.framework in Frameworks */,
 				CE00000000000000000000A4 /* libsqlite3.tbd in Frameworks */,
 				CE00000000000000000000B1 /* libFormosa.a in Frameworks */,
 			);
@@ -1572,6 +1598,9 @@
 				CE00000000000000000000C1 /* MJSRExportCipher.h */,
 				CE00000000000000000000D1 /* MJSRLearningCacheTables.h */,
 				CE00000000000000000000F1 /* MJSRUserPhrasePrior.h */,
+				CE00000000000000B16A0011 /* MJSRLexiconParameters.h */,
+				CE00000000000000B16A0021 /* MJSRLexiconPairing.h */,
+				CE00000000000000B16A0001 /* BigramStore.h */,
 				6A2D56180D5D88AD00E710D6 /* MandarinAlias.h */,
 				6A2D56190D5D88AD00E710D6 /* Manjusri.h */,
 				6A2D561A0D5D88AD00E710D6 /* Node.h */,
@@ -2269,6 +2298,10 @@
 				6A4773010D5C607200C6C744 /* OpenVanillaController.mm */,
 				6A4773020D5C607200C6C744 /* OpenVanillaLoader.h */,
 				6A4773030D5C607200C6C744 /* OpenVanillaLoader.mm */,
+				CE00000000000000B16A0041 /* LexiconPackageManifest.cpp */,
+				CE00000000000000B16A0042 /* LexiconPackageSignature.cpp */,
+				CE00000000000000B16A0043 /* LexiconPackageStore.cpp */,
+				CE00000000000000B16A0044 /* LexiconPackage.h */,
 				5BC0A0FF2C2F000100C0D3A1 /* CVCapsLockDelayOverride.h */,
 				5BC0A1002C2F000100C0D3A1 /* CVCapsLockDelayOverride.m */,
 				D4F7DB030D9B8D6500AA67B9 /* CVSendKey.h */,
@@ -2574,6 +2607,9 @@
 				CE00000000000000000000C2 /* MJSRExportCipher.h in Headers */,
 				CE00000000000000000000D2 /* MJSRLearningCacheTables.h in Headers */,
 				CE00000000000000000000F2 /* MJSRUserPhrasePrior.h in Headers */,
+				CE00000000000000B16A0012 /* MJSRLexiconParameters.h in Headers */,
+				CE00000000000000B16A0022 /* MJSRLexiconPairing.h in Headers */,
+				CE00000000000000B16A0002 /* BigramStore.h in Headers */,
 				6A2D56200D5D88AD00E710D6 /* Graph.h in Headers */,
 				6A2D56210D5D88AD00E710D6 /* LanguageModel.h in Headers */,
 				6A2D56220D5D88AD00E710D6 /* MandarinAlias.h in Headers */,
@@ -2779,6 +2815,9 @@
 				CE00000000000000000000C3 /* MJSRExportCipher.h in Headers */,
 				CE00000000000000000000D3 /* MJSRLearningCacheTables.h in Headers */,
 				CE00000000000000000000F3 /* MJSRUserPhrasePrior.h in Headers */,
+				CE00000000000000B16A0013 /* MJSRLexiconParameters.h in Headers */,
+				CE00000000000000B16A0023 /* MJSRLexiconPairing.h in Headers */,
+				CE00000000000000B16A0003 /* BigramStore.h in Headers */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3652,6 +3691,9 @@
 				6A4773150D5C607200C6C744 /* main.mm in Sources */,
 				6A4773170D5C607200C6C744 /* OpenVanillaController.mm in Sources */,
 				6A4773180D5C607200C6C744 /* OpenVanillaLoader.mm in Sources */,
+				CE00000000000000B16A0031 /* LexiconPackageManifest.cpp in Sources */,
+				CE00000000000000B16A0032 /* LexiconPackageSignature.cpp in Sources */,
+				CE00000000000000B16A0033 /* LexiconPackageStore.cpp in Sources */,
 				5BC0A1012C2F000100C0D3A1 /* CVCapsLockDelayOverride.m in Sources */,
 				D479FDB40D60506200B33AA2 /* CVToolTipController.m in Sources */,
 				D4F7A56D0D82E699004AFC38 /* CVSearchController.m in Sources */,
@@ -3787,6 +3829,9 @@
 				D42B09F10EBDD36900AB5B7A /* PEPhraseTableView.m in Sources */,
 				D42B09F20EBDD36900AB5B7A /* PEController.m in Sources */,
 				CE00000000000000000000A3 /* PEUserPhraseStore.mm in Sources */,
+				CE00000000000000ED170051 /* LexiconPackageManifest.cpp in Sources */,
+				CE00000000000000ED170052 /* LexiconPackageSignature.cpp in Sources */,
+				CE00000000000000ED170053 /* LexiconPackageStore.cpp in Sources */,
 				D42B09F30EBDD36900AB5B7A /* main.m in Sources */,
 				D42B09F40EBDD36900AB5B7A /* PESettingTableView.m in Sources */,
 				D47D76000ED0409400386753 /* PEDialogWindow.m in Sources */,
@@ -3800,6 +3845,9 @@
 			files = (
 				D47D5E550D5EDDC40093524C /* main.m in Sources */,
 				CE00000000000000000000B6 /* PEUserPhraseStore.mm in Sources */,
+				CE00000000000000ED170061 /* LexiconPackageManifest.cpp in Sources */,
+				CE00000000000000ED170062 /* LexiconPackageSignature.cpp in Sources */,
+				CE00000000000000ED170063 /* LexiconPackageStore.cpp in Sources */,
 				D47D5E560D5EDDC40093524C /* TakaoCangjie.m in Sources */,
 				CK01CIN0000000000000003 /* TakaoCINTable.m in Sources */,
 				D47D5E570D5EDDC40093524C /* TakaoGeneric.m in Sources */,
@@ -4709,6 +4757,10 @@
 					OV_USE_SQLITE,
 				);
 				GCC_VERSION = "";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Frameworks/ChiaKeyCore/Headers",
+				);
 				INFOPLIST_FILE = "Loaders/OSX-IMK/Takao-Info.plist";
 				INSTALL_PATH = "$(HOME)/Applications";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
@@ -4750,6 +4802,10 @@
 					OV_USE_SQLITE,
 				);
 				GCC_VERSION = "";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Frameworks/ChiaKeyCore/Headers",
+				);
 				INFOPLIST_FILE = "Loaders/OSX-IMK/Takao-Info.plist";
 				INSTALL_PATH = "$(HOME)/Applications";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
@@ -5264,6 +5320,10 @@
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = "$(SYSTEM_LIBRARY_DIR)/Frameworks/AppKit.framework/Headers/AppKit.h";
 				GCC_VERSION = "";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Frameworks/HeaderShims",
+				);
 				INFOPLIST_FILE = Utilities/PhraseEditor/OSX/Info.plist;
 				INSTALL_PATH = "$(HOME)/Applications";
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
@@ -5295,6 +5355,10 @@
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = "$(SYSTEM_LIBRARY_DIR)/Frameworks/AppKit.framework/Headers/AppKit.h";
 				GCC_VERSION = "";
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Frameworks/HeaderShims",
+				);
 				INFOPLIST_FILE = Utilities/PhraseEditor/OSX/Info.plist;
 				INSTALL_PATH = "$(HOME)/Applications";
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
@@ -5332,6 +5396,7 @@
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"$(SRCROOT)/Utilities/Updater/OSX\"",
+					"$(SRCROOT)/Frameworks/HeaderShims",
 				);
 				INFOPLIST_FILE = PreferenceApplications/OSX/Info.plist;
 				INSTALL_PATH = "$(HOME)/Applications";
@@ -5370,6 +5435,7 @@
 				HEADER_SEARCH_PATHS = (
 					"$(inherited)",
 					"\"$(SRCROOT)/Utilities/Updater/OSX\"",
+					"$(SRCROOT)/Frameworks/HeaderShims",
 				);
 				INFOPLIST_FILE = PreferenceApplications/OSX/Info.plist;
 				INSTALL_PATH = "$(HOME)/Applications";

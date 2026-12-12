@@ -29,6 +29,12 @@
 #ifndef OVIMTraditionalMandarin_h
 #define OVIMTraditionalMandarin_h
 
+// the module reads the lexicon and learning tables; Xcode builds it without
+// the flag, as it does Smart Mandarin
+#ifndef OV_USE_SQLITE
+#define OV_USE_SQLITE
+#endif
+
 #if defined(__APPLE__)
 #include <OpenVanilla/OpenVanilla.h>
 #else
@@ -110,6 +116,12 @@ class OVIMTraditionalMandarin : public OVInputMethod {
   OVKeyValueDataTableInterface* m_punctuationTable;
   OVKeyValueDataTableInterface* m_BPMFTable;
   bool m_useStandardLayoutQueryString;
+
+  // Smart Mandarin attaches the learning database to the lexicon only once it
+  // is loaded; a session that only uses this module opens it here instead.
+  OVSQLiteConnection* userPhraseConnection();
+  string m_userPhrasePath;
+  OVSQLiteConnection* m_userPhrases;
 
  protected:
   // configurable items

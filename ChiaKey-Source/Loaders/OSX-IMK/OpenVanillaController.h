@@ -45,6 +45,9 @@ using namespace OpenVanilla;
   BOOL _updateCommitStringBeforeCommit;
 }
 + (void)setActiveContext:(OpenVanillaController*)context sender:(id)sender;
+// YES while the active client has text a reload would drop.
++ (BOOL)compositionInProgress;
++ (NSTimeInterval)secondsSinceLastKeyEvent;
 // Screen rect of the line being typed on, or NSZeroRect when unavailable.
 + (NSRect)currentCaretLineRect;
 #pragma mark Send string to client.

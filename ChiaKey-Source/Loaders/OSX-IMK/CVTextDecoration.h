@@ -48,4 +48,18 @@
 + (NSImage *)imageWithACharacterInARoundedRectangle:(NSString *)character
                                          foreground:(NSColor *)foregroundColor
                                          background:(NSColor *)backgroundColor;
+// Badge side length that keeps the key in proportion to candidate text.
++ (CGFloat)keyImageSizeForFontSize:(CGFloat)fontSize;
++ (NSImage *)imageWithACharacterInACircle:(NSString *)character
+                               foreground:(NSColor *)foregroundColor
+                               background:(NSColor *)backgroundColor
+                                     size:(CGFloat)size;
++ (NSImage *)imageWithACharacterInARectangle:(NSString *)character
+                                  foreground:(NSColor *)foregroundColor
+                                  background:(NSColor *)backgroundColor
+                                        size:(CGFloat)size;
++ (NSImage *)imageWithACharacterInARoundedRectangle:(NSString *)character
+                                         foreground:(NSColor *)foregroundColor
+                                         background:(NSColor *)backgroundColor
+                                               size:(CGFloat)size;
 @end

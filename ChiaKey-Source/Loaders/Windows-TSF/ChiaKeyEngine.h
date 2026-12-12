@@ -158,6 +158,12 @@ std::string DesktopWritablePath();
 
 // for tests; must run before the first session
 bool InitializeRuntime(const ChiaKey::RuntimePaths& paths, std::string* errorMessage);
+// for tests: whether the process holds a runtime right now
+bool RuntimeLoaded();
+// for tests: how long a runtime outlives its last session (30 s otherwise)
+void SetRuntimeReleaseDelayForTests(unsigned milliseconds);
+// for tests: runtimes this process has opened so far
+unsigned RuntimesOpenedForTests();
 
 std::string CurrentInputMethod();
 bool SelectInputMethod(const std::string& identifier);
@@ -169,6 +175,8 @@ public:
 
     EngineSession(const EngineSession&) = delete;
     EngineSession& operator=(const EngineSession&) = delete;
+    // the last session in the process lets the shared runtime go (SessionEnded)
+    ~EngineSession();
 
     bool ready() const noexcept { return engine_ != nullptr; }
     bool hasComposition() const;

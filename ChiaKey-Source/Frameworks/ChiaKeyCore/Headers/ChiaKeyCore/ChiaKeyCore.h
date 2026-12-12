@@ -40,6 +40,13 @@ struct RuntimePaths {
   // user data: learning DB, user phrases, and the core's own preference plists
   std::string writablePath;
   std::string lexiconDatabasePath;
+  // Optional: the LexiconV2 directory. A usable package installed there is
+  // loaded instead of lexiconDatabasePath, which stays the fallback.
+  std::string lexiconPackageRoot;
+  // For an installer's probes only: the lexicon.db of a package that is not
+  // installed yet. Loaded as a package with no fallback and no in-use lock;
+  // lexiconDatabasePath and lexiconPackageRoot are then ignored.
+  std::string stagedPackageLexiconPath;
 };
 
 using EnginePaths = RuntimePaths;
@@ -59,6 +66,8 @@ struct EngineConfig {
   bool shiftKeyAlwaysCommitUppercaseCharacters = false;
   // ` then a punctuation key types its full-width form, as in MS New Phonetic
   bool backtickPunctuationPrefix = false;
+  // picks stop teaching Smart Mandarin; what it already learned still applies
+  bool learningPaused = false;
   std::size_t composingTextBufferSize = 20;
 };
 
@@ -162,6 +171,20 @@ class Runtime : public std::enable_shared_from_this<Runtime> {
   std::vector<SymbolCategory> symbolCategories() const;
   // UserCannedMessages.txt, created with its header line if missing
   std::string userCannedMessagesPath() const;
+
+  // The V2 package in use (its directory name), empty on the V1 lexicon.
+  std::string lexiconPackageName() const;
+  // manifest version of that package, empty on the V1 lexicon
+  std::string lexiconPackageVersion() const;
+
+  // Learning Smart Mandarin holds that no save has written yet: an editor
+  // session or a busy database put the save off, and the next one writes it.
+  // Ending the runtime now would lose it, so a host that lets an unused
+  // runtime go keeps this one until this turns false.
+  bool hasUnsavedLearning() const;
+  // Tries that save now, as ending the runtime would; true once nothing is
+  // left unsaved, so ending it loses nothing.
+  bool saveLearning();
 
   // For when a phrase editor has changed the user database (its dirty flag
   // moved): drops what Smart Mandarin cached and reads the user tables again.

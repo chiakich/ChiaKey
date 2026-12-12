@@ -30,6 +30,9 @@
   @"org.chiakey.inputmethod.ReloadRequested"
 #define ChiaKeyModuleBlacklistDidChangeNotification \
   @"org.chiakey.inputmethod.ModuleBlacklistDidChange"
+// Installer -> IME: LexiconV2 current.json may name another package
+#define ChiaKeyLexiconPackageDidChangeNotification \
+  @"org.chiakey.inputmethod.LexiconPackageDidChange"
 // IME -> observers: the status file has been rewritten
 #define ChiaKeyServiceStatusDidUpdateNotification \
   @"org.chiakey.inputmethod.ServiceStatusDidUpdate"

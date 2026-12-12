@@ -12,7 +12,7 @@
 #include <Cocoa/Cocoa.h>
 #include <CoreFoundation/CoreFoundation.h>
 
-#include <set>
+#include <vector>
 
 namespace OpenVanilla {
 using namespace std;
@@ -33,7 +33,9 @@ class CVEncodingService : public OVEncodingService {
                                                    const string& text);
 
  protected:
-  set<UTF32Char> m_systemFontUnsupportedCharacters;
+  // One bit per code point below 0x30000: a std::set of the unsupported ones
+  // held about 166,000 nodes, 5 MB of the input method's heap.
+  vector<bool> m_systemFontSupportedCharacters;
 };
 
 };  // namespace OpenVanilla

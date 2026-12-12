@@ -28,7 +28,7 @@
 #ifndef OVFileHelper_h
 #define OVFileHelper_h
 
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__linux__)
 #include <dirent.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -129,8 +129,10 @@ class OVFileTimestamp {
   OVFileTimestamp(__darwin_time_t timestamp = 0, long subtimestamp = 0)
 #elif defined(WIN32)
   OVFileTimestamp(time_t timestamp = 0, time_t subtimestamp = 0)
+#elif defined(__linux__)
+  OVFileTimestamp(time_t timestamp = 0, long subtimestamp = 0)
 #else
-#error We don't know about Linux yet, sorry.
+#error We don't know about this platform yet, sorry.
 #endif
       : m_timestamp(timestamp), m_subtimestamp(subtimestamp) {
   }
@@ -141,6 +143,9 @@ class OVFileTimestamp {
 #elif defined(WIN32)
   time_t timestamp() const { return m_timestamp; }
   time_t subtimestamp() const { return m_subtimestamp; }
+#elif defined(__linux__)
+  time_t timestamp() const { return m_timestamp; }
+  long subtimestamp() const { return m_subtimestamp; }
 #endif
 
   OVFileTimestamp(const OVFileTimestamp& timestamp)
@@ -182,8 +187,11 @@ class OVFileTimestamp {
 #elif defined(WIN32)
   time_t m_timestamp;
   time_t m_subtimestamp;
+#elif defined(__linux__)
+  time_t m_timestamp;
+  long m_subtimestamp;
 #else
-#error We don't know about Linux yet, sorry.
+#error We don't know about this platform yet, sorry.
 #endif
 };
 
@@ -355,8 +363,13 @@ class OVPathHelper {
       timestamp = OVFileTimestamp(static_cast<time_t>(unixTicks / 10000000ULL),
                                   static_cast<time_t>(unixTicks % 10000000ULL));
     }
+#elif defined(__linux__)
+    struct stat buf;
+    if (!stat(path.c_str(), &buf)) {
+      timestamp = OVFileTimestamp(buf.st_mtim.tv_sec, buf.st_mtim.tv_nsec);
+    }
 #else
-#error Sorry, no idea for Linux yet.
+#error Sorry, no idea for this platform yet.
 #endif
     return timestamp;
   }

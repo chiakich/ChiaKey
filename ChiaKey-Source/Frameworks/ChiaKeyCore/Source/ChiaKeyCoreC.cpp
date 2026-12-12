@@ -134,6 +134,7 @@ ChiaKey::EngineConfig CopyConfig(const CKC_EngineConfig* config) {
   }
   result.expandableCandidatePanel = config->expandable_candidate_panel != 0;
   result.backtickPunctuationPrefix = config->backtick_punctuation_prefix != 0;
+  result.learningPaused = config->learning_paused != 0;
   return result;
 }
 
@@ -193,6 +194,7 @@ CKC_EngineConfig CKC_EngineConfigDefault(void) {
   config.composing_text_buffer_size = 20;
   config.expandable_candidate_panel = 1;
   config.backtick_punctuation_prefix = 0;
+  config.learning_paused = 0;
   return config;
 }
 

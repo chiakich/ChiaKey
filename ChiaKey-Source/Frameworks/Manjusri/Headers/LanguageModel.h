@@ -19,7 +19,10 @@ file for terms.
 #include <string>
 #include <vector>
 
+#include "BigramStore.h"
 #include "MJSRLearningCacheTables.h"
+#include "MJSRLexiconPairing.h"
+#include "MJSRLexiconParameters.h"
 #include "MJSRUserPhrasePrior.h"
 #include "OVDependency.h"
 #include "STLDependency.h"
@@ -480,6 +483,18 @@ class LanguageModel {
 
   virtual const BigramVector findBigrams(const string& queryString,
                                          StringFilter* filter = 0);
+  // The two readings kept apart: a store is keyed by reading, and the combined
+  // query string cannot be split back because some readings end in a space.
+  virtual const BigramVector findBigramsForReadings(
+      const string& previousReading, const string& currentReading,
+      StringFilter* filter = 0);
+  // Once a store is open the lexicon's bigrams table is no longer consulted.
+  virtual bool openBigramStore(const string& path, string* error = 0);
+  virtual bool hasBigramStore() const { return m_bigramStore.isOpen(); }
+  // Opens bigrams.ckb beside a V2 lexicon and checks the two were built
+  // together. False for a V1 lexicon, which keeps its bigrams in SQLite.
+  virtual bool openPairedBigramStore(string* error = 0);
+  const LexiconParameters& lexiconParameters() const { return m_parameters; }
   virtual const UnigramVector findUnigrams(const string& queryString,
                                            bool withExternalData = true,
                                            StringFilter* filter = 0);
@@ -511,6 +526,7 @@ class LanguageModel {
   virtual void resetQueryCount();
   virtual size_t queryCount();
   virtual size_t cachedQueryCount();
+  OVSQLiteConnection* connection() { return m_connection; }
 
   virtual void flushCache();
   // False when nothing was discarded, so the caller can avoid telling the user
@@ -523,6 +539,32 @@ class LanguageModel {
   // already-correct lexicon answer by 22% while still needing fewer manual
   // selections than trusting it unconditionally.
   static const size_t c_overrideGeneralizationContexts = 3;
+  static const int c_lexiconCachePages = 200;
+
+  // Contexts a one-syllable reading needs before its override generalises:
+  // homophones are many there, and at 3 刪 beat 山 and 聲 beat 生 everywhere.
+  // Measured on the user's LINE corpus (replay one half, evaluate the other,
+  // both ways): at 5, manual selections drop on both passes (2483 -> 2422,
+  // 768 -> 687) and held-out exact rises (10040 -> 10058). Tunable for
+  // Scripts/eval-walker-goldset.sh --single-syllable-generalization.
+  static size_t& SingleSyllableGeneralizationContexts() {
+    static size_t contexts = 5;
+    return contexts;
+  }
+  // The context a sentence-start pick is kept under: BOS plus the reading
+  // after the picked span (EOS when the span ends the input). The start of a
+  // sentence alone says nothing about what is typed, so one 我再 picked there
+  // turned every sentence-initial 我在 into 我再. Plain BOS rows from earlier
+  // builds no longer match anything.
+  const string sentenceStartContext(const string& nextQString) {
+    return BOSQueryString() + nextQString;
+  }
+  static size_t BreadthCap() {
+    const size_t single = SingleSyllableGeneralizationContexts();
+    return single > c_overrideGeneralizationContexts
+               ? single
+               : (size_t)c_overrideGeneralizationContexts;
+  }
 
   // What a learned bigram is worth, as an explicit decision rather than a
   // side effect. This used to come from cachedMaxUnigramProbability(), which on
@@ -550,6 +592,11 @@ class LanguageModel {
 
   virtual double learnedBigramScore(size_t selectionCount);
 
+  // Stops picks from writing to (or retracting from) the learning stores; what
+  // is already learned keeps applying, and explicit phrase adds still work.
+  void setLearningPaused(bool paused) { m_learningPaused = paused; }
+  bool learningPaused() const { return m_learningPaused; }
+
   // @in-research: the candidate-selection cache
   virtual void cacheOverrideSelection(const string& qstring,
                                       const string& current);
@@ -566,7 +613,9 @@ class LanguageModel {
                                             const string& qstring);
   virtual const string fetchCachedContextOverrideSelection(
       const string& previousQString, const string& qstring);
-  virtual bool overrideGeneralizesAcrossContexts(const string& qstring);
+  // syllables: the reading's length, 0 when unknown
+  virtual bool overrideGeneralizesAcrossContexts(const string& qstring,
+                                                 size_t syllables = 0);
 
   virtual void cacheUserBigram(const string& combinedQueryString,
                                const string& previous, const string& current);
@@ -583,6 +632,10 @@ class LanguageModel {
   virtual void saveUserCandidateOverrideCache(bool useTransaction = true);
   virtual bool saveUserBigramCacheAndCandidateOverrideCache(
       bool useTransaction = true, bool forced = false);
+  // Learning no save has written yet: the stores keep it until one lands,
+  // which an editor session or a busy database can put off. Whoever would
+  // drop the model while it still holds some has to keep it instead.
+  bool hasUnsavedLearning();
 
   // Emit the pending changes without touching the stores' dirty state, and stop
   // at the first statement that fails. Only whoever owns the transaction can
@@ -651,7 +704,11 @@ class LanguageModel {
 
   static const string BreadthContextKey(const string& previousQString,
                                         const string& qstring) {
-    return qstring + "\t" + previousQString;
+    // every sentence start is one context, whatever reading follows it
+    return qstring + "\t" +
+           (previousQString.size() && previousQString[0] == '!'
+                ? string("!")
+                : previousQString);
   }
 
   virtual bool breadthContextCounted(const string& contextKey);
@@ -664,6 +721,7 @@ class LanguageModel {
   bool m_cfgCombineBigramQueryString;
   bool m_cfgUseUserBigramCache;
   bool m_cfgUseUserCandidateOverrideCache;
+  bool m_learningPaused = false;
 
   OVSQLiteStatementRef m_selectBigram;
   OVSQLiteStatementRef m_selectUnigram;
@@ -671,6 +729,10 @@ class LanguageModel {
 
   double m_maxUnigramProbability;
   double m_userPhrasePriorProbability;
+  LexiconParameters m_parameters;
+
+  // user_unigrams columns as the walker should see them
+  string userUnigramColumns() const;
 
   Unigram m_UNK;
   Unigram m_BOS;
@@ -685,6 +747,12 @@ class LanguageModel {
 
   DataCache<string, UnigramVector> m_unigramCache;
   DataCache<string, BigramVector> m_bigramCache;
+  BigramStore m_bigramStore;
+
+  virtual const BigramVector lookUpBigrams(const string& queryString,
+                                           const string* previousReading,
+                                           const string* currentReading,
+                                           StringFilter* filter);
 
   LearningStore<Bigram> m_userBigramCache;
   LearningStore<string> m_candidateOverrideCache;
@@ -897,8 +965,9 @@ inline void LanguageModel::MigrateUserLearningTables(
   // upgrade would leave them inert and throw away learning the user relies on.
   // Crediting them at the gate is the opposite mistake: it exempts the whole
   // historical table from the check that stops one stray pick from overriding
-  // every context. One short of the gate does neither -- dormant on upgrade,
-  // and one confirmation restores the ones still wanted. The marker keeps this
+  // every context. One short of the multi-syllable gate does neither --
+  // dormant on upgrade, and one confirmation restores the ones still wanted
+  // (three for a single syllable, which needs five contexts). The marker keeps this
   // to a single migration; re-running it would promote entries for free.
   OVSQLiteStatementRef grandfathered = userDB->prepare(
       "SELECT 1 FROM user_learning_stats "
@@ -1225,6 +1294,14 @@ inline void LanguageModel::saveUserCandidateOverrideCache(bool useTransaction) {
   noteUserLearningWritten();
 }
 
+inline bool LanguageModel::hasUnsavedLearning() {
+  return m_userBigramCache.hasPendingWrites() ||
+         m_candidateOverrideCache.hasPendingWrites() ||
+         m_contextOverrideCache.hasPendingWrites() ||
+         !m_dirtyContextBreadth.empty() || !m_pendingBreadthDeletes.empty() ||
+         !m_dirtyBreadthContexts.empty() || !m_pendingBreadthContextClears.empty();
+}
+
 inline bool LanguageModel::saveUserBigramCacheAndCandidateOverrideCache(
     bool useTransaction, bool forced) {
   if (!m_cfgUseUserCandidateOverrideCache) return false;
@@ -1244,12 +1321,7 @@ inline bool LanguageModel::saveUserBigramCacheAndCandidateOverrideCache(
   if (m_userCacheTimer.elapsedSeconds() < 3.5 && !forced) return false;
 
   // Writes are incremental now, so an idle save has nothing to do.
-  if (!m_userBigramCache.hasPendingWrites() &&
-      !m_candidateOverrideCache.hasPendingWrites() &&
-      !m_contextOverrideCache.hasPendingWrites() &&
-      m_dirtyContextBreadth.empty() && m_pendingBreadthDeletes.empty() &&
-      m_dirtyBreadthContexts.empty() && m_pendingBreadthContextClears.empty())
-    return false;
+  if (!hasUnsavedLearning()) return false;
 
   m_userCacheTimer.start();
 
@@ -1301,7 +1373,7 @@ inline double LanguageModel::learnedBigramScore(size_t selectionCount) {
 inline void LanguageModel::cacheUserBigram(const string& combinedQueryString,
                                            const string& previous,
                                            const string& current) {
-  if (m_cfgUseUserBigramCache) {
+  if (m_cfgUseUserBigramCache && !m_learningPaused) {
     m_userBigramCache.learn(combinedQueryString,
                             Bigram(combinedQueryString, previous, current,
                                    cachedMaxUnigramProbability()));
@@ -1310,13 +1382,13 @@ inline void LanguageModel::cacheUserBigram(const string& combinedQueryString,
 
 inline void LanguageModel::cacheOverrideSelection(const string& qstring,
                                                   const string& current) {
-  if (m_cfgUseUserCandidateOverrideCache) {
+  if (m_cfgUseUserCandidateOverrideCache && !m_learningPaused) {
     m_candidateOverrideCache.learn(qstring, current);
   }
 }
 
 inline void LanguageModel::removeCachedSelection(const string& qstring) {
-  if (!m_cfgUseUserCandidateOverrideCache) return;
+  if (!m_cfgUseUserCandidateOverrideCache || m_learningPaused) return;
 
   m_candidateOverrideCache.remove(qstring);
 
@@ -1353,7 +1425,7 @@ inline const string LanguageModel::fetchCachedOverrideSelection(
 inline void LanguageModel::cacheContextOverrideSelection(
     const string& previousQString, const string& qstring,
     const string& current) {
-  if (!m_cfgUseUserCandidateOverrideCache) return;
+  if (!m_cfgUseUserCandidateOverrideCache || m_learningPaused) return;
 
   const string key = combineBigramQueryString(previousQString, qstring);
   const string contextKey = BreadthContextKey(previousQString, qstring);
@@ -1371,9 +1443,10 @@ inline void LanguageModel::cacheContextOverrideSelection(
 
   if (isNewContext) {
     size_t& breadth = m_overrideContextBreadth[qstring];
-    // Beyond the generalization gate the count means nothing more; capping it
-    // also caps how many counted pairs one reading ever stores.
-    if (breadth < c_overrideGeneralizationContexts) {
+    // Beyond the highest generalization gate the count means nothing more;
+    // capping it also caps how many counted pairs one reading ever stores.
+    // The syllable count is not known here, so every reading counts to it.
+    if (breadth < BreadthCap()) {
       breadth++;
       m_dirtyContextBreadth.insert(qstring);
       m_dirtyBreadthContexts.insert(contextKey);
@@ -1399,7 +1472,7 @@ inline bool LanguageModel::breadthContextCounted(const string& contextKey) {
 
 inline void LanguageModel::removeCachedContextSelection(
     const string& previousQString, const string& qstring) {
-  if (m_cfgUseUserCandidateOverrideCache)
+  if (m_cfgUseUserCandidateOverrideCache && !m_learningPaused)
     m_contextOverrideCache.remove(
         combineBigramQueryString(previousQString, qstring));
 }
@@ -1416,11 +1489,13 @@ inline const string LanguageModel::fetchCachedContextOverrideSelection(
 }
 
 inline bool LanguageModel::overrideGeneralizesAcrossContexts(
-    const string& qstring) {
+    const string& qstring, size_t syllables) {
   map<string, size_t>::iterator iter = m_overrideContextBreadth.find(qstring);
   if (iter == m_overrideContextBreadth.end()) return false;
 
-  return (*iter).second >= c_overrideGeneralizationContexts;
+  return (*iter).second >= (syllables == 1
+                                ? SingleSyllableGeneralizationContexts()
+                                : c_overrideGeneralizationContexts);
 }
 
 inline LanguageModel::LanguageModel(
@@ -1449,6 +1524,10 @@ inline LanguageModel::LanguageModel(
       m_candidateOverrideCache(overrideStoreCapacity),
       m_contextOverrideCache(overrideStoreCapacity * 2),
       m_unigramTableName("unigrams") {
+  // Every host process keeps its own cache of a file the OS already caches;
+  // the default 2000 pages cost 12-16 MB each, and 200 measured no slower.
+  m_connection->execute("PRAGMA main.cache_size = %d", c_lexiconCachePages);
+
   // see if table 'supplement.unigrams' exists
   OVSQLiteStatementRef supplementFind =
       m_connection->prepare("SELECT * FROM supplement.unigrams LIMIT 1");
@@ -1459,6 +1538,10 @@ inline LanguageModel::LanguageModel(
     while (supplementFind->step() == SQLITE_ROW)
       ;
   }
+
+  m_parameters = ReadLexiconParameters(m_connection->connection());
+  if (m_parameters.realProbabilities)
+    ProtectLexiconFromWrites(m_connection->connection());
 
   if (m_cfgUseUserTable)
     m_insertUserUnigram = m_connection->prepare(
@@ -1471,8 +1554,8 @@ inline LanguageModel::LanguageModel(
     selectUnigramCommand = "SELECT * FROM ";
     selectUnigramCommand += m_unigramTableName;
     selectUnigramCommand +=
-        " WHERE qstring = ? UNION SELECT * from userdb.user_unigrams WHERE "
-        "qstring = ?";
+        " WHERE qstring = ? UNION SELECT " + userUnigramColumns() +
+        " from userdb.user_unigrams WHERE qstring = ?";
     /* " ORDER BY probability DESC, current" */ /*, m_unigramTableName.c_str()
                                                  */
   } else {
@@ -1509,10 +1592,59 @@ inline LanguageModel::~LanguageModel() {
   if (m_ownsDBConnection) delete m_connection;
 }
 
+inline bool LanguageModel::openBigramStore(const string& path, string* error) {
+  const bool opened = m_bigramStore.open(path, error);
+  m_bigramCache.flush();
+  return opened;
+}
+
+inline bool LanguageModel::openPairedBigramStore(string* error) {
+  if (!m_parameters.realProbabilities) return false;
+
+  if (!openBigramStore(PairedBigramStorePath(m_connection->filename()), error))
+    return false;
+
+  if (!BigramStoreBelongsToLexicon(m_connection->connection(), m_bigramStore)) {
+    m_bigramStore.close();
+    m_bigramCache.flush();
+    if (error) *error = "bigrams.ckb does not belong to this lexicon";
+    return false;
+  }
+  return true;
+}
+
+// A V2 lexicon is on a different scale from whatever the user database stored,
+// so its rows are read at the lexicon's own prior.
+inline string LanguageModel::userUnigramColumns() const {
+  if (!m_parameters.realProbabilities)
+    return "qstring, current, probability, backoff";
+  char* columns = sqlite3_mprintf("qstring, current, %.6f, %.6f",
+                                  m_parameters.userPhrasePrior,
+                                  m_parameters.backoffWeight);
+  const string result = columns ? columns : "";
+  sqlite3_free(columns);
+  return result;
+}
+
 inline const BigramVector LanguageModel::findBigrams(const string& queryString,
                                                      StringFilter* filter) {
+  return lookUpBigrams(queryString, 0, 0, filter);
+}
+
+inline const BigramVector LanguageModel::findBigramsForReadings(
+    const string& previousReading, const string& currentReading,
+    StringFilter* filter) {
+  return lookUpBigrams(
+      combineBigramQueryString(previousReading, currentReading),
+      &previousReading, &currentReading, filter);
+}
+
+inline const BigramVector LanguageModel::lookUpBigrams(
+    const string& queryString, const string* previousReading,
+    const string* currentReading, StringFilter* filter) {
   BigramVector results;
-  if (!m_selectBigram) return results;
+  const bool useStore = m_bigramStore.isOpen();
+  if (!useStore && !m_selectBigram) return results;
 
   // A learned bigram competes with the lexicon rather than replacing it. It
   // used to be returned alone, which made one selection final regardless of how
@@ -1540,15 +1672,28 @@ inline const BigramVector LanguageModel::findBigrams(const string& queryString,
 
   if (!haveLexiconResults) {
     m_queryCount++;
-    m_selectBigram->reset();
-    m_selectBigram->bindTextToColumn(queryString, 1);
+    if (useStore) {
+      // without the separate readings there is nothing to key the store by
+      if (previousReading && currentReading) {
+        vector<BigramStore::Row> rows;
+        m_bigramStore.lookup(*previousReading, *currentReading, rows);
+        for (vector<BigramStore::Row>::const_iterator riter = rows.begin();
+             riter != rows.end(); ++riter)
+          if (!filter || filter->shouldPass((*riter).current))
+            results.push_back(Bigram(queryString, (*riter).previous,
+                                     (*riter).current, (*riter).score));
+      }
+    } else {
+      m_selectBigram->reset();
+      m_selectBigram->bindTextToColumn(queryString, 1);
 
-    while (m_selectBigram->step() == SQLITE_ROW) {
-      const string previous = SafeColumnText(m_selectBigram.get(), 1);
-      const string current = SafeColumnText(m_selectBigram.get(), 2);
-      if (!filter || filter->shouldPass(current))
-        results.push_back(Bigram(queryString, previous, current,
-                                 m_selectBigram->doubleOfColumn(3)));
+      while (m_selectBigram->step() == SQLITE_ROW) {
+        const string previous = SafeColumnText(m_selectBigram.get(), 1);
+        const string current = SafeColumnText(m_selectBigram.get(), 2);
+        if (!filter || filter->shouldPass(current))
+          results.push_back(Bigram(queryString, previous, current,
+                                   m_selectBigram->doubleOfColumn(3)));
+      }
     }
 
     // Sort before caching, not after merging: what goes in the cache has to be
@@ -1619,12 +1764,12 @@ inline UnigramVector LanguageModel::findPhraseCompletions(
       m_unigramTableName +
       " WHERE qstring >= ?1 AND qstring < ?2 AND " + textMatch +
       "length(current) > length(?3) "
-      "AND length(current) <= 8" + predicatesSQL;
+      "AND length(current) <= ?4" + predicatesSQL;
   if (m_cfgUseUserTable) {
-    sql += " UNION SELECT qstring, current, probability, backoff FROM "
+    sql += " UNION SELECT " + userUnigramColumns() + " FROM "
         "userdb.user_unigrams WHERE qstring >= ?1 AND qstring < ?2 AND " +
         textMatch + "length(current) > length(?3) "
-        "AND length(current) <= 8" + predicatesSQL;
+        "AND length(current) <= ?4" + predicatesSQL;
   }
   sql += " ORDER BY probability DESC, current, qstring";
   OVSQLiteStatementRef statement = m_connection->prepare(sql.c_str());
@@ -1632,6 +1777,7 @@ inline UnigramVector LanguageModel::findPhraseCompletions(
   statement->bindTextToColumn(readingPrefix, 1);
   statement->bindTextToColumn(upper, 2);
   statement->bindTextToColumn(textPrefix, 3);
+  statement->bindIntToColumn((int)m_parameters.maxPhraseSyllables, 4);
   // For a fixed prefix, the composer identifies candidates by suffix (or
   // full text for partial readings), so duplicate texts share one slot.
   set<string> seen;
@@ -1822,12 +1968,15 @@ inline bool LanguageModel::addUserUnigram(const string& qstring,
 
   if (!m_insertUserUnigram) return false;
 
+  m_connection->endReadBatch();
   m_insertUserUnigram->reset();
   m_insertUserUnigram->bindTextToColumn(qstring, 1);
   m_insertUserUnigram->bindTextToColumn(current, 2);
   m_insertUserUnigram->bindDoubleToColumn(cachedUserPhrasePriorProbability(),
                                           3);
-  m_insertUserUnigram->bindDoubleToColumn(m_UNK.backoff, 4);
+  // The user database is shared with V1 engines, which read this as stored.
+  m_insertUserUnigram->bindDoubleToColumn(
+      m_parameters.realProbabilities ? 0.0 : m_UNK.backoff, 4);
   // Reporting success regardless let the IME tell the user a phrase was
   // added while the write had failed.
   const bool inserted = m_insertUserUnigram->step() == SQLITE_DONE;
@@ -1837,6 +1986,25 @@ inline bool LanguageModel::addUserUnigram(const string& qstring,
 
 inline double LanguageModel::cachedMaxUnigramProbability() {
   if (m_maxUnigramProbability != 0.0) return m_maxUnigramProbability;
+
+  // No index on probability, so this reads the whole table. Through the
+  // default 2000-page cache that held 8 MB at once on the first learned
+  // pick, the input method's peak footprint. A 16-page limit reads the same
+  // rows; the old limit is back before any lookup (the pages the scan
+  // evicted were evicted by the full-size scan too).
+  const size_t dot = m_unigramTableName.find('.');
+  const string schema =
+      dot == string::npos ? string() : m_unigramTableName.substr(0, dot + 1);
+  // prepared rather than execute()d, which would end a read batch
+  int cacheSize = 0;
+  OVSQLiteStatementRef pragma =
+      m_connection->prepare("PRAGMA %scache_size", schema.c_str());
+  if (pragma && pragma->step() == SQLITE_ROW) cacheSize = pragma->intOfColumn(0);
+  if (cacheSize > 0) {
+    pragma = m_connection->prepare("PRAGMA %scache_size = 16", schema.c_str());
+    if (pragma) pragma->step();
+  }
+  pragma = OVSQLiteStatementRef();
 
   string selectMaxCommand = "SELECT MAX(probability) from '";
   selectMaxCommand += m_unigramTableName;
@@ -1849,6 +2017,13 @@ inline double LanguageModel::cachedMaxUnigramProbability() {
       // cerr << "max probability: " << m_maxUnigramProbability << endl;
     }
   }
+  selectMax = OVSQLiteStatementRef();
+
+  if (cacheSize > 0) {
+    pragma = m_connection->prepare("PRAGMA %scache_size = %d", schema.c_str(),
+                                   cacheSize);
+    if (pragma) pragma->step();
+  }
 
   // make it non-zero
   if (m_maxUnigramProbability == 0.0) m_maxUnigramProbability = -0.0000001;
@@ -1857,6 +2032,7 @@ inline double LanguageModel::cachedMaxUnigramProbability() {
 }
 
 inline double LanguageModel::cachedUserPhrasePriorProbability() {
+  if (m_parameters.realProbabilities) return kFallbackUserPhrasePrior;
   if (m_userPhrasePriorProbability == 0.0)
     m_userPhrasePriorProbability = UserPhrasePriorProbability(
         m_connection->connection(), m_unigramTableName);
@@ -1865,6 +2041,12 @@ inline double LanguageModel::cachedUserPhrasePriorProbability() {
 
 inline bool LanguageModel::migrateUserPhrasePriors() {
   if (!m_cfgUseUserTable || userPhraseWritesSuspended()) return false;
+  // Stored values are never read under V2; leave them for a V1 engine to move.
+  if (m_parameters.realProbabilities) return false;
+  // Runs in every host process at startup, and the prior scans the lexicon.
+  if (!UserPhrasePriorsNeedMigration(m_connection->connection(),
+                                     "userdb.user_unigrams"))
+    return false;
   const bool migrated =
       MigrateUserPhrasePriors(m_connection->connection(), "userdb.user_unigrams",
                               cachedUserPhrasePriorProbability());

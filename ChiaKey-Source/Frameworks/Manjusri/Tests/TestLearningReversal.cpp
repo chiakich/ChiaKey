@@ -189,8 +189,9 @@ int main(int argc, char** argv) {
       lm.loadUserBigramCache();
       lm.loadUserCandidateOverrideCache();
 
-      // Three distinct preceding contexts (BOS, P, Q) reach the breadth the
-      // context-free override needs to apply everywhere.
+      // Three distinct preceding contexts (BOS, P, Q) reach the breadth a
+      // multi-syllable reading needs to generalise; this test only checks the
+      // stored breadth, which a single syllable like Z keeps counting to 5.
       Type(&lm, z, "RARE");
       Type(&lm, pz, "RARE");
       Type(&lm, qz, "RARE");

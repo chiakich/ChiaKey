@@ -13,23 +13,23 @@ namespace {
 
 constexpr wchar_t kCandidateWindowClass[] = L"ChiaKey.TSF.CandidateWindow";
 
-// BICandidateForm's color schema; the rest follows the user's settings
+// BICandidateForm's color schema; the greys around the candidates follow the background
+// (CandidateStyle) and the rest the user's settings
 constexpr COLORREF kBorderColor = RGB(149, 149, 149);
 constexpr COLORREF kHighlightForegroundColor = RGB(255, 255, 255);
-constexpr COLORREF kIndicatorColor = RGB(183, 183, 183);
-constexpr COLORREF kKeyBackgroundColor = RGB(154, 154, 154);
-constexpr COLORREF kKeyHighlightBackgroundColor = RGB(234, 209, 239);
-constexpr COLORREF kKeyForegroundColor = RGB(80, 80, 80);
 
 // BICandidateForm's layout, in 96-DPI pixels
 constexpr int kBorderWidth = 2;
 constexpr int kHeaderHeight = 20;
 constexpr int kKeyLeft = 10;
+// the smallest key badge, BICandidateForm's; larger fonts make larger badges
 constexpr int kKeySize = 12;
-constexpr int kTextLeft = 30;
+// room around a key's number inside its badge, and between the badge and the text
+constexpr int kKeyPadding = 4;
+constexpr int kKeyTextGap = 8;
 constexpr int kMinimumWidth = 50;
-constexpr int kWidthPadding = 50;
-constexpr int kArrowLeft = 12;
+// room right of the longest candidate
+constexpr int kTextRightPadding = 20;
 constexpr int kArrowTop = 6;
 constexpr int kArrowSize = 8;
 constexpr int kIndicatorRightMargin = 5;
@@ -125,6 +125,15 @@ int CandidateWindow::scale(int value) const {
     return MulDiv(value, static_cast<int>(dpi_), USER_DEFAULT_SCREEN_DPI);
 }
 
+int CandidateWindow::textLeft() const {
+    return scale(kKeyLeft) + keyWidth_ + scale(kKeyTextGap);
+}
+
+int CandidateWindow::arrowLeft() const {
+    // centered over the key badges
+    return scale(kKeyLeft) + (keyWidth_ - scale(kArrowSize)) / 2;
+}
+
 bool CandidateWindow::ensureWindowClass() {
     std::call_once(g_windowClassOnce, [] {
         WNDCLASSEXW windowClass{};
@@ -160,7 +169,8 @@ void CandidateWindow::updateFonts(UINT dpi) {
     dpi_ = dpi;
     fontPoints_ = candidateFontSize_;
     candidateFont_ = MakeFont(L"Microsoft JhengHei", fontPoints_, FW_BOLD, dpi);
-    keyFont_ = MakeFont(L"Arial", 8, FW_BOLD, dpi);
+    // the key numbers are as large as the candidates
+    keyFont_ = MakeFont(L"Arial", fontPoints_, FW_BOLD, dpi);
     indicatorFont_ = MakeFont(L"Arial", 7, FW_BOLD, dpi);
     hintFont_ = MakeFont(L"Microsoft JhengHei", 9, FW_NORMAL, dpi);
 
@@ -168,9 +178,17 @@ void CandidateWindow::updateFonts(UINT dpi) {
     HGDIOBJ old = SelectObject(dc, candidateFont_);
     TEXTMETRICW metrics{};
     GetTextMetricsW(dc, &metrics);
+    SelectObject(dc, keyFont_);
+    TEXTMETRICW keyMetrics{};
+    GetTextMetricsW(dc, &keyMetrics);
     SelectObject(dc, old);
     ReleaseDC(window_, dc);
     rowHeight_ = metrics.tmHeight + scale(4);
+    // a badge around the digits' height; at BICandidateForm's 8-point keys that is its 12 pixels
+    const int digitHeight = keyMetrics.tmAscent - keyMetrics.tmInternalLeading;
+    keyHeight_ = std::clamp(digitHeight + scale(kKeyPadding), scale(kKeySize),
+                            std::max(scale(kKeySize), rowHeight_ - scale(2)));
+    keyWidth_ = keyHeight_;
 }
 
 SIZE CandidateWindow::measure() {
@@ -178,6 +196,11 @@ SIZE CandidateWindow::measure() {
     SIZE size{};
     candidateRects_.clear();
     rectIndexes_.clear();
+    // square unless a key is wider than its digits, a letter key such as W say
+    keyWidth_ = keyHeight_;
+    for (const EngineCandidate& candidate : candidates_)
+        keyWidth_ = std::max(keyWidth_, TextWidth(dc, keyFont_, candidate.selectionKey) +
+                                            scale(kKeyPadding));
     if (!message_.empty()) {
         size.cx = TextWidth(dc, candidateFont_, message_) + scale(kMessagePadding) * 2;
         size.cy = rowHeight_ + scale(kMessagePadding);
@@ -198,7 +221,7 @@ SIZE CandidateWindow::measure() {
         const int top = scale(kBorderWidth + 2);
         int left = scale(kBorderWidth + 2);
         for (const auto& candidate : candidates_) {
-            const int width = scale(kKeySize + kHorizontalKeyGap + kHorizontalCellPadding * 2) +
+            const int width = keyWidth_ + scale(kHorizontalKeyGap + kHorizontalCellPadding * 2) +
                               TextWidth(dc, candidateFont_, candidate.text);
             rectIndexes_.push_back(firstIndex_ + candidateRects_.size());
             candidateRects_.push_back({left, top, left + width, top + rowHeight_});
@@ -219,7 +242,7 @@ SIZE CandidateWindow::measure() {
             int width = 0;
             for (size_t index = columnStart; index < columnEnd; ++index)
                 width = std::max(width, TextWidth(dc, candidateFont_, allCandidates_[index]) +
-                                            scale(kTextLeft) + scale(6));
+                                            textLeft() + scale(6));
             for (size_t index = columnStart; index < columnEnd; ++index) {
                 const int y = top + static_cast<int>(index - columnStart) * rowHeight_;
                 rectIndexes_.push_back(index);
@@ -232,10 +255,10 @@ SIZE CandidateWindow::measure() {
     } else {
         int width = scale(kMinimumWidth);
         for (const EngineCandidate& candidate : candidates_) {
-            width = std::max(width, TextWidth(dc, candidateFont_, candidate.text) +
-                                        scale(kWidthPadding));
+            width = std::max(width, TextWidth(dc, candidateFont_, candidate.text) + textLeft() +
+                                        scale(kTextRightPadding));
         }
-        width = std::max(width, TextWidth(dc, indicatorFont_, pageIndicator()) + scale(kTextLeft));
+        width = std::max(width, TextWidth(dc, indicatorFont_, pageIndicator()) + textLeft());
         size.cx = width;
         // sized for a full page plus the indicator row, so paging never resizes it
         size.cy = scale(kHeaderHeight) + rowHeight_ * static_cast<int>(candidatesPerPage_ + 1);
@@ -277,6 +300,7 @@ void CandidateWindow::place(HWND owner, const RECT& textRect) {
 void CandidateWindow::applySettings() {
     const FrontendSettings settings = CurrentFrontendSettings();
     palette_ = PaletteFor(settings);
+    chrome_ = ChromeFor(palette_);
     candidateFontSize_ = settings.candidateFontSize;
 }
 
@@ -448,7 +472,7 @@ void CandidateWindow::paintCandidates(HDC dc, const RECT& client) {
             if (highlighted) FillGradient(dc, cell, palette_.highlight, palette_.highlightEnd);
             const int keyLeft = cell.left + scale(kHorizontalCellPadding);
             paintKey(dc, keyLeft, cell.top, candidates_[index].selectionKey, highlighted);
-            const RECT textRect{keyLeft + scale(kKeySize + kHorizontalKeyGap), cell.top,
+            const RECT textRect{keyLeft + keyWidth_ + scale(kHorizontalKeyGap), cell.top,
                                 cell.right, cell.bottom};
             DrawTextIn(dc, candidateFont_,
                        highlighted ? kHighlightForegroundColor : palette_.foreground,
@@ -458,7 +482,7 @@ void CandidateWindow::paintCandidates(HDC dc, const RECT& client) {
         const LONG rowTop = candidateRects_.empty() ? 0 : candidateRects_.back().top;
         const RECT indicatorRect{indicatorLeft, rowTop, client.right - scale(kIndicatorRightMargin),
                                  rowTop + rowHeight_};
-        DrawTextIn(dc, indicatorFont_, kIndicatorColor, pageIndicator(), indicatorRect, DT_RIGHT);
+        DrawTextIn(dc, indicatorFont_, chrome_.indicator, pageIndicator(), indicatorRect, DT_RIGHT);
         return;
     }
     const int top = scale(kHeaderHeight);
@@ -474,45 +498,46 @@ void CandidateWindow::paintCandidates(HDC dc, const RECT& client) {
 
         paintKey(dc, scale(kKeyLeft), rowTop, candidates_[index].selectionKey, highlighted);
 
-        const RECT textRect{scale(kTextLeft), rowTop, client.right, rowTop + rowHeight_};
+        const RECT textRect{textLeft(), rowTop, client.right, rowTop + rowHeight_};
         DrawTextIn(dc, candidateFont_,
                    highlighted ? kHighlightForegroundColor : palette_.foreground,
                    candidates_[index].text, textRect, DT_LEFT);
     }
 
     paintIndicator(dc, client, top + static_cast<int>(candidatesPerPage_) * rowHeight_,
-                   scale(kArrowLeft));
+                   arrowLeft());
 }
 
 void CandidateWindow::paintKey(HDC dc, int left, int rowTop, const std::wstring& key,
                                bool highlighted) {
     // a square with its corners notched, as Utilities.DrawBezelPath draws it
-    const int keySize = scale(kKeySize);
+    const int width = keyWidth_;
+    const int height = keyHeight_;
     const int notch = std::max(1, scale(1));
-    const int keyTop = rowTop + (rowHeight_ - keySize) / 2;
+    const int keyTop = rowTop + (rowHeight_ - height) / 2;
     const POINT bezel[] = {
-        {left + notch, keyTop},           {left + keySize - notch, keyTop},
-        {left + keySize, keyTop + notch}, {left + keySize, keyTop + keySize - notch},
-        {left + keySize - notch, keyTop + keySize},
-        {left + notch, keyTop + keySize}, {left, keyTop + keySize - notch},
+        {left + notch, keyTop},         {left + width - notch, keyTop},
+        {left + width, keyTop + notch}, {left + width, keyTop + height - notch},
+        {left + width - notch, keyTop + height},
+        {left + notch, keyTop + height}, {left, keyTop + height - notch},
         {left, keyTop + notch},
     };
     FillPolygon(dc, bezel, static_cast<int>(std::size(bezel)),
-                highlighted ? kKeyHighlightBackgroundColor : kKeyBackgroundColor);
-    const RECT keyRect{left, keyTop, left + keySize + 1, keyTop + keySize + 1};
-    DrawTextIn(dc, keyFont_, kKeyForegroundColor, key, keyRect, DT_CENTER);
+                highlighted ? chrome_.keyHighlightBackground : chrome_.keyBackground);
+    const RECT keyRect{left, keyTop, left + width + 1, keyTop + height + 1};
+    DrawTextIn(dc, keyFont_, chrome_.keyForeground, key, keyRect, DT_CENTER);
 }
 
 void CandidateWindow::paintExpanded(HDC dc, const RECT& client) {
     const size_t currentColumn = page_ - 1 - expandedFirstPage_;
-    int arrowLeft = scale(kArrowLeft);
+    int arrowsLeft = arrowLeft();
     for (size_t rect = 0; rect < candidateRects_.size(); ++rect) {
         const RECT& cell = candidateRects_[rect];
         const size_t column = rect / candidatesPerPage_;
         const size_t row = rect % candidatesPerPage_;
         const bool active = column == currentColumn;
         // the page arrows sit over the key column of the current page
-        if (active && row == 0) arrowLeft = cell.left + scale(kArrowLeft);
+        if (active && row == 0) arrowsLeft = cell.left + arrowLeft();
         const bool highlighted = active && row == highlightedIndex_;
         if (highlighted) {
             const RECT bar{cell.left + scale(kBorderWidth + 3), cell.top,
@@ -523,10 +548,10 @@ void CandidateWindow::paintExpanded(HDC dc, const RECT& client) {
         if (active && row < candidates_.size())
             paintKey(dc, cell.left + scale(kKeyLeft), cell.top, candidates_[row].selectionKey,
                      highlighted);
-        const RECT textRect{cell.left + scale(kTextLeft), cell.top, cell.right, cell.bottom};
+        const RECT textRect{cell.left + textLeft(), cell.top, cell.right, cell.bottom};
         DrawTextIn(dc, candidateFont_,
                    highlighted ? kHighlightForegroundColor
-                               : active ? palette_.foreground : kIndicatorColor,
+                               : active ? palette_.foreground : chrome_.indicator,
                    allCandidates_[rectIndexes_[rect]], textRect, DT_LEFT | DT_END_ELLIPSIS);
     }
     if (hasMorePages() && !candidateRects_.empty()) {
@@ -536,34 +561,34 @@ void CandidateWindow::paintExpanded(HDC dc, const RECT& client) {
                            static_cast<int>(candidatesPerPage_) * rowHeight_ / 2;
         const POINT more[] = {{left, middle - size / 2}, {left + size / 2, middle},
                               {left, middle + size / 2}};
-        FillPolygon(dc, more, 3, kIndicatorColor);
+        FillPolygon(dc, more, 3, chrome_.indicator);
     }
     paintIndicator(dc, client,
                    scale(kHeaderHeight) + static_cast<int>(candidatesPerPage_) * rowHeight_,
-                   arrowLeft);
+                   arrowsLeft);
 }
 
 std::wstring CandidateWindow::pageIndicator() const {
     return L"(" + std::to_wstring(page_) + L"/" + std::to_wstring(pageCount_) + L")";
 }
 
-void CandidateWindow::paintIndicator(HDC dc, const RECT& client, int footerTop, int arrowLeft) {
+void CandidateWindow::paintIndicator(HDC dc, const RECT& client, int footerTop, int arrowsLeft) {
     const std::wstring indicator = pageIndicator();
     const RECT indicatorRect{0, footerTop, client.right - scale(kIndicatorRightMargin),
                              footerTop + rowHeight_};
-    DrawTextIn(dc, indicatorFont_, kIndicatorColor, indicator, indicatorRect, DT_RIGHT);
+    DrawTextIn(dc, indicatorFont_, chrome_.indicator, indicator, indicatorRect, DT_RIGHT);
 
     if (pageCount_ > 1) {
-        const int left = arrowLeft;
+        const int left = arrowsLeft;
         const int size = scale(kArrowSize);
         const int upTop = scale(kArrowTop);
         const POINT up[] = {{left, upTop + size}, {left + size, upTop + size},
                             {left + size / 2, upTop}};
-        FillPolygon(dc, up, 3, kIndicatorColor);
+        FillPolygon(dc, up, 3, chrome_.indicator);
         const int downTop = footerTop + (rowHeight_ - size) / 2;
         const POINT down[] = {{left, downTop}, {left + size, downTop},
                               {left + size / 2, downTop + size}};
-        FillPolygon(dc, down, 3, kIndicatorColor);
+        FillPolygon(dc, down, 3, chrome_.indicator);
     }
 }
 

@@ -14,6 +14,12 @@
 using namespace OpenVanilla;
 using namespace CareService;
 
+namespace ChiaKey {
+namespace LexiconV2 {
+class ActivePackage;
+}
+}
+
 @interface OpenVanillaLoader : NSObject {
   OVCINDatabaseService *_CINDatabaseService;
   OVSQLiteDatabaseService *_SQLiteDatabaseService;
@@ -29,6 +35,11 @@ using namespace CareService;
   NSString *_databaseVersion;
   BOOL _activeUserLexiconLoaded;
   BOOL _activeUserLexiconFailed;
+  // holds the V2 package's in-use lock while its lexicon is open
+  ChiaKey::LexiconV2::ActivePackage *_lexiconPackage;
+  NSString *_lexiconPackageRoot;
+  // what current.json named when the databases were last opened
+  NSString *_lexiconPackageState;
 
   OVSQLiteConnection *_userPhraseDB;
 
@@ -38,6 +49,8 @@ using namespace CareService;
 
   OVLoaderUserPersistence *_userPersistence;
   NSMutableArray *_mergedCannedMessagesArray;
+  // set by the first merge; until then there is no list to keep current
+  BOOL _cannedMessagesMerged;
 
   // user canned messages support
   PVPropertyList *_userCannedMessagePlist;
@@ -87,6 +100,8 @@ using namespace CareService;
 // YES only when an installed lexicon is there and did not open, which is what
 // a rollback repairs; having no installed lexicon at all is not a failure.
 - (BOOL)activeUserLexiconFailed;
+// Main thread, and only while waitForLoaderReadyWithTimeout: answers YES.
+- (BOOL)lexiconPackageChanged;
 
 #pragma mark User Phrase additions
 - (void)userPhraseDBAddNewRow:(NSString *)phrase;

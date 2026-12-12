@@ -476,7 +476,105 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
   return [self _bundledScriptNamed:@"install-lexicon-release.sh"];
 }
 
+// Present only in builds that ship a V2 package; those never run the V1
+// installer, which writes Lexicons/.
+- (NSString *)_lexiconPackageToolPath {
+  NSString *contentsPath = [[[[NSBundle mainBundle] bundlePath]
+      stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];
+  NSString *tool =
+      [contentsPath stringByAppendingPathComponent:@"MacOS/LexiconPackageTool"];
+  return [[NSFileManager defaultManager] isExecutableFileAtPath:tool] ? tool
+                                                                      : nil;
+}
+
+// A button press checks now; the automatic check on showing the pane keeps
+// the tool's daily throttle. Either way the tool installs what it finds and
+// tells the input method to reload.
+- (void)_runLexiconPackageToolShowingAlerts:(BOOL)showAlerts {
+  NSString *tool = [self _lexiconPackageToolPath];
+  NSString *contentsPath = [[tool stringByDeletingLastPathComponent]
+      stringByDeletingLastPathComponent];
+  NSString *resources =
+      [contentsPath stringByAppendingPathComponent:@"Resources"];
+  NSString *bundled = [resources stringByAppendingPathComponent:@"LexiconV2"];
+  NSString *root = [[[self _lexiconInstallRoot]
+      stringByDeletingLastPathComponent]
+      stringByAppendingPathComponent:@"LexiconV2"];
+  NSString *scratch = [NSTemporaryDirectory()
+      stringByAppendingPathComponent:@"ChiaKeyLexiconProbes"];
+  [[NSFileManager defaultManager] createDirectoryAtPath:scratch
+                            withIntermediateDirectories:YES
+                                             attributes:nil
+                                                  error:NULL];
+  BOOL hasBundle = [[NSFileManager defaultManager]
+      fileExistsAtPath:[bundled stringByAppendingPathComponent:@"manifest.json"]];
+  NSMutableArray *arguments;
+  if (!showAlerts && ![self _isAutomaticLexiconUpdateEnabled]) {
+    // opening the pane must not download for a user who turned updates off
+    if (!hasBundle) return;
+    arguments = [NSMutableArray arrayWithArray:@[
+      @"install-bundled", @"--root", root, @"--from", bundled, @"--resources",
+      resources, @"--scratch", scratch
+    ]];
+  } else {
+    arguments = [NSMutableArray arrayWithArray:@[
+      @"update", @"--root", root, @"--resources", resources, @"--scratch",
+      scratch, @"--min-interval", showAlerts ? @"0" : @"72000",
+      @"--max-delay", @"0"
+    ]];
+    NSString *version = [self _currentApplicationVersion];
+    if ([version length])
+      [arguments addObjectsFromArray:@[ @"--app-version", version ]];
+    if (hasBundle) [arguments addObjectsFromArray:@[ @"--bundled", bundled ]];
+  }
+  [self _setLexiconBusy:YES];
+  dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    NSTask *task = [[[NSTask alloc] init] autorelease];
+    NSPipe *pipe = [NSPipe pipe];
+    [task setLaunchPath:tool];
+    [task setArguments:arguments];
+    [task setStandardOutput:pipe];
+    [task setStandardError:pipe];
+    int status = -1;
+    NSString *output = nil;
+    @try {
+      [task launch];
+      NSData *data = [[pipe fileHandleForReading] readDataToEndOfFile];
+      [task waitUntilExit];
+      status = [task terminationStatus];
+      output = [[[NSString alloc] initWithData:data
+                                      encoding:NSUTF8StringEncoding] autorelease];
+    } @catch (NSException *exception) {
+      output = [exception description];
+    }
+    NSString *message = [output copy];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [self _setLexiconBusy:NO];
+      NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+      [defaults setObject:[self _formatDate:[NSDate date]]
+                   forKey:ChiaKeyLatestLexiconCheckDefaultsKey];
+      [defaults synchronize];
+      if (showAlerts) {
+        if (status == 0) {
+          [self _showAlertWithTitle:LFLSTR(@"Lexicon updated")
+                            message:[self _displayString:message fallback:@""]];
+        } else if (status == 3) {
+          [self _showAlertWithTitle:LFLSTR(@"You are now using the newest version.")
+                            message:LFLSTR(@"You need not to update your lexicon")];
+        } else {
+          [self _showAlertWithTitle:LFLSTR(@"Lexicon update failed")
+                            message:[self _displayString:message
+                                                fallback:LFLSTR(@"Unknown errors happened, please try again.")]];
+        }
+      }
+      [self _getVersionInfo];
+      [message release];
+    });
+  });
+}
+
 - (BOOL)_installLexiconRelease:(NSString *)tag output:(NSString **)output {
+  if ([self _lexiconPackageToolPath]) return NO;
   NSString *scriptPath = [self _bundledLexiconInstallerPath];
   if (![scriptPath length]) {
     if (output) *output = LFLSTR(@"Lexicon installer was not found.");
@@ -676,6 +774,10 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
 
 - (void)_checkLexiconUpdateShowingAlerts:(BOOL)showAlerts {
   if ([self _isLexiconBusy]) return;
+  if ([self _lexiconPackageToolPath]) {
+    [self _runLexiconPackageToolShowingAlerts:showAlerts];
+    return;
+  }
 
   [self _setAvailableLexiconTag:nil];
   [self _setLexiconBusy:YES];

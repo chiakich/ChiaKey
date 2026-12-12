@@ -397,6 +397,13 @@ class PVLoader : public OVBase {
     return module;
   }
 
+  // the module only if something has already loaded it; never loads one
+  OVModule* loadedModuleWithName(const string& name) {
+    OVModule* module = m_moduleManager->moduleWithName(name, m_loaderPolicy,
+                                                       m_loaderService, false);
+    return module && module->isInitialized() ? module : 0;
+  }
+
   vector<OVModule*> modulesWithNames(const vector<string>& names) {
     vector<OVModule*> result;
     for (vector<string>::const_iterator iter = names.begin();

@@ -7,6 +7,8 @@
 #include <vector>
 
 #import "BPMFUserPhraseHelper.h"
+#import "ChiaKeyCore/LexiconPackage.h"
+#import "MJSRLexiconPairing.h"
 #import "CVCapsLockDelayOverride.h"
 #import "ChiaKeyServiceCoordination.h"
 #import "ChiaKeyUserPhraseCoordination.h"
@@ -78,6 +80,37 @@ static OVSQLiteDatabaseService *CreateValidatedChiaKeySourceDatabaseService(
   }
 
   return service;
+}
+
+// Null when no V2 package is installed or the installed one is unusable; the
+// caller then carries on with the V1 lexicons.
+static OVSQLiteDatabaseService *CreateLexiconPackageDatabaseService(
+    const string &root, ChiaKey::LexiconV2::ActivePackage **package) {
+  using namespace ChiaKey::LexiconV2;
+  std::unique_ptr<ActivePackage> candidate =
+      ActivePackage::Open(root, SupportedFormats());
+  if (!candidate) return 0;
+
+  const string lexicon = candidate->pathForRole(kRoleLexiconDatabase);
+  string why = "not a V2 lexicon";
+  OVSQLiteDatabaseService *service = OVSQLiteDatabaseService::Create(lexicon);
+  string missingTable;
+  if (service && !ValidateChiaKeyPackageDatabase(service->connection(),
+                                                 &missingTable))
+    why = "missing table " + missingTable;
+  else if (service &&
+           Manjusri::CheckPairedBigramStore(service->connection()->connection(),
+                                            lexicon, &why)) {
+    // before any module gets the connection
+    Manjusri::ProtectLexiconFromWrites(service->connection()->connection());
+    *package = candidate.release();
+    return service;
+  }
+
+  NSLog(@"Falling back from lexicon package %s: %s", candidate->name().c_str(),
+        why.c_str());
+  if (service) delete service;
+  return 0;
 }
 
 static void EnsureInitialPrimaryInputMethod(PVLoaderPolicy *loaderPolicy) {
@@ -323,6 +356,8 @@ using namespace OpenVanilla;
 
   [_mergedCannedMessagesArray release];
   [_pendingUserPhraseAdditions release];
+  [_lexiconPackageRoot release];
+  [_lexiconPackageState release];
 
   if (_userCannedMessagePlist) {
     delete _userCannedMessagePlist;
@@ -343,6 +378,12 @@ using namespace OpenVanilla;
   if (_SQLiteDatabaseService) {
     delete _SQLiteDatabaseService;
     _SQLiteDatabaseService = 0;
+  }
+
+  // after the database: the lock covers the files it had open
+  if (_lexiconPackage) {
+    delete _lexiconPackage;
+    _lexiconPackage = 0;
   }
 
   string resourcePath = [[[NSBundle mainBundle] resourcePath] UTF8String];
@@ -399,9 +440,33 @@ using namespace OpenVanilla;
   OVSQLiteConnection *dbc = 0;
   string selectedDBFile;
 
+  string packageRoot = OVPathHelper::PathCat(userDataPath, "LexiconV2");
+  // read before the package opens: a switch in between then shows up as a change
+  string packageState = ChiaKey::LexiconV2::CurrentPackageState(
+      packageRoot, ChiaKey::LexiconV2::SupportedFormats());
+  [_lexiconPackageRoot release];
+  _lexiconPackageRoot = [[NSString alloc] initWithUTF8String:packageRoot.c_str()];
+  [_lexiconPackageState release];
+  _lexiconPackageState =
+      [[NSString alloc] initWithUTF8String:packageState.c_str()];
+
   _SQLiteDatabaseService =
-      CreateValidatedChiaKeySourceDatabaseService(userChiaKeySourceDBFile);
+      CreateLexiconPackageDatabaseService(packageRoot, &_lexiconPackage);
   if (_SQLiteDatabaseService) {
+    selectedDBFile = _SQLiteDatabaseService->connection()->filename();
+    NSLog(@"Using lexicon package %s", _lexiconPackage->name().c_str());
+
+    // The V1 lexicon keeps updating beside the package, and its rollback and
+    // pruning still wait on whether the active one opens.
+    OVSQLiteDatabaseService *v1 =
+        CreateValidatedChiaKeySourceDatabaseService(userChiaKeySourceDBFile);
+    _activeUserLexiconLoaded = v1 != 0;
+    _activeUserLexiconFailed =
+        !v1 && OVPathHelper::PathExists(userChiaKeySourceDBFile);
+    if (v1) delete v1;
+  } else if ((_SQLiteDatabaseService =
+                  CreateValidatedChiaKeySourceDatabaseService(
+                      userChiaKeySourceDBFile))) {
     selectedDBFile = userChiaKeySourceDBFile;
     _activeUserLexiconLoaded = YES;
     NSLog(@"Using external ChiaKey lexicon database: %s",
@@ -500,7 +565,10 @@ using namespace OpenVanilla;
   }
 
   NSString *mainDBDisplayVersion = nil;
-  if (selectedDBFile == userChiaKeySourceDBFile) {
+  if (_lexiconPackage) {
+    mainDBDisplayVersion = [NSString
+        stringWithUTF8String:_lexiconPackage->manifest().version.c_str()];
+  } else if (selectedDBFile == userChiaKeySourceDBFile) {
     string manifestFile =
         OVPathHelper::PathCat(userLexiconPath, "lexicon-manifest.json");
     mainDBDisplayVersion = FormattedLexiconVersionFromManifestAtPath(
@@ -554,11 +622,6 @@ using namespace OpenVanilla;
     _userCannedMessagePlist = new PVPropertyList(
         OVPathHelper::PathCat(userDataPath, "UserCannedMessages.plist"));
   }
-}
-
-- (void)_firstTimeUpdateUserData {
-  // mergeCannedMessagesData posts CVLoaderUpdateCannedMessagesNotification.
-  [self mergeCannedMessagesData];
 }
 
 - (void)_addInitializedStaticMoudlePackages {
@@ -819,10 +882,8 @@ using namespace OpenVanilla;
   [OpenVanillaLoader noteBootFinished:YES];
   [CVCapsLockDelayOverride applyIfEnabled:applyCapsLockDelayOverride];
 
-  // NSLog(@"scheduling");
-  [self performSelectorOnMainThread:@selector(_firstTimeUpdateUserData)
-                         withObject:nil
-                      waitUntilDone:NO];
+  // No canned-message merge here: only the symbol window reads it, and its
+  // show: merges afresh, so a boot merge only held memory nobody looked at.
 
   sleep(1);
 
@@ -981,6 +1042,13 @@ using namespace OpenVanilla;
 
 - (BOOL)activeUserLexiconFailed {
   return _activeUserLexiconFailed;
+}
+
+- (BOOL)lexiconPackageChanged {
+  if (!_lexiconPackageRoot || !_lexiconPackageState) return NO;
+  string state = ChiaKey::LexiconV2::CurrentPackageState(
+      [_lexiconPackageRoot UTF8String], ChiaKey::LexiconV2::SupportedFormats());
+  return state != [_lexiconPackageState UTF8String];
 }
 
 - (OVSQLiteConnection *)_userPhraseDBConnection {
@@ -1214,6 +1282,7 @@ using namespace OpenVanilla;
 }
 
 - (void)mergeCannedMessagesData {
+  _cannedMessagesMerged = YES;
   @synchronized(self) {
     [_mergedCannedMessagesArray removeAllObjects];
 
@@ -1357,7 +1426,9 @@ using namespace OpenVanilla;
     shouldMerge = true;
   }
 
-  if (shouldMerge) {
+  // Until the symbol window has asked for the list there is nothing to
+  // refresh: its show: merges afresh.
+  if (shouldMerge && _cannedMessagesMerged) {
     [self mergeCannedMessagesData];
   }
 }

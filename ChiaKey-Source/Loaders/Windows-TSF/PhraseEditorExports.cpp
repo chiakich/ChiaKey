@@ -70,7 +70,8 @@ typedef void(__stdcall* ChiaKeyStringCallback)(const wchar_t* text);
 void* __stdcall ChiaKeyPhrasesOpen() {
     const ChiaKey::RuntimePaths paths = ChiaKey::WindowsTsf::DesktopRuntimePaths();
     if (paths.writablePath.empty()) return nullptr;
-    return UserPhraseStore::Open(paths.writablePath, paths.lexiconDatabasePath).release();
+    return UserPhraseStore::Open(paths.writablePath, paths.lexiconDatabasePath,
+                                 paths.lexiconPackageRoot).release();
 }
 
 void __stdcall ChiaKeyPhrasesClose(void* handle) { delete Store(handle); }

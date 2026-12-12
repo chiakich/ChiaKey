@@ -298,6 +298,8 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
                                          OVTextBuffer* composingText,
                                          OVCandidateService* candidateService,
                                          OVLoaderService* loaderService) {
+  OVSQLiteReadBatch readBatch(m_module->m_LM ? m_module->m_LM->connection()
+                                             : 0);
   OVIMSmartMandarinStringFilter filter(
       m_module->m_cfgUseCharactersSupportedByEncoding,
       loaderService->encodingService());
@@ -1090,6 +1092,8 @@ bool OVIMSmartMandarinContext::candidateSelected(
     OVCandidateService* candidateService, const string& text, size_t index,
     OVTextBuffer* readingText, OVTextBuffer* composingText,
     OVLoaderService* loaderService) {
+  OVSQLiteReadBatch readBatch(m_module->m_LM ? m_module->m_LM->connection()
+                                             : 0);
   if (!m_completions.empty()) {
     OVIMSmartMandarinStringFilter filter(
         m_module->m_cfgUseCharactersSupportedByEncoding,
@@ -1283,7 +1287,9 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
   //     dbPath << endl; return false;
   // }
 
-  if (!lmdb->hasTable("bigrams") || !lmdb->hasTable("unigrams")) {
+  // A V2 lexicon has no bigrams table by design and must not be given one.
+  if (lmdb->hasTable("parameters")) {
+  } else if (!lmdb->hasTable("bigrams") || !lmdb->hasTable("unigrams")) {
     // The lexicon database isn't ready yet (e.g. on first launch before the
     // bundled/downloaded lexicon is in place). Instead of failing to
     // initialize -- which would mark Smart Mandarin as an unusable module, grey
@@ -1527,6 +1533,24 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
   m_LM = new LanguageModel(lmdb, externalBPMFTable, useUserTable, false, false,
                            useUserTable, useUserTable);
 
+  Node::ApplyLexiconParameters(m_LM->lexiconParameters());
+  if (m_LM->lexiconParameters().realProbabilities) {
+    // No bigram table to fall back on: failing here lets the host move to
+    // another lexicon rather than run on single-word frequencies alone.
+    string storeError;
+    if (!m_LM->openPairedBigramStore(&storeError)) {
+      loaderService->logger(OVIMMANDARIN_IDENTIFIER)
+          << "V2 lexicon has no usable bigram store: " << storeError << endl;
+      delete m_LM;
+      m_LM = 0;
+      return false;
+    }
+    if (!m_LM->lexiconParameters().rejected.empty())
+      loaderService->logger(OVIMMANDARIN_IDENTIFIER)
+          << "lexicon parameters ignored: "
+          << m_LM->lexiconParameters().rejected << endl;
+  }
+
   // Suspend user-DB writes while the Phrase Editor holds its editing lock
   // (see ChiaKeyUserPhraseCoordination.h).
   m_LM->setUserPhraseEditingLockPath(OVPathHelper::PathCat(
@@ -1608,6 +1632,10 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
       moduleConfig->hasKey("BacktickPunctuationPrefix") &&
       moduleConfig->isKeyTrue("BacktickPunctuationPrefix");
 
+  m_cfgLearningPaused = moduleConfig->hasKey("LearningPaused") &&
+                        moduleConfig->isKeyTrue("LearningPaused");
+  m_LM->setLearningPaused(m_cfgLearningPaused);
+
   if (m_cfgUseCharactersSupportedByEncoding.length())
     if (!loaderService->encodingService()->isEncodingSupported(
             m_cfgUseCharactersSupportedByEncoding))
@@ -1638,6 +1666,7 @@ void OVIMSmartMandarin::saveConfig(OVKeyValueMap* moduleConfig,
                                 m_cfgShiftKeyAlwaysCommitUppercaseCharacters);
   moduleConfig->setKeyBoolValue("BacktickPunctuationPrefix",
                                 m_cfgBacktickPunctuationPrefix);
+  moduleConfig->setKeyBoolValue("LearningPaused", m_cfgLearningPaused);
 
   moduleConfig->setKeyIntValue("ComposingTextBufferSize",
                                (int)m_cfgComposingTextBufferSize);

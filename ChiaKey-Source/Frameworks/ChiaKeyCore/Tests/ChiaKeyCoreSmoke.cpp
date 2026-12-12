@@ -4,10 +4,16 @@
 
 #include <ChiaKeyCore/ChiaKeyCore.h>
 #include <ChiaKeyCore/ChiaKeyCoreC.h>
+#include <ChiaKeyCore/LexiconPackage.h>
+#include <ChiaKeyCore/LexiconProbes.h>
 #include <ChiaKeyCore/UserPhraseStore.h>
 
 #include <sqlite3.h>
+#include "MJSRLearningCacheTables.h"
 #include "MJSRUserPhrasePrior.h"
+#include "BigramStoreWriter.h"
+#include "LexiconPackageInternal.h"
+#include "MJSRBigramStoreFromLexicon.h"
 #include <sys/stat.h>
 
 #if defined(_WIN32)
@@ -21,8 +27,10 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <random>
 #include <sstream>
 #include <string>
 
@@ -341,6 +349,67 @@ int RunPhraseCompletionSmoke(const std::string& repoRoot,
   typePrefix();
   if (engine->snapshot().candidateState.visible)
     return Fail("toggling off did not dismiss completion");
+  return 0;
+}
+
+// Traditional Mandarin follows the lexicon's single_char_order; without the
+// table it keeps the Mandarin-bpmf-cin order.
+int RunTraditionalOrderSmoke(const std::string& repoRoot,
+                             const std::string& writableDir,
+                             const std::string& lexiconDatabasePath) {
+  const auto firstCandidate = [&](const std::string& lexicon,
+                                  const std::string& writable,
+                                  std::string* first) {
+    ChiaKey::RuntimePaths paths;
+    paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+    paths.writablePath = writable;
+    paths.lexiconDatabasePath = lexicon;
+    std::string error;
+    auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+    if (!engine) return Fail("traditional order engine: " + error);
+    engine->runtime()->setPrimaryInputMethod(
+        ChiaKey::Runtime::TraditionalMandarinIdentifier());
+    engine->reset();
+    // ㄧˋ (standard keyboard)
+    for (char key : std::string("u4")) engine->handleAsciiKey(key);
+    const auto state = engine->snapshot();
+    engine->runtime()->setPrimaryInputMethod(
+        ChiaKey::Runtime::SmartMandarinIdentifier());
+    if (!state.candidateState.visible || state.candidateState.candidates.empty())
+      return Fail("Traditional Mandarin showed no candidates for ㄧˋ");
+    *first = state.candidateState.candidates.front();
+    return 0;
+  };
+
+  std::string first;
+  if (int result = firstCandidate(lexiconDatabasePath,
+                                  writableDir + "/order-plain", &first))
+    return result;
+  if (first == "意")
+    return Fail("意 already leads ㄧˋ, so the order check proves nothing");
+
+  const std::string ordered = writableDir + "/order-lexicon.db";
+  {
+    std::ifstream in(lexiconDatabasePath.c_str(), std::ios::binary);
+    std::ofstream out(ordered.c_str(), std::ios::binary | std::ios::trunc);
+    out << in.rdbuf();
+  }
+  sqlite3* db = nullptr;
+  const bool made =
+      sqlite3_open(ordered.c_str(), &db) == SQLITE_OK &&
+      sqlite3_exec(db,
+                   "CREATE TABLE single_char_order (qstring TEXT, current "
+                   "TEXT, rank INTEGER, PRIMARY KEY(qstring, current));"
+                   "INSERT INTO single_char_order VALUES('5_', '意', 0);",
+                   nullptr, nullptr, nullptr) == SQLITE_OK;
+  sqlite3_close(db);
+  if (!made) return Fail("could not add single_char_order to a lexicon copy");
+
+  if (int result = firstCandidate(ordered, writableDir + "/order-ranked", &first))
+    return result;
+  std::remove(ordered.c_str());
+  if (first != "意")
+    return Fail("Traditional Mandarin ignored single_char_order, first: " + first);
   return 0;
 }
 
@@ -1430,7 +1499,7 @@ int RunRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir,
 
   {
     std::unique_ptr<ChiaKey::UserPhraseStore> store =
-        ChiaKey::UserPhraseStore::Open(writableDir, lexiconDatabasePath, &errorMessage);
+        ChiaKey::UserPhraseStore::Open(writableDir, lexiconDatabasePath, "", &errorMessage);
     if (!store) return Fail("failed to open the user phrase store: " + errorMessage);
     store->beginEditingSession();
     const std::string lockPath = writableDir + "/SmartMandarinUserData.editing";
@@ -1931,6 +2000,149 @@ int RunTeardownLearningSmoke(const std::string& repoRoot,
   return 0;
 }
 
+int LearningRows(const std::string& database) {
+  int total = 0;
+  for (std::size_t i = 0; i < Manjusri::kLearningCacheTableCount; ++i) {
+    const int rows = TableRows(database, Manjusri::kLearningCacheTables[i].name);
+    if (rows < 0) return -1;
+    total += rows;
+  }
+  return total;
+}
+
+// Every row of every learning table, so a rewrite of an existing row shows too.
+std::string LearningDump(const std::string& database) {
+  sqlite3* handle = nullptr;
+  std::string dump;
+  if (sqlite3_open_v2(database.c_str(), &handle, SQLITE_OPEN_READONLY, nullptr) ==
+      SQLITE_OK) {
+    for (std::size_t i = 0; i < Manjusri::kLearningCacheTableCount; ++i) {
+      const std::string query = std::string("SELECT * FROM ") +
+                                Manjusri::kLearningCacheTables[i].name +
+                                " ORDER BY 1, 2";
+      sqlite3_stmt* statement = nullptr;
+      if (sqlite3_prepare_v2(handle, query.c_str(), -1, &statement, nullptr) !=
+          SQLITE_OK)
+        continue;
+      while (sqlite3_step(statement) == SQLITE_ROW) {
+        for (int column = 0; column < sqlite3_column_count(statement); ++column) {
+          const unsigned char* text = sqlite3_column_text(statement, column);
+          dump += text ? reinterpret_cast<const char*>(text) : "NULL";
+          dump += '\t';
+        }
+        dump += '\n';
+      }
+      sqlite3_finalize(statement);
+    }
+  }
+  sqlite3_close(handle);
+  return dump;
+}
+
+// Picks 你 + a non-default single character for ㄏㄠˇ and commits it; returns
+// the picked text, or empty on failure.
+std::string PickAndCommit(ChiaKey::Engine* engine) {
+  if (!TypeKeys(engine, "su3cl3 ")) return std::string();
+  ChiaKey::EngineState state = engine->snapshot();
+  std::size_t pick = 0;
+  for (std::size_t index = 1; index < state.candidateState.candidates.size();
+       ++index) {
+    if (state.candidateState.candidates[index].size() == 3) {
+      pick = index;
+      break;
+    }
+  }
+  if (!pick) return std::string();
+  const std::string chosen = state.candidateState.candidates[pick];
+  if (!engine->selectCandidate(pick)) return std::string();
+  ChiaKey::KeyEvent returnKey;
+  returnKey.keyCode = 13;
+  if (!engine->handleKey(returnKey)) return std::string();
+  return chosen;
+}
+
+int RunLearningPauseSmoke(const std::string& repoRoot,
+                          const std::string& writableDir,
+                          const std::string& lexiconDatabasePath) {
+  const std::string learningDir = writableDir + "/learning-paused";
+  const std::string database = learningDir + "/SmartMandarinUserData.db";
+  std::string errorMessage;
+
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = repoRoot + "/ChiaKey-Source";
+  paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = learningDir;
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  ChiaKey::EngineConfig config;
+  config.learningPaused = true;
+  std::shared_ptr<ChiaKey::Runtime> runtime =
+      ChiaKey::Runtime::Create(paths, config, &errorMessage);
+  if (!runtime) return Fail("failed to create runtime: " + errorMessage);
+
+  const int before = LearningRows(database);
+  if (before < 0) return Fail("cannot read the learning tables");
+  {
+    std::unique_ptr<ChiaKey::Engine> engine = runtime->createEngine(&errorMessage);
+    if (!engine) return Fail("failed to create engine: " + errorMessage);
+    if (PickAndCommit(engine.get()).empty()) return Fail("paused pick failed");
+  }
+  const int paused = LearningRows(database);
+  if (paused != before) {
+    std::ostringstream stream;
+    stream << "a pick while learning is paused wrote " << paused - before
+           << " learning rows";
+    return Fail(stream.str());
+  }
+
+  // Unpausing on the live runtime, as a preference change does, resumes
+  // learning without a restart.
+  config.learningPaused = false;
+  runtime->setConfig(config);
+  std::string learned;
+  {
+    std::unique_ptr<ChiaKey::Engine> engine = runtime->createEngine(&errorMessage);
+    if (!engine) return Fail("failed to create engine: " + errorMessage);
+    learned = PickAndCommit(engine.get());
+    if (learned.empty()) return Fail("unpaused pick failed");
+  }
+  const int resumed = LearningRows(database);
+  if (resumed <= paused) return Fail("unpausing did not resume learning");
+  const std::string resumedDump = LearningDump(database);
+
+  // Pausing again keeps what was learned applying, and writes nothing more.
+  config.learningPaused = true;
+  runtime->setConfig(config);
+  {
+    std::unique_ptr<ChiaKey::Engine> engine = runtime->createEngine(&errorMessage);
+    if (!engine) return Fail("failed to create engine: " + errorMessage);
+    if (!TypeKeys(engine.get(), "su3cl3"))
+      return Fail("engine rejected 你好 while paused");
+    const std::string composed = engine->snapshot().composingText;
+    if (composed.find(learned) == std::string::npos)
+      return Fail("learned pick " + learned + " no longer applies while paused (" +
+                  composed + ")");
+    // Any other pick would either learn anew or retract the override.
+    if (!TypeKeys(engine.get(), " ")) return Fail("no candidate list");
+    const std::vector<std::string> candidates =
+        engine->snapshot().candidateState.candidates;
+    std::size_t other = candidates.size();
+    for (std::size_t index = 0; index < candidates.size(); ++index) {
+      if (candidates[index] != learned && candidates[index].size() == 3) {
+        other = index;
+        break;
+      }
+    }
+    if (other == candidates.size()) return Fail("no other candidate to pick");
+    if (!engine->selectCandidate(other)) return Fail("selectCandidate refused");
+    ChiaKey::KeyEvent returnKey;
+    returnKey.keyCode = 13;
+    if (!engine->handleKey(returnKey)) return Fail("return was not handled");
+  }
+  if (LearningDump(database) != resumedDump)
+    return Fail("a pick after pausing again changed the learning tables");
+  return 0;
+}
+
 int RunCRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir,
                      const std::string& lexiconDatabasePath) {
   const std::string sourceDir = repoRoot + "/ChiaKey-Source";
@@ -2017,6 +2229,313 @@ int RunCRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir
 
 }  // namespace
 
+// One read: MSVC's stream copy of rdbuf() goes a character at a time, which
+// made this most of the smoke's time on 100 MB lexicons.
+std::string ReadBytes(const std::string& path) {
+  std::ifstream in(path.c_str(), std::ios::binary | std::ios::ate);
+  if (!in) return std::string();
+  const std::streamoff size = in.tellg();
+  if (size <= 0) return std::string();
+  std::string bytes((std::size_t)size, '\0');
+  in.seekg(0);
+  in.read(&bytes[0], size);
+  bytes.resize((std::size_t)in.gcount());
+  return bytes;
+}
+
+bool WriteBytes(const std::string& path, const std::string& bytes) {
+  std::ofstream out(path.c_str(), std::ios::binary | std::ios::trunc);
+  out.write(bytes.data(), (std::streamsize)bytes.size());
+  return out.good();
+}
+
+// packageDirectory holds a dev package: manifest.json, lexicon.db, bigrams.ckb.
+// What Scripts/make-dev-lexicon-v2.sh makes, so CTest needs no shell or
+// sqlite3 tool to cover the package path.
+std::string MakeDevPackage(const std::string& sourceLexicon,
+                           const std::string& directory) {
+  std::error_code ignored;
+  std::filesystem::remove_all(directory, ignored);
+  std::filesystem::create_directories(directory);
+  const std::string lexicon = directory + "/lexicon.db";
+  const std::string store = directory + "/bigrams.ckb";
+  if (!WriteBytes(lexicon, ReadBytes(sourceLexicon))) return std::string();
+
+  std::string pairing(Manjusri::BigramStore::c_pairingIDSize, '\0');
+  std::random_device random;
+  for (char& c : pairing) c = (char)(random() & 0xff);
+  const std::string pairingHex = ChiaKey::LexiconV2::ToHex(pairing);
+
+  sqlite3* db = nullptr;
+  if (sqlite3_open(lexicon.c_str(), &db) != SQLITE_OK) {
+    sqlite3_close(db);
+    return std::string();
+  }
+  Manjusri::BigramStoreWriter writer(-12, 0);
+  std::string error;
+  bool made = Manjusri::AddBigramsFromLexicon(db, writer, nullptr) &&
+              writer.write(store, pairing, &error);
+  const std::string sql =
+      "DROP TABLE IF EXISTS bigrams;"
+      "CREATE TABLE parameters (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+      "DELETE FROM chiaki_db_metadata WHERE key IN"
+      " ('schema_version', 'pairing_id', 'bigram_count');"
+      "INSERT INTO chiaki_db_metadata VALUES('schema_version', '2');"
+      "INSERT INTO chiaki_db_metadata VALUES('pairing_id', '" +
+      pairingHex + "');VACUUM;";
+  made = made && sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) ==
+                     SQLITE_OK;
+  sqlite3_close(db);
+  if (!made) return std::string();
+
+  std::ostringstream manifest;
+  manifest << "{\n  \"format\": 2,\n  \"version\": \"dev\",\n"
+           << "  \"published_at\": \"2026-01-01T00:00:00Z\",\n"
+           << "  \"key_id\": \"dev\",\n  \"files\": [\n";
+  const char* const roles[][2] = {{"lexicon-db", "lexicon.db"},
+                                  {"bigram-store", "bigrams.ckb"}};
+  for (int i = 0; i < 2; ++i) {
+    const std::string path = directory + "/" + roles[i][1];
+    manifest << "    {\"role\": \"" << roles[i][0] << "\", \"name\": \""
+             << roles[i][1]
+             << "\", \"size\": " << std::filesystem::file_size(path)
+             << ", \"sha256\": \""
+             << ChiaKey::LexiconV2::SHA256Hex(ReadBytes(path)) << "\"}"
+             << (i ? "\n" : ",\n");
+  }
+  manifest << "  ],\n  \"probes\": [\n    {\"layout\": \"Standard\", "
+              "\"keys\": \"su3cl3\", \"expect\": \"你好\"}\n  ]\n}\n";
+  if (!WriteBytes(directory + "/manifest.json", manifest.str()))
+    return std::string();
+  return directory;
+}
+
+int RunLexiconPackageSmoke(const std::string& repoRoot,
+                           const std::string& writableDir,
+                           const std::string& lexiconDatabasePath,
+                           const std::string& packageDirectory) {
+  using namespace ChiaKey::LexiconV2;
+  const std::string root = writableDir + "/LexiconV2";
+  const char* const files[] = {"manifest.json", "lexicon.db", "bigrams.ckb"};
+  // installed files are read-only, which Windows refuses to delete
+  struct PackagesWritableAgain {
+    std::string root;
+    ~PackagesWritableAgain() {
+      std::error_code ec;
+      for (std::filesystem::recursive_directory_iterator it(root, ec), end;
+           !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec)) SetFileReadOnly(it->path().u8string(), false);
+    }
+  } restorePackages{root};
+
+  const std::string scratch = writableDir + "/probe-scratch";
+  std::filesystem::create_directories(scratch);
+  // The real probes: every install here loads the staged package with the
+  // engine and types what the manifest asks for.
+  std::unique_ptr<ProbeRunner> probes =
+      CreateEngineProbeRunner(repoRoot + "/ChiaKey-Source", scratch);
+  const auto installer = [&](std::string* error) {
+    InstallerOptions options;
+    options.root = root;
+    options.probes = probes.get();
+    return Installer::Acquire(options, error);
+  };
+  // Rewriting part of the manifest makes another package of the same files.
+  const auto install = [&](const std::string& from, const std::string& to,
+                           std::string* error) {
+    std::unique_ptr<Installer> owner = installer(error);
+    if (!owner) return InstallStatus::Failed;
+    const std::string staging = owner->createStagingDirectory(2, error);
+    if (staging.empty()) return InstallStatus::Failed;
+    for (const char* name : files) {
+      std::string bytes = ReadBytes(packageDirectory + "/" + name);
+      const std::size_t at = bytes.find(from);
+      if (std::string(name) == "manifest.json" && at != std::string::npos)
+        bytes.replace(at, from.size(), to);
+      if (!WriteBytes(staging + "/" + name, bytes)) return InstallStatus::Failed;
+    }
+    return owner->installDev(staging, error);
+  };
+  {
+    std::string error;
+    // a package the engine answers wrongly on never becomes current
+    if (install("你好", "泥好", &error) != InstallStatus::Rejected ||
+        error.find("composed") == std::string::npos)
+      return Fail("a failing probe did not reject the package: " + error);
+    if (ActivePackage::Open(root, SupportedFormats()))
+      return Fail("a rejected package was activated");
+    if (install("\"Standard\"", "\"Etn\"", &error) != InstallStatus::Rejected ||
+        error.find("layout") == std::string::npos)
+      return Fail("a misspelt probe layout did not reject the package: " + error);
+    if (!std::filesystem::is_empty(scratch))
+      return Fail("the probes left their scratch directory behind");
+    if (install("", "", &error) != InstallStatus::Installed)
+      return Fail("dev package was not installed: " + error);
+  }
+
+  std::string lexicon, store;
+  {
+    std::unique_ptr<ActivePackage> installed =
+        ActivePackage::Open(root, SupportedFormats());
+    if (!installed) return Fail("the installed package cannot be opened");
+    lexicon = installed->pathForRole(kRoleLexiconDatabase);
+    store = installed->pathForRole(kRoleBigramStore);
+  }
+  const std::string lexiconBefore = ReadBytes(lexicon);
+  const int learnedBefore =
+      TableRows(writableDir + "/SmartMandarinUserData.db", "user_bigram_cache");
+
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = writableDir;
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  paths.lexiconPackageRoot = root;
+
+  {
+    std::string error;
+    auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+    if (!engine) return Fail("engine on a lexicon package: " + error);
+    if (engine->runtime()->lexiconPackageName().empty() ||
+        engine->runtime()->lexiconPackageVersion() != "dev")
+      return Fail("an installed package was not the lexicon in use");
+    if (CurrentPackageState(root, SupportedFormats()).find(
+            engine->runtime()->lexiconPackageName()) == std::string::npos)
+      return Fail("the package state does not name the package in use");
+    engine->runtime()->setPrimaryInputMethod(
+        ChiaKey::Runtime::SmartMandarinIdentifier());
+    engine->reset();
+    // ㄋㄧˇ ㄏㄠˇ, then pick a candidate so the learning path writes its
+    // database, attached to the connection whose lexicon is read-only on disk
+    for (char key : std::string("su3cl3")) engine->handleAsciiKey(key);
+    if (engine->snapshot().composingText != "你好")
+      return Fail("lexicon package composed: " +
+                  engine->snapshot().composingText);
+    if ((std::filesystem::status(lexicon).permissions() &
+         std::filesystem::perms::owner_write) != std::filesystem::perms::none)
+      return Fail("the installed lexicon.db is writable");
+    engine->handleAsciiKey(' ');
+    const ChiaKey::EngineState state = engine->snapshot();
+    std::size_t pick = 0;
+    for (std::size_t index = 1; index < state.candidateState.candidates.size();
+         ++index)
+      if (state.candidateState.candidates[index].size() == 3) {
+        pick = index;
+        break;
+      }
+    if (!pick || !engine->selectCandidate(pick))
+      return Fail("no single-character candidate to learn from on a package");
+    ChiaKey::KeyEvent enter;
+    enter.keyCode = 13;
+    engine->handleKey(enter);
+
+    // Replaced while in use: the install's own cleanup has to leave the
+    // files this engine holds, and the package state has to show the switch.
+    // Probing beside a live engine is only sound here because both packages
+    // hold the same lexicon, so the process-wide parameters do not move.
+    const std::string stateBefore = CurrentPackageState(root, SupportedFormats());
+    if (install("\"key_id\": \"dev\"", "\"key_id\": \"dev2\"", &error) !=
+        InstallStatus::Installed)
+      return Fail("second dev package was not installed: " + error);
+    if (CurrentPackageState(root, SupportedFormats()) == stateBefore)
+      return Fail("a new package did not change the package state");
+    if (!std::ifstream(lexicon.c_str()).good() ||
+        !std::ifstream(store.c_str()).good())
+      return Fail("a package in use was removed by an install");
+  }
+  // saved as the engine's context ends
+  if (TableRows(writableDir + "/SmartMandarinUserData.db", "user_bigram_cache") <=
+      std::max(learnedBefore, 0))
+    return Fail("learning on a read-only package lexicon was not saved");
+
+  // released: now it may go
+  {
+    std::string error;
+    std::unique_ptr<Installer> owner = installer(&error);
+    if (!owner) return Fail("package installer: " + error);
+    owner->cleanup();
+    if (std::ifstream(lexicon.c_str()).good())
+      return Fail("a replaced package was not cleaned up once released");
+    std::unique_ptr<ActivePackage> current =
+        ActivePackage::Open(root, SupportedFormats());
+    if (!current) return Fail("the second package cannot be opened");
+    lexicon = current->pathForRole(kRoleLexiconDatabase);
+    store = current->pathForRole(kRoleBigramStore);
+  }
+
+  {
+    std::string error;
+    auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+    if (!engine || engine->runtime()->lexiconPackageName().empty())
+      return Fail("the second package was not loaded: " + error);
+  }
+  if (ReadBytes(lexicon) != lexiconBefore)
+    return Fail("the engine wrote into the package's lexicon.db");
+  if (std::ifstream((lexicon + "-journal").c_str()).good())
+    return Fail("the engine left a journal in the package");
+
+  // The phrase editor's store follows the engine onto the package, and writes
+  // the placeholder a V1 engine rewrites rather than a V2 number. Its own
+  // directory, so its phrase does not reach the engines here.
+  const std::string editorDir = writableDir + "/editor";
+  std::filesystem::create_directories(editorDir);
+  const auto editorAdds = [&](const std::string& phrase) {
+    std::unique_ptr<ChiaKey::UserPhraseStore> editor =
+        ChiaKey::UserPhraseStore::Open(editorDir, lexiconDatabasePath, root);
+    if (!editor || !editor->add(phrase, "ㄘㄜˋ,ㄘˊ")) return 0.0;
+    return UserUnigramProbability(editorDir + "/SmartMandarinUserData.db",
+                                  phrase);
+  };
+  if (editorAdds("測詞") != Manjusri::kFallbackUserPhrasePrior)
+    return Fail("the editor did not read the installed package");
+
+  // a store from another build: same size, so only the pairing check sees it
+  std::string foreign = ReadBytes(store);
+  foreign[8] = (char)(foreign[8] ^ 0x5a);
+  SetFileReadOnly(store, false);
+  if (!WriteBytes(store, foreign)) return Fail("could not rewrite bigrams.ckb");
+  {
+    std::string error;
+    auto runtime =
+        ChiaKey::Runtime::Create(paths, ChiaKey::EngineConfig(), &error);
+    if (!runtime) return Fail("no fallback from an unpaired package: " + error);
+    if (!runtime->lexiconPackageName().empty())
+      return Fail("a package with a foreign bigram store was loaded");
+    auto engine = runtime->createEngine(&error);
+    if (!engine) return Fail("no engine after falling back: " + error);
+    runtime->setPrimaryInputMethod(ChiaKey::Runtime::SmartMandarinIdentifier());
+    engine->reset();
+    for (char key : std::string("su3cl3")) engine->handleAsciiKey(key);
+    if (engine->snapshot().composingText != "你好")
+      return Fail("fallback lexicon composed: " +
+                  engine->snapshot().composingText);
+  }
+  if (editorAdds("策詞") != LexiconUserPhrasePrior(lexiconDatabasePath))
+    return Fail("the editor did not fall back with the engine");
+  if (ReadBytes(lexicon) != lexiconBefore)
+    return Fail("the editor wrote into the package's lexicon.db");
+
+  // Staged mode has no fallback: a bad package must fail its probes, not pass
+  // them on the V1 lexicon. The store is still the foreign one here.
+  {
+    ChiaKey::RuntimePaths staged = paths;
+    staged.stagedPackageLexiconPath = lexicon;
+    std::string error;
+    if (ChiaKey::Runtime::Create(staged, ChiaKey::EngineConfig(), &error))
+      return Fail("a staged package with a foreign store was loaded");
+  }
+
+  // A package's lexicon.db at the V1 path has no store beside it to pair with.
+  {
+    ChiaKey::RuntimePaths misplaced = paths;
+    misplaced.lexiconPackageRoot.clear();
+    misplaced.lexiconDatabasePath = lexicon;
+    std::string error;
+    if (ChiaKey::Runtime::Create(misplaced, ChiaKey::EngineConfig(), &error))
+      return Fail("a V2 lexicon.db was accepted as a V1 lexicon");
+  }
+  return 0;
+}
+
 int main(int argc, char* argv[]) {
   if (argc < 4) {
     return Fail(
@@ -2029,6 +2548,9 @@ int main(int argc, char* argv[]) {
   const std::string lexiconDatabasePath = argv[3];
 
   if (int result = RunPhraseCompletionSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result =
+          RunTraditionalOrderSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
   if (int result =
           RunCandidateExpansionSmoke(repoRoot, writableDir, lexiconDatabasePath))
@@ -2045,6 +2567,18 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result =
           RunTeardownLearningSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result =
+          RunLearningPauseSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+
+  // a dev package from Scripts/make-dev-lexicon-v2.sh, or one made here
+  const std::string package =
+      argc > 4 ? std::string(argv[4])
+               : MakeDevPackage(lexiconDatabasePath, writableDir + "/dev-package");
+  if (package.empty()) return Fail("cannot make a dev V2 package");
+  if (int result = RunLexiconPackageSmoke(repoRoot, writableDir,
+                                          lexiconDatabasePath, package))
     return result;
 
   std::cout << "ChiaKeyCoreSmoke: OK" << std::endl;

@@ -194,6 +194,12 @@ Scripts/test-legacy-import.sh
 Scripts/test-phrase-editor-import.sh
 ```
 
+驗證片語編輯器讀哪一份詞庫：有可用的 V2 套件就讀套件，套件損毀時退回 V1，而且不會寫進套件目錄。測試自己建一個小套件，不需要詞庫；`PEUserPhraseStore` 的部分同樣透過 `CFFIXED_USER_HOME` 導到暫存 home：
+
+```sh
+Scripts/test-editor-lexicon.sh
+```
+
 量測智慧注音 walker 的 top-1 準確率。這不是 pass/fail 測試，是給「會動到排序的改動」用的比較工具（詞長加成、個人學習權重等），所以命名為 `eval-`：
 
 ```sh

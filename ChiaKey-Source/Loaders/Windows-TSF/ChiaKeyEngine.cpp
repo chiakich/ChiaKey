@@ -11,6 +11,7 @@
 
 #include "Diagnostics.h"
 #include "UpdateLexicon.h"
+#include "ChiaKeyCore/LexiconPackage.h"
 #include "OpenVanilla.h"
 #include "PlainVanilla.h"
 
@@ -51,6 +52,7 @@ bool SameConfig(const ChiaKey::EngineConfig& a, const ChiaKey::EngineConfig& b) 
            a.shiftKeyAlwaysCommitUppercaseCharacters ==
                b.shiftKeyAlwaysCommitUppercaseCharacters &&
            a.backtickPunctuationPrefix == b.backtickPunctuationPrefix &&
+           a.learningPaused == b.learningPaused &&
            a.composingTextBufferSize == b.composingTextBufferSize;
 }
 
@@ -257,6 +259,18 @@ void ShareWithAppContainers(const std::wstring& directory) {
     SetLowIntegrityLabel(directory);
 }
 
+// always the user's roaming folder: an AppContainer reads it but cannot write
+std::string LexiconPackageRoot() {
+    const std::wstring roaming = RoamingFolder();
+    return roaming.empty() ? std::string() : WideToUtf8(roaming + L"\\ChiaKeyUpdates\\LexiconV2");
+}
+
+std::string LexiconPackageState() {
+    const std::string root = LexiconPackageRoot();
+    return root.empty() ? std::string()
+                        : ChiaKey::LexiconV2::CurrentPackageState(root, ChiaKey::LexiconV2::SupportedFormats());
+}
+
 ChiaKey::RuntimePaths DefaultPaths(const std::wstring& writableRoot, bool shareWithAppContainers) {
     const std::wstring moduleDirectory = ModuleDirectory();
     ChiaKey::RuntimePaths paths;
@@ -271,6 +285,7 @@ ChiaKey::RuntimePaths DefaultPaths(const std::wstring& writableRoot, bool shareW
         }
     }
     paths.lexiconDatabasePath = WideToUtf8(lexicon);
+    paths.lexiconPackageRoot = LexiconPackageRoot();
     if (!writableRoot.empty()) {
         const std::wstring writable = writableRoot + L"\\ChiaKey";
         CreateDirectoryW(writable.c_str(), nullptr);
@@ -279,6 +294,14 @@ ChiaKey::RuntimePaths DefaultPaths(const std::wstring& writableRoot, bool shareW
     }
     return paths;
 }
+
+// How long an app's runtime outlives its last session. Switching back within
+// this (Win+Space and back, a dialog's thread closing as another opens) keeps
+// the warm runtime; after it, the ~16 MB of lexicon pages go and the next
+// activation pays ~60 ms to open a new one.
+constexpr DWORD kRuntimeReleaseDelayMilliseconds = 30000;
+// while learning cannot be saved (the phrase editor holds its lock for up to 30 minutes)
+constexpr DWORD kRuntimeReleaseRetryMaxMilliseconds = 10 * 60 * 1000;
 
 struct RuntimeHolder {
     std::mutex mutex;
@@ -296,8 +319,21 @@ struct RuntimeHolder {
     bool privateFallback = false;
     ULONGLONG nextSharedRetry = 0;
     std::vector<std::string> lexiconCandidates;
+    std::string lexiconPackageState;
+    // read before the runtime opens its lexicon: a switch in between then shows up as a change
+    std::string pendingPackageState;
     std::string lexiconDatabasePath;
     bool explicitPaths = false;
+    // what InitializeRuntime() was given, to open the runtime again after it was let go
+    ChiaKey::RuntimePaths explicitRuntimePaths;
+    // EngineSessions alive in this process; the last one to end lets the runtime go
+    int liveSessions = 0;
+    // armed by the last session's end, disarmed by the next session's start
+    PTP_TIMER releaseTimer = nullptr;
+    ULONGLONG releaseDue = 0;  // 0: no release pending
+    DWORD releaseDelay = kRuntimeReleaseDelayMilliseconds;
+    DWORD releaseRetry = 0;  // grows while learning cannot be saved
+    unsigned runtimesOpened = 0;  // for tests
 };
 
 // leaked on purpose: no teardown under the loader lock; each Engine saves its own learning
@@ -323,6 +359,7 @@ std::string PreferencesPath(const std::string& writablePath) {
 // Create() writes its config back over the module plist, so it gets the saved one
 std::shared_ptr<ChiaKey::Runtime> CreateRuntime(const ChiaKey::RuntimePaths& paths,
                                                 std::string* error, bool allowUpdates = true) {
+    Holder().pendingPackageState = LexiconPackageState();
     // The helper validates before publication; still handle missing/unreadable/corrupt
     // external files here. AppContainer fallback must never prevent offline input.
     for (const auto& candidate : allowUpdates ? UpdateLexiconCandidates(RoamingFolder()) : std::vector<std::string>()) {
@@ -396,11 +433,13 @@ void AdoptLocked(RuntimeHolder& holder, std::shared_ptr<ChiaKey::Runtime> runtim
     holder.runtime = std::move(runtime);
     if (!holder.runtime) return;
     PinModule();
+    ++holder.runtimesOpened;
     holder.preferencesPath = PreferencesPath(writablePath);
     holder.writablePath = writablePath;
     holder.userPhrasesDirtyFlag = OVPathHelper::PathCat(writablePath, kUserPhrasesDirtyFlag);
     holder.privateFallback = privateFallback;
     holder.lexiconCandidates = UpdateLexiconCandidates(RoamingFolder());
+    holder.lexiconPackageState = holder.pendingPackageState;
     holder.nextSharedRetry = GetTickCount64() + kSharedRetryIntervalMilliseconds;
     RefreshSettingsLocked(holder, true);
 }
@@ -486,8 +525,14 @@ std::shared_ptr<ChiaKey::Runtime> CreateDefaultRuntime(std::string* writablePath
 std::shared_ptr<ChiaKey::Runtime> SharedRuntime(bool throttled = false) {
     RuntimeHolder& holder = Holder();
     std::lock_guard<std::mutex> lock(holder.mutex);
-    // a failed attempt is retried on the next activation, e.g. after install
-    if (!holder.runtime) {
+    // a failed attempt is retried on the next activation, e.g. after install;
+    // so is one let go when its last session ended
+    if (!holder.runtime && holder.explicitPaths) {
+        std::string error;
+        AdoptLocked(holder, CreateRuntime(holder.explicitRuntimePaths, &error, false),
+                    holder.explicitRuntimePaths.writablePath, false);
+        if (!holder.runtime) Trace("Runtime::Create (explicit paths) failed: %s", error.c_str());
+    } else if (!holder.runtime) {
         std::string writablePath;
         bool privateFallback = false;
         auto runtime = CreateDefaultRuntime(&writablePath, &privateFallback);
@@ -495,7 +540,9 @@ std::shared_ptr<ChiaKey::Runtime> SharedRuntime(bool throttled = false) {
     } else if (!throttled || GetTickCount64() >= holder.nextRefresh) {
         RetrySharedRuntimeLocked(holder);
         const auto candidates = holder.explicitPaths ? holder.lexiconCandidates : UpdateLexiconCandidates(RoamingFolder());
-        if (candidates != holder.lexiconCandidates) {
+        // a V2 package installed or replaced since this runtime opened its lexicon
+        const bool packageChanged = !holder.explicitPaths && LexiconPackageState() != holder.lexiconPackageState;
+        if (candidates != holder.lexiconCandidates || packageChanged) {
             std::string writablePath;
             bool privateFallback = false;
             if (auto runtime = CreateDefaultRuntime(&writablePath, &privateFallback)) {
@@ -725,6 +772,8 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
     config.locale = frontend.uiLanguage == "en" ? "en" : frontend.uiLanguage == "zh-CN" ? "zh_CN" : "zh_TW";
     config.expandableCandidatePanel = frontend.expandableCandidatePanel;
     config.horizontalCandidatePanel = frontend.horizontalCandidatePanel;
+    // absent means on, so a reset or deleted plist does not leave learning paused
+    config.learningPaused = false;
     const std::string path = OVPathHelper::PathCat(preferencesPath, kSmartMandarinPlist);
     if (!OVPathHelper::PathExists(path)) return config;
     // the map points into the plist's own dictionary, so the plist has to outlive it
@@ -744,6 +793,7 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
                   config.shiftKeyAlwaysCommitUppercaseCharacters);
     config.backtickPunctuationPrefix =
         BoolValue(map, "BacktickPunctuationPrefix", config.backtickPunctuationPrefix);
+    config.learningPaused = BoolValue(map, "LearningPaused", false);
     if (map.hasKey("ComposingTextBufferSize")) {
         const int size = map.intValueForKey("ComposingTextBufferSize");
         if (size > 0) config.composingTextBufferSize = static_cast<size_t>(size);
@@ -877,8 +927,27 @@ bool InitializeRuntime(const ChiaKey::RuntimePaths& paths, std::string* errorMes
     std::lock_guard<std::mutex> lock(holder.mutex);
     if (holder.runtime) return true;
     holder.explicitPaths = true;
+    holder.explicitRuntimePaths = paths;
     AdoptLocked(holder, CreateRuntime(paths, errorMessage, false), paths.writablePath, false);
     return holder.runtime != nullptr;
+}
+
+bool RuntimeLoaded() {
+    RuntimeHolder& holder = Holder();
+    std::lock_guard<std::mutex> lock(holder.mutex);
+    return holder.runtime != nullptr;
+}
+
+void SetRuntimeReleaseDelayForTests(unsigned milliseconds) {
+    RuntimeHolder& holder = Holder();
+    std::lock_guard<std::mutex> lock(holder.mutex);
+    holder.releaseDelay = milliseconds;
+}
+
+unsigned RuntimesOpenedForTests() {
+    RuntimeHolder& holder = Holder();
+    std::lock_guard<std::mutex> lock(holder.mutex);
+    return holder.runtimesOpened;
 }
 
 namespace {
@@ -1032,14 +1101,136 @@ std::vector<std::pair<std::string, std::wstring>> InputMethods() {
     return result;
 }
 
-std::unique_ptr<EngineSession> EngineSession::Create() {
-    std::unique_ptr<ChiaKey::Engine> engine;
-    if (const auto runtime = SharedRuntime()) {
-        std::string error;
-        engine = runtime->createEngine(&error);
-        if (!engine) Trace("createEngine failed: %s", error.c_str());
+void CALLBACK ReleaseTimerFired(PTP_CALLBACK_INSTANCE, PVOID, PTP_TIMER);
+
+// Under the holder's lock. Thread-pool timer: no thread of ours, and the
+// callback's code stays mapped because the DLL is pinned (PinModule). At
+// process exit Windows ends the pool's threads before DLL_PROCESS_DETACH, and
+// the leaked holder and timer are never torn down, so nothing runs then.
+void ArmReleaseLocked(RuntimeHolder& holder, DWORD delay) {
+    if (!holder.releaseTimer) {
+        holder.releaseTimer = CreateThreadpoolTimer(ReleaseTimerFired, nullptr, nullptr);
+        if (!holder.releaseTimer) {
+            Trace("CreateThreadpoolTimer failed (%lu): runtime kept", GetLastError());
+            return;
+        }
     }
-    return std::unique_ptr<EngineSession>(new EngineSession(std::move(engine)));
+    holder.releaseDue = GetTickCount64() + delay;
+    ULARGE_INTEGER relative;
+    relative.QuadPart = static_cast<ULONGLONG>(-static_cast<LONGLONG>(delay) * 10000);
+    FILETIME due;
+    due.dwLowDateTime = relative.LowPart;
+    due.dwHighDateTime = relative.HighPart;
+    SetThreadpoolTimer(holder.releaseTimer, &due, 0, delay / 10);
+}
+
+void SessionStarted() {
+    RuntimeHolder& holder = Holder();
+    std::lock_guard<std::mutex> lock(holder.mutex);
+    ++holder.liveSessions;
+    // the app came back in time: keep the warm runtime
+    holder.releaseDue = 0;
+    if (holder.releaseTimer) SetThreadpoolTimer(holder.releaseTimer, nullptr, 0, 0);
+}
+
+// An app that switched to another input method, or closed its last text
+// window, has no use for the runtime: its lexicon caches (16 MB of SQLite
+// pages each, before any cap) would stay in the app until it exits. So the
+// runtime goes once no session has used it for kRuntimeReleaseDelayMilliseconds,
+// and the next activation opens a new one, as the first did.
+void SessionEnded() {
+    RuntimeHolder& holder = Holder();
+    std::lock_guard<std::mutex> lock(holder.mutex);
+    if (--holder.liveSessions > 0 || !holder.runtime) return;
+    holder.releaseRetry = holder.releaseDelay;
+    ArmReleaseLocked(holder, holder.releaseDelay);
+}
+
+// Under the holder's lock: a try that could not finish goes again after a
+// pause that doubles up to kRuntimeReleaseRetryMaxMilliseconds.
+void RetryReleaseLocked(RuntimeHolder& holder) {
+    const ULONGLONG next = std::max<ULONGLONG>(1000, static_cast<ULONGLONG>(holder.releaseRetry) * 2);
+    holder.releaseRetry = static_cast<DWORD>(std::min<ULONGLONG>(next, kRuntimeReleaseRetryMaxMilliseconds));
+    ArmReleaseLocked(holder, holder.releaseRetry);
+}
+
+void ReleaseIfStillUnused(RuntimeHolder& holder) {
+    // false once a session started, or one ended again and moved the deadline,
+    // since this callback was queued
+    const auto pending = [&holder] {
+        return holder.releaseDue && holder.liveSessions == 0 && holder.runtime;
+    };
+    std::shared_ptr<ChiaKey::Runtime> runtime;
+    {
+        std::lock_guard<std::mutex> lock(holder.mutex);
+        if (!pending()) return;
+        // the timer fires late, never early, but GetTickCount64 runs coarser
+        const ULONGLONG now = GetTickCount64();
+        if (now + 100 < holder.releaseDue) {
+            ArmReleaseLocked(holder, static_cast<DWORD>(holder.releaseDue - now));
+            return;
+        }
+        runtime = holder.runtime;
+    }
+    // Ending a runtime whose learning is unsaved would lose that learning.
+    // Outside the holder's lock: a session starting meanwhile waits only on the
+    // runtime's own mutex, which orders this save against its engine, as a
+    // save on the input thread would be.
+    const bool saved = runtime->saveLearning();
+    std::shared_ptr<ChiaKey::Runtime> released;
+    {
+        std::lock_guard<std::mutex> lock(holder.mutex);
+        if (!pending() || holder.runtime != runtime || GetTickCount64() + 100 < holder.releaseDue) return;
+        if (!saved) {
+            RetryReleaseLocked(holder);
+            Trace("Runtime kept: learning not yet saved; trying again in %lu ms", holder.releaseRetry);
+            return;
+        }
+        holder.releaseDue = 0;
+        released = std::move(holder.runtime);
+    }
+    // Outside the lock: ending it closes the databases, and a session starting
+    // meanwhile builds its own runtime, as a package switch does.
+    runtime.reset();
+    released.reset();
+}
+
+void CALLBACK ReleaseTimerFired(PTP_CALLBACK_INSTANCE, PVOID, PTP_TIMER) {
+    RuntimeHolder& holder = Holder();
+    try {
+        ReleaseIfStillUnused(holder);
+    } catch (...) {
+        // an exception leaving a thread-pool callback would end the app
+        try {
+            Trace("Runtime release failed; trying again later");
+            std::lock_guard<std::mutex> lock(holder.mutex);
+            if (holder.releaseDue && holder.liveSessions == 0 && holder.runtime) RetryReleaseLocked(holder);
+        } catch (...) {
+        }
+    }
+}
+
+std::unique_ptr<EngineSession> EngineSession::Create() {
+    SessionStarted();
+    try {
+        std::unique_ptr<ChiaKey::Engine> engine;
+        if (const auto runtime = SharedRuntime()) {
+            std::string error;
+            engine = runtime->createEngine(&error);
+            if (!engine) Trace("createEngine failed: %s", error.c_str());
+        }
+        return std::unique_ptr<EngineSession>(new EngineSession(std::move(engine)));
+    } catch (...) {
+        // a count left one too high would keep the runtime for good
+        SessionEnded();
+        throw;
+    }
+}
+
+EngineSession::~EngineSession() {
+    // the engine saves its learning as it ends, before the runtime may go
+    engine_.reset();
+    SessionEnded();
 }
 
 bool EngineSession::hasComposition() const { return engine_ && engine_->isComposing(); }
