@@ -375,6 +375,93 @@ expect_output "the IME will download one" "says how the IME recovers"
 expect_active "${HOME_DIR}" "<none>" "activates nothing"
 expect_output "registering input source" "still registers the input source"
 
+PACKAGE_REL="Library/Application Support/ChiaKey/LexiconV2"
+
+# A stand-in LexiconPackageTool that records its call and exits with <status>.
+add_package_tool() { # <install-root> <status>
+  local contents="$1/${APP_REL}/Contents"
+  mkdir -p "${contents}/MacOS" "${contents}/Resources/LexiconV2"
+  printf '{}' >"${contents}/Resources/LexiconV2/manifest.json"
+  cat >"${contents}/MacOS/LexiconPackageTool" <<TOOL
+#!/bin/sh
+command="\$1"
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    --root) root="\$2" ;;
+    --from) from="\$2" ;;
+    --scratch) scratch="\$2" ;;
+  esac
+  shift
+done
+[ -d "\${scratch}" ] || exit 9
+/bin/mkdir -p "\${root}"
+printf '%s\n%s\n%s\n' "\${command}" "\${from}" "\${scratch}" >"\${root}/call"
+exit $2
+TOOL
+  chmod +x "${contents}/MacOS/LexiconPackageTool"
+}
+
+package_call_line() { # <home> <line>
+  /usr/bin/sed -n "$2p" "$1/${PACKAGE_REL}/call" 2>/dev/null || true
+}
+
+echo "== per-user install installs the bundled lexicon package before registering =="
+reset_world
+make_app "${HOME_DIR}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+add_package_tool "${HOME_DIR}" 0
+run_postinstall "${HOME_DIR}" "${EXPECTED_VERSION}"
+expect_status 0 "per-user install with a lexicon package succeeds"
+if [ "$(package_call_line "${HOME_DIR}" 1)" = "install-bundled" ] &&
+   [ "$(package_call_line "${HOME_DIR}" 2)" = "${HOME_DIR}/${APP_REL}/Contents/Resources/LexiconV2" ]; then
+  report ok "runs install-bundled from the installed app into the user's package root"
+else
+  report not-ok "runs install-bundled from the installed app into the user's package root" "output:
+${LAST_OUTPUT}"
+fi
+expect_missing "$(package_call_line "${HOME_DIR}" 3)" "removes the probe scratch directory"
+data_mode="$(/usr/bin/stat -f %Lp "${HOME_DIR}/Library/Application Support/ChiaKey" 2>/dev/null || true)"
+if [ "${data_mode}" = "700" ]; then
+  report ok "creates the user data directory private"
+else
+  report not-ok "creates the user data directory private" "mode ${data_mode}"
+fi
+expect_missing "${HOME_DIR}/${LEXICONS_REL}" "writes no V1 lexicon"
+expect_no_output "lexicon package install exited" "reports no failure"
+expect_output "registering input source" "registers the input source"
+
+echo "== an already usable lexicon package is not a failure =="
+reset_world
+make_app "${HOME_DIR}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+add_package_tool "${HOME_DIR}" 3
+run_postinstall "${HOME_DIR}" "${EXPECTED_VERSION}"
+expect_status 0 "install over a usable package succeeds"
+expect_no_output "lexicon package install exited" "reports no failure for an installed package"
+
+echo "== a lexicon package that fails to install does not fail the install =="
+reset_world
+make_app "${HOME_DIR}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+add_package_tool "${HOME_DIR}" 1
+run_postinstall "${HOME_DIR}" "${EXPECTED_VERSION}"
+expect_status 0 "install still succeeds"
+expect_output "lexicon package install exited with 1; the IME will install it" "says how the IME recovers"
+expect_output "registering input source" "still registers the input source"
+
+echo "== system-wide install puts the lexicon package in the console user's home =="
+reset_world
+make_app "${SANDBOX}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+add_package_tool "${SANDBOX}" 0
+run_postinstall "${SANDBOX}" "${EXPECTED_VERSION}"
+expect_status 0 "system-wide install with a lexicon package succeeds"
+expect_exists "${HOME_DIR}/${PACKAGE_REL}/call" "installs the package for the console user"
+expect_missing "${SANDBOX}/${PACKAGE_REL}" "writes nothing outside the user's home"
+
+echo "== an app without a lexicon package installs none =="
+reset_world
+make_app "${HOME_DIR}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+run_postinstall "${HOME_DIR}" "${EXPECTED_VERSION}"
+expect_status 0 "install without a package succeeds"
+expect_missing "${HOME_DIR}/Library/Application Support/ChiaKey" "creates no user data directory"
+
 echo "== system-wide install as root hands the console user a lexicon it can read =="
 # PackageKit runs postinstall as root from a root-only directory; only a real
 # root run shows whether the drop to the console user can still read Lexicon/.
@@ -383,6 +470,7 @@ if [ "$(/usr/bin/id -u)" != "0" ] && /usr/bin/sudo -n true 2>/dev/null; then
   reset_world
   make_app "${SANDBOX}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
   add_lexicon_installer "${SANDBOX}"
+  add_package_tool "${SANDBOX}" 0
   stage_lexicon "2026.12.1"
   pkg_scripts="${TEST_DIR}/PKInstallSandbox/Scripts"
   /usr/bin/sed \
@@ -412,6 +500,12 @@ if [ "$(/usr/bin/id -u)" != "0" ] && /usr/bin/sudo -n true 2>/dev/null; then
     report ok "leaves the lexicon owned by the console user"
   else
     report not-ok "leaves the lexicon owned by the console user" "${db}"
+  fi
+  call="${HOME_DIR}/${PACKAGE_REL}/call"
+  if [ -f "${call}" ] && [ "$(/usr/bin/stat -f %Su "${call}")" = "$(/usr/bin/id -un)" ]; then
+    report ok "installs the lexicon package as the console user"
+  else
+    report not-ok "installs the lexicon package as the console user" "${call}"
   fi
 else
   echo "skip - root system-wide install needs passwordless sudo"
