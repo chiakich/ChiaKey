@@ -79,9 +79,11 @@ Source: "{#X64Dir}\ChiaKeyStateHost.exe"; DestDir: "{app}\{#Version}"; Flags: ig
 Source: "{#X86Dir}\ChiaKeyStateHost.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: not Is64BitInstallMode
 Source: "{#X64Dir}\LexiconPackageTool.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: Is64BitInstallMode
 Source: "{#X86Dir}\LexiconPackageTool.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: not Is64BitInstallMode
-; the pinned V2 package (Packaging/LexiconV2); the update helper installs it per user
+; the pinned V2 package (Packaging/LexiconV2), installed per user; the only lexicon shipped
 #if FileExists(AddBackslash(X64Dir) + "LexiconV2\manifest.json")
 Source: "{#X64Dir}\LexiconV2\*"; DestDir: "{app}\{#Version}\LexiconV2"; Flags: ignoreversion uninsrestartdelete
+#else
+  #error LexiconV2\manifest.json is missing next to the x64 build: the installer ships no other lexicon
 #endif
 Source: "{#X64Dir}\WebView2-LICENSE.txt"; DestDir: "{app}\{#Version}"; Flags: ignoreversion
 Source: "{#X64Dir}\phrase-editor.ico"; DestDir: "{app}\{#Version}"; Flags: ignoreversion
@@ -110,6 +112,9 @@ Root: HKLM32; Subkey: "Software\ChiaKey\Tsf"; ValueType: string; ValueName: "Bac
 Root: HKLM64; Subkey: "Software\ChiaKey\Tsf"; ValueType: string; ValueName: "BackendPathV1"; ValueData: "{app}\{#Version}\ChiaKeyTsf.dll"; Flags: uninsdeletevalue uninsdeletekeyifempty; Check: Is64BitInstallMode
 Root: HKLM32; Subkey: "Software\ChiaKey\Tsf"; ValueType: string; ValueName: "BackendPathV1"; ValueData: "{app}\{#Version}\ChiaKeyTsf.dll"; Flags: uninsdeletevalue uninsdeletekeyifempty; Check: not Is64BitInstallMode
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "ChiaKeyUpdates"; Flags: uninsdeletevalue
+; Every account's login installs the shipped lexicon for that account when it has no usable one;
+; the installer's own run above only covers the account that installed.
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ChiaKeyLexicon"; ValueData: """{app}\{#Version}\ChiaKeySettings.exe"" /install-lexicon"; Flags: uninsdeletevalue
 
 [UninstallDelete]
 Type: dirifempty; Name: "{app}"

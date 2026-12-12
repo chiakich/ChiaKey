@@ -717,15 +717,17 @@ namespace ChiaKey.Settings
         {
             using (Process run = Process.Start(LexiconPackageStart(arguments, true)))
             {
-                // read both pipes before waiting: a full pipe would block the tool
-                Task<string> error = run.StandardError.ReadToEndAsync();
-                output = run.StandardOutput.ReadToEnd();
+                // drain both pipes while waiting: a full pipe would block the tool
+                Task<string> stdout = run.StandardOutput.ReadToEndAsync();
+                Task<string> stderr = run.StandardError.ReadToEndAsync();
                 if (!run.WaitForExit(600000))
                 {
-                    try { run.Kill(); } catch (InvalidOperationException) { }
+                    try { run.Kill(); } catch (Exception) { }
+                    output = "";
                     return -1;
                 }
-                error.Wait();
+                output = stdout.Result;
+                stderr.Wait();
                 return run.ExitCode;
             }
         }
