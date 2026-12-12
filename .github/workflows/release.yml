@@ -36,6 +36,8 @@ on:
 
 permissions:
   contents: write
+  # release-macos.yml lists this run's artifacts before building
+  actions: read
 
 concurrency:
   group: joint-release
@@ -284,6 +286,13 @@ jobs:
             echo "::error::Expected one macOS build to finish, found ${built}."
             exit 1
           fi
+          if [ "$(jq -r '."macos-on-xcode-27".outputs.built' <<<"${NEEDS}")" = "true" ]; then
+            {
+              echo "### macOS package built on xcode-27"
+              echo "macos-26 never handed out a runner, so its job was cancelled and this run is shown as failed even when everything was published. That cancelled job is expected."
+              echo "\"Re-run failed jobs\" reuses the package instead of building it again."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   # The Gemini summaries can take minutes; keep them off both build paths.
   notes:
@@ -430,6 +439,11 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          # A re-run after the release went out: the branch may have moved on since.
+          if [[ "$(git ls-remote origin "refs/tags/$TAG" | cut -f1)" = "$BUILT_SHA" ]]; then
+            echo "$TAG is already published at the built commit."
+            exit 0
+          fi
           # Never rebase a release onto source that was not built.
           remote="$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)"
           if [[ "$remote" != "$SOURCE_SHA" && "$remote" != "$BUILT_SHA" ]]; then
