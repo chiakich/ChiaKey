@@ -159,7 +159,7 @@ https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/latest/download/manifest
 https://github.com/chiakich/ChiaKey-Lexicon-V2/releases/download/<version>/<name>
 ```
 
-CDN（manifest 的主要來源，資料檔的備援；Cloudflare R2）：
+CDN（manifest 與資料檔的主要來源；Cloudflare R2）：
 
 ```text
 https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/manifest.json
