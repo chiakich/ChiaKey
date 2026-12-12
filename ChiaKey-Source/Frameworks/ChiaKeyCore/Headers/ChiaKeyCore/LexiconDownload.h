@@ -121,10 +121,12 @@ UpdateReport UpdateLexiconPackage(const UpdateOptions& options);
 // delay when there is nothing to do.
 bool UpdateIsDue(const UpdateOptions& options);
 
-// Installs the signed package the app ships when nothing installed is usable:
-// before the first release is published, or after an install broke. Usable
-// means ActivePackage::Open succeeds, or with checkHashes its files also match
-// their manifest. UpToDate when something usable is already there; the
+// Installs the signed package the app ships when nothing installed is usable
+// (before the first release is published, or after an install broke) or the
+// installed release is older than the bundle (an app update). Usable means
+// ActivePackage::Open succeeds, or with checkHashes its files also match their
+// manifest. UpToDate when something usable and as new is already there, or a
+// dev package; the
 // bundled package may be older than the rollback floor (installBundled).
 UpdateResult InstallBundledPackage(const InstallerOptions& options,
                                    const std::string& bundleDirectory,

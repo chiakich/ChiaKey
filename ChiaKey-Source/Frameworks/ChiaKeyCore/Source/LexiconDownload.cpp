@@ -456,13 +456,6 @@ UpdateResult InstallBundledPackage(const InstallerOptions& options,
   };
   std::vector<int> formats = options.supportedFormats;
   std::sort(formats.rbegin(), formats.rend());
-  const auto usable = [&]() {
-    int format = 0;
-    if (checkHashes)
-      return InstalledPackageIsIntact(options.root, formats, &format);
-    return ActivePackage::Open(options.root, formats, nullptr) != nullptr;
-  };
-  if (usable()) return UpdateResult::UpToDate;
 
   const fs::path bundle = fs::u8path(bundleDirectory);
   std::string manifestBytes, error;
@@ -472,13 +465,39 @@ UpdateResult InstallBundledPackage(const InstallerOptions& options,
     text << in.rdbuf();
     manifestBytes = text.str();
     if (!in || manifestBytes.empty() || manifestBytes.size() > c_maxManifestSize)
-      return note("cannot read " + (bundle / kManifestName).u8string());
+      manifestBytes.clear();
   }
   // the signature is checked by the installer, from the staged copy
   Manifest manifest;
-  if (!ParseManifest(manifestBytes, ManifestOrigin::Remote, formats, &manifest,
-                     &error))
-    return note(error);
+  const bool readable =
+      !manifestBytes.empty() &&
+      ParseManifest(manifestBytes, ManifestOrigin::Remote, formats, &manifest,
+                    &error);
+
+  // An app update brings its lexicon along, updates turned off or not; a newer
+  // installed package or a local dev one stays.
+  const auto bundleIsNewer = [&]() {
+    if (!readable) return false;
+    std::unique_ptr<ActivePackage> installed =
+        ActivePackage::Open(options.root, formats, nullptr);
+    if (!installed || installed->manifest().isDev()) return false;
+    int order = 0;
+    return CompareVersions(manifest.version, installed->manifest().version,
+                           &order) &&
+           order > 0;
+  };
+  const auto usable = [&]() {
+    int format = 0;
+    const bool intact =
+        checkHashes ? InstalledPackageIsIntact(options.root, formats, &format)
+                    : ActivePackage::Open(options.root, formats, nullptr) !=
+                          nullptr;
+    return intact && !bundleIsNewer();
+  };
+  if (usable()) return UpdateResult::UpToDate;
+  if (manifestBytes.empty())
+    return note("cannot read " + (bundle / kManifestName).u8string());
+  if (!readable) return note(error);
 
   std::error_code failed;
   fs::create_directories(fs::u8path(options.root), failed);
