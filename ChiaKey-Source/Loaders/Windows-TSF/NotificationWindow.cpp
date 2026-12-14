@@ -7,7 +7,16 @@
 #include <climits>
 
 namespace ChiaKey::WindowsTsf {
-namespace { constexpr wchar_t kClass[] = L"ChiaKey.TSF.NotificationWindow"; }
+namespace {
+constexpr wchar_t kClass[] = L"ChiaKey.TSF.NotificationWindow";
+
+// A CJK face: Arial has no Han glyphs, and GDI only falls back to one under some system locales.
+HFONT NotificationFont(UINT dpi) {
+    return CreateFontW(-MulDiv(12, dpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+        DEFAULT_PITCH, L"Microsoft JhengHei UI");
+}
+}  // namespace
 
 void NotificationWindow::show(const std::wstring& message) {
     if (message.empty()) return;
@@ -47,9 +56,7 @@ void NotificationWindow::showSingle(const std::wstring& message, LONG previousBo
     message_ = message;
     dpi_ = GetDpiForWindow(window_); if (!dpi_) dpi_ = 96;
     if (font_) DeleteObject(font_);
-    font_ = CreateFontW(-MulDiv(12, dpi_, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-        DEFAULT_PITCH, L"Arial");
+    font_ = NotificationFont(dpi_);
     HDC dc = GetDC(window_);
     const int width = std::clamp(TextWidth(dc, font_, message_) + MulDiv(30, dpi_, 96),
                                 MulDiv(180, dpi_, 96), MulDiv(420, dpi_, 96));
@@ -131,8 +138,7 @@ LRESULT CALLBACK NotificationWindow::WindowProc(HWND window, UINT message, WPARA
     if (message == WM_DPICHANGED) {
         self->dpi_ = HIWORD(wparam);
         if (self->font_) DeleteObject(self->font_);
-        self->font_ = CreateFontW(-MulDiv(12, self->dpi_, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Arial");
+        self->font_ = NotificationFont(self->dpi_);
         const RECT target = *reinterpret_cast<RECT*>(lparam);
         self->target_ = target;
         SetWindowPos(window, nullptr, target.left, target.top, target.right - target.left,
