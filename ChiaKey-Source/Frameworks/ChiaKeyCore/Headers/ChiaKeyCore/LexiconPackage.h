@@ -55,6 +55,10 @@ struct Manifest {
 // The package formats this build reads.
 std::vector<int> SupportedFormats();
 
+// The top-level "format" of a manifest, or 0 when there is none to read. Not
+// a validation: install parses the manifest in full.
+int ManifestFormat(const std::string& bytes);
+
 // --- reading -----------------------------------------------------------------
 
 // What an engine loads. Holds the package's shared in-use lock for as long as

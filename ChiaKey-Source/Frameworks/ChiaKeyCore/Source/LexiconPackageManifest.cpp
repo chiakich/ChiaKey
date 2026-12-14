@@ -430,6 +430,16 @@ bool NumberMember(const JSONValue& object, const char* key, std::uint64_t* out,
 
 }  // namespace
 
+int ManifestFormat(const std::string& bytes) {
+  JSONValue root;
+  std::uint64_t format;
+  if (bytes.empty() || bytes.size() > c_maxManifestSize ||
+      !ParseJSON(bytes, &root) || root.type != JSONValue::Object ||
+      !NumberMember(root, "format", &format, nullptr) || format > 1000)
+    return 0;
+  return (int)format;
+}
+
 bool ParseManifest(const std::string& bytes, ManifestOrigin origin,
                    const std::vector<int>& supportedFormats, Manifest* manifest,
                    std::string* error) {

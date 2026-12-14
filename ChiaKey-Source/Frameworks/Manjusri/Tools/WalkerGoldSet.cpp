@@ -38,6 +38,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <tuple>
 #include <set>
 #include <sstream>
 #include <string>
@@ -769,7 +770,7 @@ class ExplainedGraph : public Graph {
   }
 
  private:
-  typedef map<pair<size_t, string>, FastPath> GoldMemo;
+  typedef map<tuple<size_t, string, string>, FastPath> GoldMemo;
 
   static bool HasText(const Node& node, const string& text) {
     const vector<string> texts = node.candidates();
@@ -780,9 +781,8 @@ class ExplainedGraph : public Graph {
                             const string& beforePrevious,
                             const Location& location, GoldMemo& memo,
                             set<const Node*>* pruned) {
-    pair<size_t, string> key(
-        location.first + location.second,
-        beforePrevious.empty() ? previous : beforePrevious + '\x1f' + previous);
+    const tuple<size_t, string, string> key(location.first + location.second,
+                                            beforePrevious, previous);
     GoldMemo::const_iterator cached = memo.find(key);
     if (cached != memo.end()) return cached->second;
 
@@ -903,7 +903,7 @@ string ExplainPath(const FastPath& path, const NodeSet& nodes,
     }
     // as Node::scoredCandidates and Graph::trigramBonus add them
     double charPair = 0, trigram = 0;
-    if (scoring.charsOn() && !node.isOverridden() &&
+    if (scoring.charsOn() && !node.keepsOneCandidate(previous) &&
         !(hasBigram && bigram >= base - 1e-9))
       charPair = scoring.charScore(previous, step.text);
     if (scoring.trigramsOn() && !beforePrevious.empty()) {

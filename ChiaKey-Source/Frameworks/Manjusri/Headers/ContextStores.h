@@ -397,6 +397,8 @@ struct ContextScoring {
     return charWeight * score;
   }
 
+  static const uint32_t c_invalid = 0xffffffff;
+
   static uint32_t FirstCodePoint(const std::string& text) {
     return Decode(text, 0);
   }
@@ -404,22 +406,47 @@ struct ContextScoring {
   static uint32_t LastCodePoint(const std::string& text) {
     size_t i = text.size() - 1;
     while (i > 0 && (((unsigned char)text[i]) & 0xc0) == 0x80) --i;
-    return Decode(text, i);
+    size_t length = 0;
+    const uint32_t value = Decode(text, i, &length);
+    return i + length == text.size() ? value : c_invalid;
   }
 
-  // Lenient: text comes from the lexicon, and a malformed sequence only has
-  // to map to something no store key matches by accident.
-  static uint32_t Decode(const std::string& text, size_t at) {
+  // Strict, so a malformed sequence is c_invalid, which no store key holds,
+  // rather than an overlong spelling of some real character.
+  static uint32_t Decode(const std::string& text, size_t at,
+                         size_t* length = 0) {
+    if (at >= text.size()) return c_invalid;
     const unsigned char lead = (unsigned char)text[at];
-    size_t length = lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
-    if (at + length > text.size()) return 0xffffffff;
-    uint32_t value = length == 1   ? lead
-                     : length == 2 ? (lead & 0x1f)
-                     : length == 3 ? (lead & 0x0f)
-                                   : (lead & 0x07);
-    for (size_t k = 1; k < length; ++k)
-      value = (value << 6) | ((unsigned char)text[at + k] & 0x3f);
+    size_t size;
+    uint32_t value, minimum;
+    if (lead < 0x80) {
+      size = 1, value = lead, minimum = 0;
+    } else if (lead >= 0xc2 && lead < 0xe0) {
+      size = 2, value = lead & 0x1f, minimum = 0x80;
+    } else if (lead >= 0xe0 && lead < 0xf0) {
+      size = 3, value = lead & 0x0f, minimum = 0x800;
+    } else if (lead >= 0xf0 && lead < 0xf5) {
+      size = 4, value = lead & 0x07, minimum = 0x10000;
+    } else {
+      return c_invalid;
+    }
+    if (at + size > text.size()) return c_invalid;
+    for (size_t k = 1; k < size; ++k) {
+      const unsigned char next = (unsigned char)text[at + k];
+      if ((next & 0xc0) != 0x80) return c_invalid;
+      value = (value << 6) | (next & 0x3f);
+    }
+    if (value < minimum || value > 0x10ffff ||
+        (value >= 0xd800 && value <= 0xdfff))
+      return c_invalid;
+    if (length) *length = size;
     return value;
+  }
+
+  // Exactly one well-formed character.
+  static bool IsOneCharacter(const std::string& text) {
+    size_t length = 0;
+    return Decode(text, 0, &length) != c_invalid && length == text.size();
   }
 };
 

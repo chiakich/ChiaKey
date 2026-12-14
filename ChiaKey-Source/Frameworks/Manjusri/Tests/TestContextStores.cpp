@@ -49,6 +49,13 @@ static void TestCodePoints() {
   CHECK(ContextScoring::LastCodePoint("a😀") == 0x1f600);
   // a cut-off sequence maps to nothing a store holds
   CHECK(ContextScoring::FirstCodePoint(string("\xe7\x94", 2)) == 0xffffffff);
+  // nor does an overlong spelling of 'A', a surrogate or a stray byte
+  CHECK(ContextScoring::FirstCodePoint("\xc1\x81") == 0xffffffff);
+  CHECK(ContextScoring::FirstCodePoint("\xed\xa0\x80") == 0xffffffff);
+  CHECK(ContextScoring::LastCodePoint("a\x80") == 0xffffffff);
+  CHECK(ContextScoring::IsOneCharacter("甲"));
+  CHECK(!ContextScoring::IsOneCharacter("甲乙"));
+  CHECK(!ContextScoring::IsOneCharacter("\xc1\x81"));
 }
 
 static void TestCharPairStore(const string& directory) {
@@ -59,7 +66,14 @@ static void TestCharPairStore(const string& directory) {
   CHECK(writer.add("a", "😀", 9.0));  // clamped to the range
   CHECK(!writer.add("甲乙", "丙", 0.0));
   CHECK(!writer.add("", "丙", 0.0));
+  // an overlong 'a' must not overwrite the real pair
+  CHECK(!writer.add("\xc1\xa1", "😀", -3.0));
   CHECK(writer.write(path, c_pairing));
+  // a range float cannot tell apart would read back as a bad header
+  CharPairStoreWriter narrow(1.0, 1.00000001);
+  string rangeError;
+  CHECK(!narrow.write(directory + "/narrow.ckc", c_pairing, &rangeError) &&
+        rangeError == "bad score range");
 
   const double step = 6.0 / 255.0;
   CharPairStore store;

@@ -234,9 +234,11 @@ bundle_lexicon_v2() {
       run gh release download "${LEXICON_V2_TAG}" -R "${LEXICON_V2_REPO}" -D "${from}" \
         -p manifest.json -p manifest.json.sig
       # the data files the manifest lists, which depend on its format
-      local name
-      for name in $(/usr/bin/plutil -extract files json -o - "${from}/manifest.json" |
-        /usr/bin/ruby -rjson -e 'JSON.parse(STDIN.read).each { |f| n = f.fetch("name"); abort "bad name #{n}" unless n =~ /\A[A-Za-z0-9._-]+\z/; puts n }'); do
+      # assigned on its own so a parse failure stops before .complete is written
+      local names name
+      names="$(/usr/bin/plutil -extract files json -o - "${from}/manifest.json" |
+        /usr/bin/ruby -rjson -e 'JSON.parse(STDIN.read).each { |f| n = f.fetch("name"); abort "bad name #{n}" unless n =~ /\A[A-Za-z0-9._-]+\z/; puts n }')"
+      for name in ${names}; do
         run gh release download "${LEXICON_V2_TAG}" -R "${LEXICON_V2_REPO}" -D "${from}" -p "${name}"
       done
       run /usr/bin/touch "${from}/.complete"

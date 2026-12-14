@@ -7,6 +7,8 @@ file for terms.
 #ifndef Graph_h
 #define Graph_h
 
+#include <tuple>
+
 #include "Node.h"
 
 namespace Manjusri {
@@ -237,9 +239,9 @@ class Graph {
                     const Location& location = Location(0, 0));
 
  protected:
-  // memoized core of fastWalk, keyed by (start position, previous text), with
-  // the text before it in front when a trigram can still use it
-  typedef map<pair<size_t, string>, FastPath> FastWalkMemo;
+  // memoized core of fastWalk, keyed by (start position, text before previous,
+  // previous text); the first text is empty unless a trigram can still use it
+  typedef map<tuple<size_t, string, string>, FastPath> FastWalkMemo;
   // top-64 measured the same as top-16 on the gold sets
   static const size_t c_walkCandidateLimit = 16;
   // where a node carrying a user correction starts; see fastWalkMemoized()
@@ -605,9 +607,8 @@ inline FastPath Graph::fastWalkMemoized(const string& previous,
                                         const string& beforePrevious) {
   // beforePrevious is only passed down when some trigram starts with it and
   // previous, which keeps the memo close to its bigram size
-  pair<size_t, string> key(
-      location.first + location.second,
-      beforePrevious.empty() ? previous : beforePrevious + '\x1f' + previous);
+  const tuple<size_t, string, string> key(location.first + location.second,
+                                          beforePrevious, previous);
   FastWalkMemo::const_iterator cached = memo.find(key);
   if (cached != memo.end()) return cached->second;
 

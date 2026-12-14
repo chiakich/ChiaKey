@@ -1348,6 +1348,19 @@ static void TestDevPackages(const fs::path& base) {
     CHECK(installer->checkManifest(release, Sign(c_keyA, release), replace) ==
           ManifestDecision::Install);
   }
+  // nor does a newer format take over from it
+  {
+    PackageSpec three = Version("2027.01.1");
+    three.format = 3;
+    const string newer = BuildPackage(base / "dev-scratch-f3", three);
+    store.formats = SupportedFormats();
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(installer->checkManifest(newer, Sign(c_keyA, newer), policy) ==
+          ManifestDecision::NotNewer);
+    CHECK(installer->checkManifest(newer, Sign(c_keyA, newer), replace) ==
+          ManifestDecision::Install);
+    store.formats = vector<int>(1, 2);
+  }
 
   // once a release is current, the dev build stays until its owner removes it
   CHECK(store.install(Version("2027.01.1")) == InstallStatus::Installed);
@@ -1486,7 +1499,12 @@ static void TestFormat3(const fs::path& base) {
   store.now += 20 * c_day;
   clean();
   CHECK(fs::exists(store.formatDirectory(2) / "current.json"));
+  // installing into the outgrown format is a use: the package it just
+  // reported installed is not cleaned up on the format's old date
   store.now += 11 * c_day;
+  CHECK(store.install(Version("2027.01.4"), &error) == InstallStatus::Installed);
+  CHECK(fs::exists(store.formatDirectory(2) / "current.json"));
+  store.now += 31 * c_day;
   clean();
   CHECK(!fs::exists(store.formatDirectory(2)));
   CHECK(fs::exists(store.formatDirectory(3) / "current.json"));
@@ -1499,6 +1517,19 @@ static void TestFormat3(const fs::path& base) {
   CHECK(InstallBundledPackage(store.options(), bundle.u8string(), true, &log) ==
         UpdateResult::UpToDate);
   CHECK(!fs::exists(store.formatDirectory(2) / "current.json"));
+
+  // an engine loads without a context store; the installer still sees damage
+  {
+    std::unique_ptr<ActivePackage> active = store.open(&error);
+    CHECK(active);
+    if (active) fs::remove(fs::u8path(active->pathForRole(kRoleCharPairStore)));
+  }
+  {
+    std::unique_ptr<ActivePackage> active = store.open(&error);
+    CHECK(active && active->manifest().format == 3);
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(installer->installedVersion().empty());
+  }
 }
 
 static void TestRandomDamage(const fs::path& base) {

@@ -91,6 +91,9 @@ class Node {
   const vector<pair<string, bool> > candidatesForContext(
       const string& previous) const;
   const StringScorePair findHighestScorePair(const string& previous = "") const;
+  // True when the walk tries only the first text after previous: a correction
+  // must not compete with the texts it replaced.
+  bool keepsOneCandidate(const string& previous) const;
   // the walk tries these so a later bigram can revise this node's text
   const StringScorePairVector scoredCandidates(
       const string& previous, size_t limit,
@@ -499,15 +502,17 @@ inline const StringScorePair Node::findHighestScorePair(
   return result;
 }
 
+inline bool Node::keepsOneCandidate(const string& previous) const {
+  return m_overridden || m_hasLearnedSelection ||
+         m_contextPicks.find(previous) != m_contextPicks.end();
+}
+
 inline const StringScorePairVector Node::scoredCandidates(
     const string& previous, size_t limit, const ContextScoring* scoring) const {
   StringScorePairVector results;
   results.push_back(findHighestScorePair(previous));
 
-  // a correction must not compete with the texts it replaced
-  if (m_overridden || m_hasLearnedSelection ||
-      m_contextPicks.find(previous) != m_contextPicks.end())
-    return results;
+  if (keepsOneCandidate(previous)) return results;
 
   Score backoffWeight = Node::c_defaultUNKBackoff;
   StringScoreMap::const_iterator siter =

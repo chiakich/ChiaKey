@@ -57,6 +57,9 @@ cp "$SOURCE_DB" "$OUT_DIR/lexicon.db"
 if [[ "$FORMAT" == 3 ]]; then
   "$CONTEXT_TOOL" chars --in "$CHARS_TSV" --out "$OUT_DIR/chars.ckc" --pairing-id "$PAIRING_ID"
   "$CONTEXT_TOOL" trigrams --in "$TRIGRAMS_TSV" --out "$OUT_DIR/trigrams.ckt" --pairing-id "$PAIRING_ID"
+else
+  # left by an earlier format 3 build into the same OUT_DIR; install would refuse them
+  rm -f "$OUT_DIR/chars.ckc" "$OUT_DIR/trigrams.ckt"
 fi
 
 entry() {

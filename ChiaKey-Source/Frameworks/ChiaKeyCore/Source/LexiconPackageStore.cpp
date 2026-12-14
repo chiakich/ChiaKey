@@ -456,9 +456,11 @@ bool FileSizeIs(const fs::path& path, std::uint64_t size) {
 
 // A package already under packages/: its manifest, and every file present at
 // the listed size. Hashes were checked at install and are not checked again.
+// An engine can do without the context stores, so loading may skip them; the
+// installer never does, which is what gets a damaged package replaced.
 bool LoadInstalledPackage(const fs::path& formatDirectory, int format,
                           const std::string& name, Manifest* manifest,
-                          std::string* error) {
+                          std::string* error, bool requireContextStores = true) {
   const fs::path directory = formatDirectory / c_packagesName / ToPath(name);
   std::string bytes;
   if (!ReadWholeFile(directory / kManifestName, c_maxManifestSize, &bytes))
@@ -471,7 +473,10 @@ bool LoadInstalledPackage(const fs::path& formatDirectory, int format,
     return Fail(error, "package " + name + ": manifest does not match its directory");
   for (std::size_t i = 0; i < parsed.files.size(); ++i)
     if (!FileSizeIs(directory / ToPath(parsed.files[i].name),
-                    parsed.files[i].size))
+                    parsed.files[i].size) &&
+        (requireContextStores ||
+         (parsed.files[i].role != kRoleCharPairStore &&
+          parsed.files[i].role != kRoleTrigramStore)))
       return Fail(error, "package " + name + ": " + parsed.files[i].name +
                              " is missing or truncated");
   if (manifest) *manifest = parsed;
@@ -725,7 +730,7 @@ std::unique_ptr<ActivePackage> ActivePackage::Open(
         continue;
       }
       if (!LoadInstalledPackage(formatDirectory, formats[i], impl->name,
-                                &impl->manifest, &lastError))
+                                &impl->manifest, &lastError, false))
         continue;
       return std::unique_ptr<ActivePackage>(new ActivePackage(std::move(impl)));
     }
@@ -1030,6 +1035,16 @@ ManifestDecision Installer::checkManifest(const std::string& manifestBytes,
   std::string floor;
   if (impl_->isBelowFloor(parsed, &floor)) return ManifestDecision::NotNewer;
 
+  // A local build in use is kept whatever format the manifest is: a newer
+  // format would otherwise take over from it.
+  for (std::size_t i = 0; i < impl_->options.supportedFormats.size(); ++i) {
+    Manifest active;
+    if (!impl_->currentPackage(impl_->options.supportedFormats[i], &active))
+      continue;
+    if (active.isDev() && !policy.replaceDevPackage)
+      return ManifestDecision::NotNewer;
+    break;
+  }
   Manifest installed;
   if (impl_->currentPackage(parsed.format, &installed)) {
     if (installed.isDev() ? !policy.replaceDevPackage
@@ -1199,6 +1214,9 @@ InstallStatus Installer::Impl::install(const std::string& stagingDirectory,
   // same version finds it in the way and retires it.
   if (!WriteCurrent(directory, name)) return fail("cannot write current.json");
 
+  // An install is a use: a format a newer live one has outgrown would
+  // otherwise be cleaned up on its old date, this package with it.
+  writeLastUsed(directory);
   cleanup(nullptr);
   return InstallStatus::Installed;
 }

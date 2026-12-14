@@ -21,8 +21,10 @@ namespace Manjusri {
 
 class ContextStoreWriterBase {
  public:
+  // Rounded to float as the header stores them, so writer and reader quantize
+  // against the same endpoints.
   ContextStoreWriterBase(double scoreMin, double scoreMax)
-      : m_scoreMin(scoreMin), m_scoreMax(scoreMax) {}
+      : m_scoreMin((float)scoreMin), m_scoreMax((float)scoreMax) {}
 
  protected:
   static bool fail(std::string* error, const char* message) {
@@ -32,6 +34,13 @@ class ContextStoreWriterBase {
 
   static void put(std::vector<uint8_t>& buffer, size_t at, uint32_t value) {
     memcpy(&buffer[at], &value, 4);
+  }
+
+  bool usableRange(std::string* error) const {
+    if (!std::isfinite(m_scoreMin) || !std::isfinite(m_scoreMax) ||
+        !(m_scoreMin < m_scoreMax))
+      return fail(error, "bad score range");
+    return true;
   }
 
   std::vector<uint8_t> header(const char* magic, const std::string& pairingID,
@@ -78,7 +87,9 @@ class CharPairStoreWriter : public ContextStoreWriterBase {
 
   // False unless both sides are one character. A repeated pair keeps the last.
   bool add(const std::string& first, const std::string& second, double score) {
-    if (!isOneCharacter(first) || !isOneCharacter(second)) return false;
+    if (!ContextScoring::IsOneCharacter(first) ||
+        !ContextScoring::IsOneCharacter(second))
+      return false;
     m_pairs[CharPairStore::Key(ContextScoring::FirstCodePoint(first),
                                ContextScoring::FirstCodePoint(second))] =
         quantize(score);
@@ -91,6 +102,7 @@ class CharPairStoreWriter : public ContextStoreWriterBase {
              std::string* error = 0) const {
     if (pairingID.size() != (size_t)ContextStoreBase::c_pairingIDSize)
       return fail(error, "pairing id must be 16 bytes");
+    if (!usableRange(error)) return false;
     const uint64_t fileSize =
         ContextStoreBase::c_headerSize + (uint64_t)m_pairs.size() * 9;
     if (fileSize > 0xffffffffULL) return fail(error, "store is too large");
@@ -116,14 +128,6 @@ class CharPairStoreWriter : public ContextStoreWriterBase {
   }
 
  private:
-  static bool isOneCharacter(const std::string& text) {
-    if (text.empty()) return false;
-    const unsigned char lead = (unsigned char)text[0];
-    const size_t length =
-        lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
-    return text.size() == length;
-  }
-
   std::map<uint64_t, uint8_t> m_pairs;
 };
 
@@ -146,6 +150,7 @@ class TrigramStoreWriter : public ContextStoreWriterBase {
              std::string* error = 0) const {
     if (pairingID.size() != (size_t)ContextStoreBase::c_pairingIDSize)
       return fail(error, "pairing id must be 16 bytes");
+    if (!usableRange(error)) return false;
 
     // std::map orders words bytewise, which is the store's order.
     std::map<std::string, uint32_t> ids;

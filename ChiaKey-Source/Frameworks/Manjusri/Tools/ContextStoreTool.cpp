@@ -8,6 +8,8 @@
 //   ContextStoreTool verify --store FILE [--in TSV] [--pairing-id HEX]
 //       (--in also reads every row back; --pairing-id checks the pairing)
 
+#include <stdio.h>
+
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -47,13 +49,28 @@ bool PairingID(const string& hex, string& out) {
 
 // Rows of exactly `columns` tab-separated fields, the last a plain number.
 // Lines starting with '#' are comments.
+// stdio rather than ifstream: libc++ ends a failed read with eofbit, the
+// same as the end of the file, so a stream cannot report it.
+bool ReadWhole(const string& path, string& out) {
+  FILE* file = fopen(path.c_str(), "rb");
+  if (!file) return false;
+  char buffer[1 << 16];
+  size_t got;
+  while ((got = fread(buffer, 1, sizeof(buffer), file)) > 0)
+    out.append(buffer, got);
+  const bool failed = ferror(file) != 0;
+  fclose(file);
+  return !failed;
+}
+
 template <typename Handle>
 bool ReadRows(const string& path, size_t columns, Handle handle) {
-  ifstream in(path.c_str(), ios::binary);
-  if (!in) {
+  string text;
+  if (!ReadWhole(path, text)) {
     cerr << "cannot read " << path << endl;
     return false;
   }
+  stringstream in(text);
   string line;
   size_t number = 0;
   vector<string> fields;
@@ -152,7 +169,9 @@ int Verify(const vector<string>& args) {
         !ReadRows(in, 3, [&](const vector<string>& f, double score) {
           double stored;
           ++checked;
-          if (!store.lookup(ContextScoring::FirstCodePoint(f[0]),
+          if (!ContextScoring::IsOneCharacter(f[0]) ||
+              !ContextScoring::IsOneCharacter(f[1]) ||
+              !store.lookup(ContextScoring::FirstCodePoint(f[0]),
                             ContextScoring::FirstCodePoint(f[1]), stored) ||
               !Near(stored, score, -3.0, 3.0))
             ++bad;
