@@ -117,6 +117,7 @@ void OVIMSmartMandarinContext::stopSession(OVLoaderService* loaderService) {
   bench.start();
 
 #if CHIAKEY_TYPING_LOGS
+  updateTypingRepairSink(loaderService);
   m_typingRepairTracker.interrupt();
   m_module->flushTypingRepairs(false);
   m_sentenceLogTracker.discarded();
@@ -163,8 +164,9 @@ void OVIMSmartMandarinContext::clear(OVLoaderService* loaderService) {
 #if CHIAKEY_TYPING_LOGS
 void OVIMSmartMandarinContext::updateSentenceLogSink(
     OVLoaderService* loaderService) {
-  const bool track =
-      m_module->m_cfgTypingSentenceLog && !loaderService->secureInputMode();
+  const bool secure = loaderService->secureInputMode();
+  if (m_module->m_cfgTypingSentenceLog && secure) m_sentenceLogTracker.taint();
+  const bool track = m_module->m_cfgTypingSentenceLog && !secure;
   m_sentenceLogTracker.setSink(track ? &m_module->m_sentenceRecords : 0);
 }
 
@@ -1210,7 +1212,8 @@ bool OVIMSmartMandarinContext::candidateSelected(
     }
     m_completions.clear();
     m_completionShiftCyclePending = false;
-    CHIAKEY_TYPING_LOG(m_typingRepairTracker.interrupt());
+    CHIAKEY_TYPING_LOG(updateTypingRepairSink(loaderService);
+                       m_typingRepairTracker.interrupt());
     return true;
   }
 #if CHIAKEY_TYPING_LOGS

@@ -150,6 +150,26 @@ int main(int argc, char** argv) {
     tracker.committed(composer.onScreenWords());
     CHECK(records.size() == 1 && records[0].picks.empty() &&
           !records[0].hasShown);
+    const vector<SentenceRecord> kept = records;
+    records.clear();
+
+    // a key handled under secure input taints the buffer: once secure input
+    // ends, nothing of it is kept, until a commit or discard starts afresh
+    tracker.taint();
+    tracker.setSink(&records);
+    tracker.picked("candidate", 0, 1, "Q");
+    tracker.shifted(composer.onScreenWords()[0]);
+    tracker.committed(composer.onScreenWords());
+    CHECK(records.empty());
+    tracker.committed(composer.onScreenWords());
+    CHECK(records.size() == 1);
+    records.clear();
+
+    tracker.taint();
+    tracker.discarded();
+    tracker.committed(composer.onScreenWords());
+    CHECK(records.size() == 1);
+    records = kept;
   }
 
   // the store: owner-only, JSON columns, and rows past the window go
@@ -196,6 +216,31 @@ int main(int argc, char** argv) {
                    "com.apple.metadata:com_apple_backup_excludeItem", 0, 0, 0,
                    0) > 0);
     CHECK(access((logPath + "-journal").c_str(), F_OK) != 0);
+  }
+
+  // a planted symlink is refused, and its target left alone
+  {
+    const string target = tempDir + "/sentence-log-target";
+    const string linked = tempDir + "/sentence-log-link.db";
+    remove(linked.c_str());
+    { ofstream out(target.c_str()); out << "keep"; }
+    chmod(target.c_str(), 0644);
+    CHECK(symlink(target.c_str(), linked.c_str()) == 0);
+    SentenceLogStore store(linked, "abc1234");
+    SentenceRecord record;
+    record.time = 2000000002;
+    SentenceWord word;
+    word.readings.push_back("R1");
+    word.text = "P";
+    record.committed.push_back(word);
+    vector<SentenceRecord> pending(1, record);
+    CHECK(!store.flush(&pending));
+    CHECK(pending.size() == 1);
+    struct stat info;
+    CHECK(stat(target.c_str(), &info) == 0 && (info.st_mode & 0777) == 0644);
+    CHECK(FileBytes(target) == "keep");
+    remove(linked.c_str());
+    remove(target.c_str());
   }
 
   // a copy restored with looser permissions is tightened on the next open

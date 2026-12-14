@@ -59,9 +59,16 @@ class SentenceLogTracker {
     m_sink = sink;
   }
 
+  // A key handled under secure input: the buffer may now hold protected text,
+  // so nothing of it is kept until it is committed or emptied.
+  void taint() {
+    reset();
+    m_tainted = true;
+  }
+
   // onScreen is the composing buffer only; words already shifted out precede it.
   void beforePick(const SentenceWords& onScreen) {
-    if (!m_sink || m_record.hasShown) return;
+    if (!m_sink || m_tainted || m_record.hasShown) return;
     m_record.shown = m_record.committed;
     m_record.shown.insert(m_record.shown.end(), onScreen.begin(),
                           onScreen.end());
@@ -70,7 +77,7 @@ class SentenceLogTracker {
 
   void picked(const string& kind, size_t atOnScreen, size_t rank,
               const string& text) {
-    if (!m_sink) return;
+    if (!m_sink || m_tainted) return;
     SentencePick pick;
     pick.kind = kind;
     pick.at = shiftedReadings() + atOnScreen;
@@ -81,12 +88,15 @@ class SentenceLogTracker {
 
   // The head of a long buffer leaves before the sentence ends.
   void shifted(const SentenceWord& word) {
-    if (!m_sink) return;
+    if (!m_sink || m_tainted) return;
     m_record.committed.push_back(word);
   }
 
   void committed(const SentenceWords& onScreen) {
-    if (!m_sink) return;
+    if (m_tainted || !m_sink) {
+      discarded();
+      return;
+    }
     m_record.committed.insert(m_record.committed.end(), onScreen.begin(),
                               onScreen.end());
     if (!m_record.committed.empty()) {
@@ -97,7 +107,10 @@ class SentenceLogTracker {
   }
 
   // Esc, a focus change or a mode switch: what was on screen may never land.
-  void discarded() { reset(); }
+  void discarded() {
+    reset();
+    m_tainted = false;
+  }
 
  protected:
   size_t shiftedReadings() const {
@@ -111,6 +124,7 @@ class SentenceLogTracker {
 
   vector<SentenceRecord>* m_sink = 0;
   SentenceRecord m_record;
+  bool m_tainted = false;
 };
 
 // A file of its own: deleting it erases everything, and nothing else reads it.
@@ -149,8 +163,11 @@ class SentenceLogStore {
         return false;
       }
     }
-    m_db->execute("DELETE FROM sentences WHERE time < %lld",
-                  (long long)time(NULL) - c_keepSeconds);
+    if (m_db->execute("DELETE FROM sentences WHERE time < %lld",
+                      (long long)time(NULL) - c_keepSeconds) != SQLITE_OK) {
+      m_db->execute("ROLLBACK");
+      return false;
+    }
     const bool expired = sqlite3_changes(m_db->connection()) > 0;
 
     if (m_db->execute("COMMIT") != SQLITE_OK) {
@@ -162,8 +179,8 @@ class SentenceLogStore {
     // Expired text would otherwise linger in free pages; at most daily, since
     // a flush runs on the input thread.
     const long long now = (long long)time(NULL);
-    if (expired && now - m_lastVacuum >= 24 * 60 * 60) {
-      m_db->execute("VACUUM");
+    if ((expired || m_vacuumDue) && now - m_lastVacuum >= 24 * 60 * 60) {
+      m_vacuumDue = m_db->execute("VACUUM") != SQLITE_OK;
       m_lastVacuum = now;
     }
     return true;
@@ -215,7 +232,7 @@ class SentenceLogStore {
  protected:
   bool open() {
     if (m_db) return true;
-    PrepareTypingLogFile(m_path);
+    if (!PrepareTypingLogFile(m_path)) return false;
     m_db = OVSQLiteConnection::Open(m_path);
     if (!m_db) return false;
     m_db->setBusyTimeout(200);
@@ -230,6 +247,7 @@ class SentenceLogStore {
   string m_build;
   OVSQLiteConnection* m_db = 0;
   long long m_lastVacuum = 0;
+  bool m_vacuumDue = false;
 };
 
 }  // namespace OpenVanilla

@@ -19,13 +19,18 @@
 namespace OpenVanilla {
 
 // Owner-only and out of Time Machine before SQLite opens it, every time, so a
-// copy restored with looser permissions is tightened again.
-inline void PrepareTypingLogFile(const std::string& path) {
-  int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, S_IRUSR | S_IWUSR);
-  if (fd >= 0) {
-    fchmod(fd, S_IRUSR | S_IWUSR);
-    close(fd);
-  }
+// copy restored with looser permissions is tightened again. Refuses anything
+// but a plain file, so a planted symlink or FIFO is never followed or waited on.
+inline bool PrepareTypingLogFile(const std::string& path) {
+  int fd = open(path.c_str(),
+                O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK,
+                S_IRUSR | S_IWUSR);
+  if (fd < 0) return false;
+  struct stat info;
+  const bool plain = fstat(fd, &info) == 0 && S_ISREG(info.st_mode) &&
+                     fchmod(fd, S_IRUSR | S_IWUSR) == 0;
+  close(fd);
+  if (!plain) return false;
   // the sticky exclusion `tmutil addexclusion` writes: a binary plist of
   // the string "com.apple.backupd"
   static const unsigned char exclusion[] = {
@@ -36,13 +41,15 @@ inline void PrepareTypingLogFile(const std::string& path) {
       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
       0x1c};
   setxattr(path.c_str(), "com.apple.metadata:com_apple_backup_excludeItem",
-           exclusion, sizeof(exclusion), 0, 0);
+           exclusion, sizeof(exclusion), 0, XATTR_NOFOLLOW);
+  return true;
 }
 
-// No journal file left beside it, and freed pages zeroed where SQLite has
-// secure_delete (3.6.23+; older ones ignore the pragma, so callers VACUUM).
+// No journal or VACUUM copy written beside it or to $TMPDIR, and freed pages
+// zeroed; the sentence log also VACUUMs after expiring rows.
 inline void ConfigureTypingLogDatabase(OVSQLiteConnection* db) {
   db->execute("PRAGMA journal_mode = MEMORY");
+  db->execute("PRAGMA temp_store = MEMORY");
   db->execute("PRAGMA secure_delete = ON");
 }
 

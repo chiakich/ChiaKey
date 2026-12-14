@@ -410,7 +410,7 @@ class TypingRepairStore {
  protected:
   bool open() {
     if (m_db) return true;
-    PrepareTypingLogFile(m_path);
+    if (!PrepareTypingLogFile(m_path)) return false;
     m_db = OVSQLiteConnection::Open(m_path);
     if (!m_db) return false;
     m_db->setBusyTimeout(200);
