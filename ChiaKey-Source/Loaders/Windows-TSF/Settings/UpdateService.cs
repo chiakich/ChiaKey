@@ -45,6 +45,12 @@ namespace ChiaKey.Settings
         internal Func<string, long, byte[]> Fetch;
         // asks the desktop user about an app update the automatic pass found
         internal Action<UpdateOffer> PromptApp;
+        // The TSF profile as Windows' input list names it: the language, then the text service
+        // CLSID and profile GUID from Guids.h.
+        internal const string InputProfile =
+            "0404:{25CF860B-9F43-4247-BF94-1077848E5D84}{6B099DE6-58BA-4E93-AE22-6483738FA15A}";
+        // adds (or with remove, takes out) a profile in the current user's input list
+        internal Func<string, bool, bool> ChangeInputList;
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
 
@@ -58,6 +64,10 @@ namespace ChiaKey.Settings
                 @"\A(\d+\.\d+\.\d+(?:-beta\.[1-9][0-9]*)?)(?=$|[.+-])");
             AppUpdateVersion = installed.Success ? installed.Groups[1].Value : version.ToString(3);
             Fetch = Download;
+            ChangeInputList = delegate(string profile, bool remove)
+            {
+                return InstallLayoutOrTip(profile, remove ? InstallLayoutOrTipUninstall : 0u);
+            };
             PromptApp = delegate(UpdateOffer offer) { StartUpdatePrompt(Executable, offer.Version); };
         }
 
@@ -795,6 +805,44 @@ namespace ChiaKey.Settings
         internal string V2TypedMarker
         {
             get { return Path.Combine(Path.GetDirectoryName(Root), "ChiaKey", "LexiconV2Typed"); }
+        }
+
+        private const uint InstallLayoutOrTipUninstall = 0x00000001;
+
+        [DllImport("input.dll", CharSet = CharSet.Unicode)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool InstallLayoutOrTip(string profile, uint flags);
+
+        private string InputListMarker { get { return Path.Combine(Root, "input-list-added"); } }
+
+        // Registering the TSF profile only enables it: Settings and the modern input indicator
+        // know an input method once it is in the user's input list, which adds Chinese (Taiwan)
+        // too if it is missing. Done once per account, so one the user removes stays removed.
+        internal void AddToInputListOnce()
+        {
+            if (File.Exists(InputListMarker)) return;
+            bool added;
+            try { added = ChangeInputList(InputProfile, false); }
+            catch (Exception) { return; }
+            if (!added) return;
+            try
+            {
+                Directory.CreateDirectory(Root);
+                File.WriteAllText(InputListMarker, "");
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        // Uninstalling: an entry left behind shows in Settings as an unavailable input method.
+        // A reinstall adds it again.
+        internal void RemoveFromInputList()
+        {
+            try { ChangeInputList(InputProfile, true); }
+            catch (Exception) { }
+            try { File.Delete(InputListMarker); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         // What 1.x installed and 2.x never reads. A 1.x DLL still loaded in a running

@@ -117,6 +117,7 @@ namespace ChiaKey.Settings
             defaults.SetBool("AutoUpdateApp", false); defaults.SetBool("AutoUpdateLexicon", false); defaults.Save();
             service.AutomaticPass(); Check(downloads == 0, "disabled updater must stay offline");
             TestRetireV1Lexicon(root);
+            TestInputList(root);
 
             string appName = "ChiaKey-Windows-0.2.0-beta.1-Setup.exe";
             byte[] appBytes = Encoding.ASCII.GetBytes("MZoffline installer fixture");
@@ -364,6 +365,39 @@ namespace ChiaKey.Settings
                 service.AutomaticPass();
                 Check(requests == before, "successful retry restores daily throttling");
             }
+        }
+
+        private static void TestInputList(string root)
+        {
+            var service = new UpdateService(Path.Combine(root, "input-list", "ChiaKeyUpdates"),
+                Path.Combine(root, "ChiaKeySettings.exe"), new Version("2.0.0"));
+            var calls = new List<string>();
+            bool succeed = false;
+            service.ChangeInputList = delegate(string profile, bool removing)
+            {
+                calls.Add((removing ? "-" : "+") + profile);
+                return succeed;
+            };
+            string add = "+" + UpdateService.InputProfile, remove = "-" + UpdateService.InputProfile;
+
+            service.AddToInputListOnce();
+            service.AddToInputListOnce();
+            Check(calls.Count == 2 && calls[0] == add && calls[1] == add, "a failed add is tried again");
+
+            succeed = true;
+            calls.Clear();
+            service.AddToInputListOnce();
+            service.AddToInputListOnce();
+            Check(calls.Count == 1 && calls[0] == add, "the input list is changed once per account");
+
+            calls.Clear();
+            service.RemoveFromInputList();
+            service.AddToInputListOnce();
+            Check(calls.Count == 2 && calls[0] == remove && calls[1] == add, "uninstall removes it and a reinstall adds it again");
+
+            service.ChangeInputList = delegate(string profile, bool removing) { throw new EntryPointNotFoundException(); };
+            service.RemoveFromInputList();
+            service.AddToInputListOnce();
         }
 
         private static void TestRetireV1Lexicon(string root)

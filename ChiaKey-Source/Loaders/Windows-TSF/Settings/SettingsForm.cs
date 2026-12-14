@@ -1205,6 +1205,14 @@ namespace ChiaKey.Settings
                 service.RetireV1Lexicon();
                 try { service.EnsureStartupRegistered(); }
                 catch (Exception) { }
+                service.AddToInputListOnce();
+                return;
+            }
+            // Uninstall runs this before the files go. It has no way to run as the original user,
+            // so it reaches the account that approved the uninstall, usually the same one.
+            if (args.Length > 0 && args[0] == "/remove-input-list")
+            {
+                UpdateService.Default().RemoveFromInputList();
                 return;
             }
             if (args.Length > 0 && args[0] == "/update-register")
@@ -1213,6 +1221,7 @@ namespace ChiaKey.Settings
                 try { service.InstallBundledLexiconPackage(); }
                 catch (Exception) { }
                 service.RegisterStartup();
+                service.AddToInputListOnce();
                 if (service.Preferences.GetBool("AutoUpdateApp", true) || service.Preferences.GetBool("AutoUpdateLexicon", true))
                     UpdateService.StartBackgroundUpdater(Application.ExecutablePath);
                 return;
