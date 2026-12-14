@@ -241,7 +241,7 @@ run_bundle_local_lexicon() {
 }
 
 require_lexicon_database_source() {
-  if [[ "${DRY_RUN}" == "1" || -f "${SMART_MANDARIN_DB}" || "${BUNDLE_LOCAL_LEXICON}" == "1" ]]; then
+  if [[ "${V2_ONLY}" == "1" || "${DRY_RUN}" == "1" || -f "${SMART_MANDARIN_DB}" || "${BUNDLE_LOCAL_LEXICON}" == "1" ]]; then
     return
   fi
 
@@ -390,9 +390,19 @@ run /bin/mkdir -p "${BUILT_RESOURCES}"
 run /bin/rm -rf "${BUILT_RESOURCES}/DataTables"
 run /usr/bin/ditto "${DATA_TABLES_DIR}" "${BUILT_RESOURCES}/DataTables"
 
+# Like a release build: with a pinned V2 package the app carries no V1
+# lexicon unless one is asked for.
+V2_ONLY=0
+if [[ -f "${ROOT_DIR}/Packaging/LexiconV2/bundled-package.env" && "${BUNDLE_LOCAL_LEXICON}" == "0" ]]; then
+  V2_ONLY=1
+fi
+
 require_lexicon_database_source
 
-if [[ "${DRY_RUN}" == "1" || -f "${SMART_MANDARIN_DB}" ]]; then
+# a reused build product may still carry a V1 database from an older run
+if [[ "${V2_ONLY}" == "1" ]]; then
+  run /bin/rm -rf "${BUILT_RESOURCES}/Databases"
+elif [[ "${DRY_RUN}" == "1" || -f "${SMART_MANDARIN_DB}" ]]; then
   run /bin/mkdir -p "${BUILT_RESOURCES}/Databases"
   run /usr/bin/ditto "${DATABASES_DIR}" "${BUILT_RESOURCES}/Databases"
   if [[ "${DRY_RUN}" == "1" || -f "${BUILT_RESOURCES}/Databases/ChiaKeySource.db" ]]; then
