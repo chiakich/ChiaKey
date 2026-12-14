@@ -6,13 +6,13 @@
 
 <img height="400" alt="Image" src="https://github.com/user-attachments/assets/c43697e2-e22e-4c08-95eb-1cfe36028774" />
 
-千秋輸入法（ChiaKey）是一套支援 macOS 與 Windows 的繁體中文注音輸入法。它以 Yahoo! 奇摩輸入法 / KeyKey / OpenVanilla 的開源程式碼為基礎，目標是保留 KeyKey 熟悉的輸入手感，並讓這套輸入法引擎能在現代 macOS 與 Windows 上繼續使用與維護。Windows 版的安裝方式見下方〈Windows〉。
+千秋輸入法（ChiaKey）是一套支援 macOS 與 Windows 的繁體中文注音輸入法。它以 Yahoo! 奇摩輸入法 / KeyKey / OpenVanilla 的開源程式碼為基礎，保留 KeyKey 熟悉的輸入手感，並以重新建構的詞庫與語言模型，成為一套選字準確、反應迅速、可以每天使用的注音輸入法。Windows 版的安裝方式見下方〈Windows〉。
 
 官方網站：[千秋輸入法 ChiaKey](https://chiaki.ch/works/chiakey)  
 相關文章：[都 2026 年了，怎麼還有人在寫輸入法？](https://chiaki.ch/blog/writing-an-input-method-in-2026)  
 媒體報導：[免費資源網路社群：Yahoo 奇摩輸入法 macOS 27 不能用？千秋輸入法免費接棒](https://free.com.tw/chiakey/)  
 
-本專案專注於修復與更新輸入法本體，詞庫資料則使用 [千秋輸入法綜合詞庫](https://github.com/chiakich/ChiaKey-Lexicon)，遇到缺詞、選字錯誤問題，請至該專案反應。
+本專案專注於輸入法本體，詞庫在獨立的專案維護：v2.0 起使用 [千秋輸入法綜合詞庫 V2](https://github.com/chiakich/ChiaKey-Lexicon-V2)，v1.x 使用 [千秋輸入法綜合詞庫](https://github.com/chiakich/ChiaKey-Lexicon)。遇到缺詞、選字錯誤問題，請至對應的詞庫專案反應。
 
 這不是 Yahoo 官方產品。原始碼依 BSD-style 授權釋出；詳見 [LICENSE](LICENSE)。Yahoo! 名稱與貢獻者姓名不得在未取得書面同意的情況下用於背書衍生產品。
 
@@ -69,52 +69,36 @@ Scripts/uninstall.sh
 
 - 支援 Windows 10 / 11 的 x64 版，64 位元與 32 位元程式都能打字；ARM64 版尚未支援。
 - 更新後，已開啟的程式會在輸入閒置時自動載入新版，不必切換輸入法。正在組字、操作候選字或符號窗時會延後，直到操作完成。首次從不支援自動重新載入的舊版升級，仍需重開程式一次。若輸入法清單裡沒有千秋輸入法，請到「設定 > 時間與語言 > 語言與地區」加入「中文 (繁體，台灣)」。
-- 目前的安裝檔**尚未簽章**（見下方 [Code signing policy](#code-signing-policy)）。下載後執行時 SmartScreen 會跳出警告，按「其他資訊 > 仍要執行」即可；開啟了「智慧型應用程式控制」（Smart App Control）的電腦則會直接擋下，暫時無法使用。
+- 目前的安裝檔**尚未簽章**，簽章還在處理中。下載後執行時 SmartScreen 會跳出警告，按「其他資訊 > 仍要執行」即可；開啟了「智慧型應用程式控制」（Smart App Control）的電腦則會直接擋下，暫時無法使用。
 - 解除安裝：「設定 > 應用程式 > 已安裝的應用程式」中的「千秋輸入法」。自訂詞、學習記錄與設定存在 `%APPDATA%\ChiaKey`，解除安裝時會保留。
 - 「偏好設定 > 更新」可檢查並安裝本體與詞庫更新，本體與詞庫的自動更新各有獨立開關（預設皆開啟），可分別關閉；「接受 Beta 版」預設關閉。自動更新每天檢查一次，發布滿三天才自動更新；本體安裝需要 Windows 權限確認。詞庫驗證通過後於組字結束時切換，失敗則保留舊版。更新設定與外部詞庫存於 `%APPDATA%\ChiaKeyUpdates`。
-
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by
-[SignPath Foundation](https://signpath.org/) — applied for, not yet granted. Until it is,
-the Windows release files are unsigned.
-
-- **Roles.** Committers and reviewers: [@chiakich](https://github.com/chiakich).
-  Approvers: [@chiakich](https://github.com/chiakich).
-- **What is signed.** The Windows text service (`ChiaKeyTsf.dll`, 64-bit and 32-bit), the
-  settings and phrase editor app (`ChiaKeySettings.exe`) and the installer, all built by
-  [GitHub Actions](.github/workflows/release-windows.yml) from the source in this repository.
-  No third-party binaries are redistributed.
-- **Privacy.** Typing remains offline. The separate update helper connects to ChiaKey's
-  GitHub releases and lexicon CDN only when checking or downloading updates; automatic
-  updates are enabled by default and can be disabled separately for the app and lexicon
-  in Preferences > Update. Beta updates are off by default. It never sends typed text,
-  phrases, or learning data. Your phrases and learning stay in `%APPDATA%\ChiaKey`; update state stays in `%APPDATA%\ChiaKeyUpdates`.
+- 打字完全在本機處理。只有更新程式會在檢查或下載更新時連線到 ChiaKey 的 GitHub releases 與詞庫 CDN，不會傳送任何輸入內容、自訂詞或學習記錄。
 
 ## 適合誰使用
 
-千秋輸入法不是為了和所有現代注音輸入法競爭功能完整度而建立。這個專案的主要動機是紀念並延續 Yahoo! 奇摩輸入法 / KeyKey / OpenVanilla 這條歷史脈絡，盡可能保留 KeyKey 在 macOS 上的輸入節奏與候選窗體驗，並重建當年未曾釋出的 bigram 語言模型。
+千秋輸入法起步於延續 Yahoo! 奇摩輸入法 / KeyKey / OpenVanilla 的歷史脈絡，但現在它不只是紀念，而是一套實打實的高效注音輸入法：整句輸入時依前後文選字，選字準確，同時保有 KeyKey 輕巧、即時的輸入節奏。
 
-它比較適合下列使用者：
+它適合下列使用者：
 
-1. 懷念 Yahoo! 奇摩輸入法 的候選窗、組字與輸入節奏。
-2. 想保存、研究或延續 KeyKey / OpenVanilla 這套開源輸入法引擎。
-3. 偏好保守、小步維護的復興專案，而不是功能面非常寬的現代輸入法。
-4. 希望詞庫 release、SQLite schema、fallback 與驗證規則圍繞 KeyKey 的語言模型架構逐步整理。
+1. 想要一套打完整句、不必回頭改同音字，又不吃記憶體、不必連網的日常注音輸入法。
+2. 懷念 Yahoo! 奇摩輸入法的候選窗、組字與輸入節奏，或正從它搬家。
+3. 需要同一套輸入法在 macOS 與 Windows 上都能使用，並保留倉頡、簡易與自訂 `.cin` 表格。
+4. 想研究或延續 KeyKey / OpenVanilla 這套開源輸入法引擎與語言模型。
 
-如果你想找一套日常可用、功能更完整的現代注音輸入法，也可以參考：
+如果你想試試其他注音輸入法，也推薦：
 
-1. macOS 內建注音輸入方式：不需要額外安裝，和系統整合度最高，適合需求單純、希望維持最少維護成本的使用者。
-2. [小麥注音輸入法](https://github.com/openvanilla/McBopomofo)：由 OpenVanilla 社群長期維護的開源注音輸入法，與 Yahoo 輸入法有共同的淵源，架構現代、專案焦點清楚。
-3. [vChewing 唯音輸入法](https://vchewing.github.io/) 與其 [macOS repo](https://github.com/vChewing/vChewing-macOS)：功能面完整，支援多種鍵盤、拼音輸入、Sandbox、安全防護、輸出轉換與許多進階偏好設定。
+1. [善解輸入法（BopoMola）](https://github.com/Nanako0129/BopoMola)：以選對同音字為第一優先的開源注音輸入法，在本機以小型模型重排候選，正確率極高。千秋輸入法 v2.0 受益於善解輸入法的技術協力。
+2. [Project Key](https://koukeneko.github.io/Project-Key/)：依上下文選字的跨平台注音與拼音輸入法，以本機語言模型重排候選，正確率極高。
+3. macOS 內建注音輸入方式：不需要額外安裝，和系統整合度最高。
+4. [vChewing 唯音輸入法](https://vchewing.github.io/) 與其 [macOS repo](https://github.com/vChewing/vChewing-macOS)：功能面完整，支援多種鍵盤、拼音輸入、Sandbox、安全防護、輸出轉換與許多進階偏好設定。
 
 ## 關於詞庫與 bigram
 
 Yahoo! 奇摩輸入法當年為人稱道的選字品質，很大一部分來自一套 bigram 語言模型。它決定了同音時「打完前一個詞，接哪個字才合理」。但這套 bigram 模型當年並未隨程式碼一起開源，因此無法沿用。
 
-千秋輸入法的 bigram 是重新建構的：以既有開源詞庫為基底，疊加 Mozilla Common Voice 句料，以及參照中央研究院平衡語料庫主題分佈、由大型語言模型生成再經審核提煉的台灣口語語料，透過一條可重現、來源可追蹤的 pipeline 產生。
+千秋輸入法的 bigram 是重新建構的。v2.0 的 [千秋輸入法綜合詞庫 V2](https://github.com/chiakich/ChiaKey-Lexicon-V2) 從真實文本計數：政府新聞稿、立法院公報、司法院裁判書、全國法規資料庫、PTT、噗浪與正體中文維基，unigram 與 bigram 都是語料中的機率，句首與句尾另有獨立的先驗，多音字各讀音的比例則取自 g2pW 標注的實際用法。v1.x 的 [千秋輸入法綜合詞庫](https://github.com/chiakich/ChiaKey-Lexicon) 則以既有開源詞庫為基底，疊加 Mozilla Common Voice 句料與經審核的台灣口語語料。
 
-這是本專案投入最深的部分。完整的資料層、來源審查與整合流程記錄請見 [千秋輸入法綜合詞庫](https://github.com/chiakich/ChiaKey-Lexicon)。
+這是本專案投入最深的部分，兩者都透過可重現、來源可追蹤的 pipeline 產生，詳見各詞庫專案。
 
 ## 匯入自訂輸入法（cin 表格）
 
@@ -151,8 +135,25 @@ Note:
 - 目前發佈主線維護 macOS InputMethodKit 與 Windows TSF 版本。
 - macOS bundle id / TIS id 使用 `com.chiakey.inputmethod.ChiaKey`。
 - macOS 使用者資料位於 `~/Library/Application Support/ChiaKey`；Windows 位於 `%APPDATA%\ChiaKey`。
-- 詞庫由獨立 repo `ChiaKey-Lexicon` 發佈。
+- 詞庫由獨立 repo 發佈：v2.0 起為 `ChiaKey-Lexicon-V2`，v1.x 為 `ChiaKey-Lexicon`。
 - `ChiaKeyCore` 提供共用輸入核心，Windows TSF 已接入，獨立 iOS host repo 也可透過此介面整合。
+
+## 致謝
+
+千秋輸入法 v2.0 的詞庫 [千秋輸入法綜合詞庫 V2](https://github.com/chiakich/ChiaKey-Lexicon-V2) 由以下資料與專案建成：
+
+- **新酷音 / libchewing**、**Rime / rime-essay**、**唯音輸入法 / KeyKey-Boneyard**、**Mozc**、**國家教育研究院《通用詞頻表》**：詞表與讀音的來源。
+- **行政院、大陸委員會、中央研究院、客家委員會、新北市政府**：依政府資料開放授權條款釋出的新聞稿。
+- **立法院議事暨公報資訊網 / g0v `ly.govapi.tw`**：立法院公報發言。
+- **司法院資料開放平臺**：依政府資料開放授權條款第 1 版釋出的裁判書，只用來計算統計。
+- **法務部全國法規資料庫**：法律與命令全文（政府資料開放授權條款第 1 版）。
+- **環境部、農業部、漁業署、國家發展委員會、內政部警政署、中央研究院、食品藥物管理署、衛生福利部、勞動部勞動力發展署、財政部關務署、國家科學及技術委員會、台灣中油**：政府資料開放平臺上的新聞稿與公告（政府資料開放授權條款第 1 版）。
+- **PTT、噗浪與中文維基百科**：論壇、公開貼文與百科文本；PTT 文本取自 Hugging Face 上的公開資料集。
+- **教育部《國語辭典簡編本》《重編國語辭典修訂本》**：多音詞的標準讀音。姓名標示：中華民國教育部。
+- **g2pW**：多音字讀音標注模型。
+- **OpenCC**：簡體字與異體字對照。
+- **[善解輸入法（BopoMola）](https://github.com/Nanako0129/BopoMola)**：千秋輸入法 v2.0 受益於善解輸入法的技術協力。
+- **金妤律師**：提供法律交流與意見。惟本致謝不構成其對本專案的正式法律意見、法律代理或任何擔保；本專案資料、授權與使用所生責任均不由其承擔。
 
 ## 開發與貢獻
 
