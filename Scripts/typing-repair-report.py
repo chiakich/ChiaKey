@@ -25,7 +25,7 @@ LATE_OVERWRITES = ("overwrite.kept.late", "overwrite.repaired.late")
 
 
 def connect(path):
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    return sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
 
 
 def fetch(path):
@@ -211,7 +211,8 @@ def reading(qstring):
 
 
 # Learned picks of multi-syllable phrases the lexicon ranks below another
-# phrase are the ones a lexicon weight change could fix for everyone.
+# phrase are the ones a lexicon weight change could fix for everyone. The count
+# is per reading: corrections toward any candidate, the learned one included.
 def lexicon_report(user_path, lexicon_path, min_picks, top, out):
     user, lexicon = connect(user_path), connect(lexicon_path)
     picks = dict(user.execute("SELECT qstring, selection_count FROM user_learning_stats "
@@ -232,12 +233,12 @@ def lexicon_report(user_path, lexicon_path, min_picks, top, out):
     lexicon.close()
 
     print(f"== lexicon: {len(learned)} learned picks, {len(missing)} not in lexicon, "
-          f"{len(weak)} phrase(s) picked {min_picks}+ times over a stronger one ==", file=out)
+          f"{len(weak)} phrase(s) over a stronger one, reading corrected {min_picks}+ times ==", file=out)
     for count, qstring, current in sorted(missing, reverse=True)[:top]:
-        print(f"  missing {reading(qstring)} {current} picked {count}", file=out)
+        print(f"  missing {reading(qstring)} {current} corrected {count}", file=out)
     for count, qstring, current, (best, best_p), p in sorted(
             weak, key=lambda w: (-w[0], w[4] - w[3][1]))[:top]:
-        print(f"  {reading(qstring)} {current} {p:.2f} < {best} {best_p:.2f} picked {count}", file=out)
+        print(f"  {reading(qstring)} {current} {p:.2f} < {best} {best_p:.2f} corrected {count}", file=out)
 
 
 def main(argv=None):

@@ -2,6 +2,7 @@
 """Run the sentence log report against a hand-built log."""
 import json
 import sqlite3
+import os
 import subprocess
 import sys
 import tempfile
@@ -62,6 +63,14 @@ class SentenceLogReportTests(unittest.TestCase):
     def test_build_filter(self):
         result = self.run_report("--build", "new")
         self.assertNotIn("== old", result.stdout)
+
+    def test_gold_refuses_the_log_itself(self):
+        alias = Path(self.temp.name) / "alias.db"
+        os.link(self.db, alias)
+        size = self.db.stat().st_size
+        result = self.run_report("--gold", str(alias))
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.db.stat().st_size, size)
 
     def test_gold_export_splits_at_punctuation(self):
         out = Path(self.temp.name) / "gold.tsv"

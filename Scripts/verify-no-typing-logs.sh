@@ -15,12 +15,15 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/verify-no-typing-logs.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 found=0
+index=0
 for target in "$@"; do
+  index=$((index + 1))
   scan="$target"
   if [[ "$target" == *.pkg ]]; then
     # a bundle-style package keeps its payload compressed, where grep sees nothing
     [[ -f "$target" ]] || { echo "verify-no-typing-logs: not a flat package: $target" >&2; exit 2; }
-    scan="$work/$(basename "$target" .pkg)"
+    scan="$work/$index/$(basename "$target" .pkg)"
+    mkdir -p "$work/$index"
     pkgutil --expand-full "$target" "$scan" >/dev/null
   fi
   [[ -e "$scan" ]] || { echo "verify-no-typing-logs: no such path: $target" >&2; exit 2; }
@@ -34,7 +37,7 @@ for target in "$@"; do
   if [[ -n "$hits" ]]; then
     found=1
     echo "verify-no-typing-logs: typing log code found in $target:" >&2
-    sed "s|^$work/||" <<<"$hits" >&2
+    sed "s|^$work/[0-9]*/||" <<<"$hits" >&2
   fi
 done
 

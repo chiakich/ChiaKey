@@ -93,9 +93,9 @@ class TypingRepairReportTests(unittest.TestCase):
         result = self.run_report(str(self.db), "--lexicon", "--user-db", str(user),
                                  "--lexicon-db", str(lexicon))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("4 learned picks, 1 not in lexicon, 1 phrase(s) picked 3+ times", result.stdout)
-        self.assertIn("你做 -1.69 < 你作 -1.25 picked 3", result.stdout)
-        self.assertRegex(result.stdout, r"missing \S+ 缺詞 picked 2")
+        self.assertIn("4 learned picks, 1 not in lexicon, 1 phrase(s) over a stronger one, reading corrected 3+ times", result.stdout)
+        self.assertIn("你做 -1.69 < 你作 -1.25 corrected 3", result.stdout)
+        self.assertRegex(result.stdout, r"missing \S+ 缺詞 corrected 2")
         self.assertNotIn("罕見", result.stdout)
         self.assertNotIn("托", result.stdout)
 

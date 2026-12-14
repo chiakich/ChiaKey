@@ -32,7 +32,7 @@ def per_reading(words):
 
 
 def load(path, since, until, build):
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     rows = db.execute("SELECT time, build, committed, shown, picks FROM sentences "
                       "ORDER BY time").fetchall()
     db.close()
@@ -123,6 +123,10 @@ def main(argv=None):
               "  plutil -replace TypingSentenceLog -string true "
               "~/Library/Preferences/com.chiakey.ChiaKey.SmartMandarin.plist",
               file=sys.stderr)
+        return 1
+    # opening the gold file truncates it before the log is read
+    if args.gold and args.gold.exists() and args.gold.samefile(args.db):
+        print(f"{args.gold} is the sentence log itself", file=sys.stderr)
         return 1
     records = load(args.db, args.since, args.until, args.build)
     if args.gold:
