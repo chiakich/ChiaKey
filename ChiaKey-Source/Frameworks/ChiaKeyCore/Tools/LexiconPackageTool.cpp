@@ -9,9 +9,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <random>
 #include <string>
@@ -29,7 +31,23 @@
 using namespace ChiaKey::LexiconV2;
 namespace fs = std::filesystem;
 
-static int Usage() {
+static // Staged under the format its manifest names. Only a hint: the installer
+// parses the manifest in full and refuses one that does not match.
+int DevPackageFormat(const std::string& directory) {
+  const std::vector<int> formats = SupportedFormats();
+  int format = *std::max_element(formats.begin(), formats.end());
+  std::ifstream in(fs::u8path(directory) / "manifest.json", std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+  std::size_t at = text.find("\"format\"");
+  if (at == std::string::npos) return format;
+  at = text.find_first_not_of(" \t\r\n:", at + 8);
+  if (at != std::string::npos && text[at] >= '1' && text[at] <= '9')
+    format = std::atoi(text.c_str() + at);
+  return format;
+}
+
+int Usage() {
   std::cerr << "usage: LexiconPackageTool install-dev --root DIR --from DIR "
                "--resources DIR --scratch DIR\n"
                "       LexiconPackageTool install-bundled --root DIR --from DIR "
@@ -344,9 +362,8 @@ int main(int argc, char* argv[]) {
     return 1;
   }
 
-  const std::vector<int> formats = SupportedFormats();
   const std::string staging = installer->createStagingDirectory(
-      *std::max_element(formats.begin(), formats.end()), &error);
+      DevPackageFormat(args["--from"]), &error);
   if (staging.empty()) {
     std::cerr << "cannot create a staging directory: " << error << std::endl;
     return 1;
