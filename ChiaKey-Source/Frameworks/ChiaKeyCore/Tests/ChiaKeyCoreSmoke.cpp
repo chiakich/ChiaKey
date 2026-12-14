@@ -14,6 +14,7 @@
 #include "BigramStoreWriter.h"
 #include "LexiconPackageInternal.h"
 #include "MJSRBigramStoreFromLexicon.h"
+#include "LexiconPackageFixture.h"
 #include <sys/stat.h>
 
 #if defined(_WIN32)
@@ -354,6 +355,9 @@ int RunPhraseCompletionSmoke(const std::string& repoRoot,
 
 // Traditional Mandarin follows the lexicon's single_char_order; without the
 // table it keeps the Mandarin-bpmf-cin order.
+std::string CopyBigramStoreBeside(const std::string& lexicon,
+                                  const std::string& directory);
+
 int RunTraditionalOrderSmoke(const std::string& repoRoot,
                              const std::string& writableDir,
                              const std::string& lexiconDatabasePath) {
@@ -388,7 +392,8 @@ int RunTraditionalOrderSmoke(const std::string& repoRoot,
   if (first == "意")
     return Fail("意 already leads ㄧˋ, so the order check proves nothing");
 
-  const std::string ordered = writableDir + "/order-lexicon.db";
+  const std::string ordered =
+      CopyBigramStoreBeside(lexiconDatabasePath, writableDir + "/order-package");
   {
     std::ifstream in(lexiconDatabasePath.c_str(), std::ios::binary);
     std::ofstream out(ordered.c_str(), std::ios::binary | std::ios::trunc);
@@ -1289,6 +1294,19 @@ double UserUnigramProbability(const std::string& database, const std::string& ph
   return probability;
 }
 
+// The lexicon.db path in a fresh directory that already holds the paired
+// bigrams.ckb, for a test that copies the lexicon there to change it.
+std::string CopyBigramStoreBeside(const std::string& lexicon,
+                                  const std::string& directory) {
+  namespace fs = std::filesystem;
+  std::error_code ignored;
+  fs::remove_all(directory, ignored);
+  fs::create_directories(directory);
+  fs::copy_file(fs::path(lexicon).parent_path() / "bigrams.ckb",
+                fs::path(directory) / "bigrams.ckb");
+  return directory + "/lexicon.db";
+}
+
 double LexiconUserPhrasePrior(const std::string& lexicon) {
   sqlite3* handle = nullptr;
   double prior = Manjusri::kFallbackUserPhrasePrior;
@@ -1535,11 +1553,11 @@ int RunRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir,
         added.reading != "ㄘㄜˋ,ㄘˊ") {
       return Fail("could not add a phrase with its own reading");
     }
-    // the editor writes what the engine writes, not a fixed -1.0
-    const double expectedPrior = LexiconUserPhrasePrior(lexiconDatabasePath);
-    if (expectedPrior == Manjusri::kFallbackUserPhrasePrior ||
-        UserUnigramProbability(writableDir + "/SmartMandarinUserData.db", "測詞") != expectedPrior) {
-      return Fail("an added phrase did not get the lexicon's p99 prior");
+    // the editor writes what the engine writes: on a V2 lexicon, the stored
+    // marker the engine reads at its own prior
+    if (UserUnigramProbability(writableDir + "/SmartMandarinUserData.db", "測詞") !=
+        LexiconUserPhrasePrior(lexiconDatabasePath)) {
+      return Fail("an added phrase did not get the engine's prior");
     }
     if (store->add("三字詞", "ㄙㄢ", nullptr)) {
       return Fail("a reading shorter than the phrase was accepted");
@@ -1941,7 +1959,8 @@ int RunRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir,
 int RunTeardownLearningSmoke(const std::string& repoRoot,
                              const std::string& writableDir,
                              const std::string& lexiconDatabasePath) {
-  const std::string lexiconCopy = writableDir + "/readonly-lexicon.db";
+  const std::string lexiconCopy =
+      CopyBigramStoreBeside(lexiconDatabasePath, writableDir + "/readonly-package");
   const std::string learningDir = writableDir + "/teardown";
   std::string errorMessage;
 
@@ -2249,65 +2268,9 @@ bool WriteBytes(const std::string& path, const std::string& bytes) {
   return out.good();
 }
 
-// packageDirectory holds a dev package: manifest.json, lexicon.db, bigrams.ckb.
-// What Scripts/make-dev-lexicon-v2.sh makes, so CTest needs no shell or
-// sqlite3 tool to cover the package path.
 std::string MakeDevPackage(const std::string& sourceLexicon,
                            const std::string& directory) {
-  std::error_code ignored;
-  std::filesystem::remove_all(directory, ignored);
-  std::filesystem::create_directories(directory);
-  const std::string lexicon = directory + "/lexicon.db";
-  const std::string store = directory + "/bigrams.ckb";
-  if (!WriteBytes(lexicon, ReadBytes(sourceLexicon))) return std::string();
-
-  std::string pairing(Manjusri::BigramStore::c_pairingIDSize, '\0');
-  std::random_device random;
-  for (char& c : pairing) c = (char)(random() & 0xff);
-  const std::string pairingHex = ChiaKey::LexiconV2::ToHex(pairing);
-
-  sqlite3* db = nullptr;
-  if (sqlite3_open(lexicon.c_str(), &db) != SQLITE_OK) {
-    sqlite3_close(db);
-    return std::string();
-  }
-  Manjusri::BigramStoreWriter writer(-12, 0);
-  std::string error;
-  bool made = Manjusri::AddBigramsFromLexicon(db, writer, nullptr) &&
-              writer.write(store, pairing, &error);
-  const std::string sql =
-      "DROP TABLE IF EXISTS bigrams;"
-      "CREATE TABLE parameters (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
-      "DELETE FROM chiaki_db_metadata WHERE key IN"
-      " ('schema_version', 'pairing_id', 'bigram_count');"
-      "INSERT INTO chiaki_db_metadata VALUES('schema_version', '2');"
-      "INSERT INTO chiaki_db_metadata VALUES('pairing_id', '" +
-      pairingHex + "');VACUUM;";
-  made = made && sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) ==
-                     SQLITE_OK;
-  sqlite3_close(db);
-  if (!made) return std::string();
-
-  std::ostringstream manifest;
-  manifest << "{\n  \"format\": 2,\n  \"version\": \"dev\",\n"
-           << "  \"published_at\": \"2026-01-01T00:00:00Z\",\n"
-           << "  \"key_id\": \"dev\",\n  \"files\": [\n";
-  const char* const roles[][2] = {{"lexicon-db", "lexicon.db"},
-                                  {"bigram-store", "bigrams.ckb"}};
-  for (int i = 0; i < 2; ++i) {
-    const std::string path = directory + "/" + roles[i][1];
-    manifest << "    {\"role\": \"" << roles[i][0] << "\", \"name\": \""
-             << roles[i][1]
-             << "\", \"size\": " << std::filesystem::file_size(path)
-             << ", \"sha256\": \""
-             << ChiaKey::LexiconV2::SHA256Hex(ReadBytes(path)) << "\"}"
-             << (i ? "\n" : ",\n");
-  }
-  manifest << "  ],\n  \"probes\": [\n    {\"layout\": \"Standard\", "
-              "\"keys\": \"su3cl3\", \"expect\": \"你好\"}\n  ]\n}\n";
-  if (!WriteBytes(directory + "/manifest.json", manifest.str()))
-    return std::string();
-  return directory;
+  return LexiconPackageFixture::MakeFromV1(sourceLexicon, directory);
 }
 
 int RunLexiconPackageSmoke(const std::string& repoRoot,
@@ -2545,7 +2508,26 @@ int main(int argc, char* argv[]) {
 
   const std::string repoRoot = argv[1];
   const std::string writableDir = argv[2];
-  const std::string lexiconDatabasePath = argv[3];
+  const std::string sourceLexicon = argv[3];
+  // The engine only loads V2 packages: a source lexicon becomes the bundled
+  // package every run below falls back to.
+  const std::string bundledPackage =
+      std::filesystem::exists(std::filesystem::path(sourceLexicon).parent_path() /
+                              "bigrams.ckb")
+          ? std::filesystem::path(sourceLexicon).parent_path().string()
+          : MakeDevPackage(sourceLexicon, writableDir + "/bundled-package");
+  if (bundledPackage.empty()) return Fail("cannot make the bundled package");
+  const std::string lexiconDatabasePath = bundledPackage + "/lexicon.db";
+
+  if (sourceLexicon != lexiconDatabasePath) {
+    ChiaKey::RuntimePaths v1;
+    v1.resourcePath = repoRoot + "/ChiaKey-Source";
+    v1.writablePath = writableDir;
+    v1.lexiconDatabasePath = sourceLexicon;
+    std::string refused;
+    if (ChiaKey::Runtime::Create(v1, ChiaKey::EngineConfig(), &refused))
+      return Fail("the runtime loaded a V1 lexicon");
+  }
 
   if (int result = RunPhraseCompletionSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
@@ -2575,7 +2557,7 @@ int main(int argc, char* argv[]) {
   // a dev package from Scripts/make-dev-lexicon-v2.sh, or one made here
   const std::string package =
       argc > 4 ? std::string(argv[4])
-               : MakeDevPackage(lexiconDatabasePath, writableDir + "/dev-package");
+               : MakeDevPackage(sourceLexicon, writableDir + "/dev-package");
   if (package.empty()) return Fail("cannot make a dev V2 package");
   if (int result = RunLexiconPackageSmoke(repoRoot, writableDir,
                                           lexiconDatabasePath, package))

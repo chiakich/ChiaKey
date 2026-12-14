@@ -31,16 +31,13 @@ file for terms.
   IBOutlet id _lexiconCheckButton;
   IBOutlet id _lexiconAutoUpdateCheckBox;
   IBOutlet id _lexiconCurrentVersionTextField;
-  IBOutlet id _lexiconInstallButton;
   IBOutlet id _lexiconLatestVersionTextField;
   IBOutlet id _lexiconLatestCheckTextField;
   IBOutlet id _lexiconProgressIndicator;
   IBOutlet id _window;
   id _availableApplicationRelease;
-  NSString *_availableLexiconTag;
   id _updateService;
   BOOL _didAutoCheckOnShow;
-  NSTask *_task;
 }
 
 /*!
@@ -52,7 +49,6 @@ file for terms.
 - (IBAction)uninstallChiaKey:(id)sender;
 - (IBAction)checkLexiconUpdateNow:(id)sender;
 - (IBAction)installApplicationUpdate:(id)sender;
-- (IBAction)installLexiconUpdate:(id)sender;
 - (IBAction)toggleAutomaticApplicationUpdates:(id)sender;
 - (IBAction)toggleIncludeBetaReleases:(id)sender;
 - (IBAction)toggleAutomaticLexiconUpdates:(id)sender;

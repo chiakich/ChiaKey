@@ -17,6 +17,7 @@
 #include <iostream>
 #include <string>
 
+#include "LexiconPackageFixture.h"
 #import "MJSRExportCipher.h"
 #import "Mandarin.h"
 #import "PEUserPhraseStore.h"
@@ -26,6 +27,7 @@ using Formosa::Mandarin::BPMF;
 
 static int failures = 0;
 static NSString *g_home = nil;
+static BOOL g_noLexicon = NO;
 
 #define CHECK(cond)                                         \
   do {                                                      \
@@ -64,7 +66,8 @@ static NSString *UserDataPath(NSString *name) {
 }
 
 @interface PEUserPhraseStore (TestingSeam)
-- (NSMutableArray *)_lexiconCandidatePaths;
+- (NSString *)_bundledLexiconPath;
+- (NSString *)_lexiconPackageRoot;
 @end
 
 // CFFIXED_USER_HOME cannot move the store's bundle lookup, so with ChiaKey
@@ -73,12 +76,11 @@ static NSString *UserDataPath(NSString *name) {
 @end
 
 @implementation PEConfinedStore
-- (NSMutableArray *)_lexiconCandidatePaths {
-  NSMutableArray *confined = [NSMutableArray array];
-  for (NSString *path in [super _lexiconCandidatePaths]) {
-    if ([path hasPrefix:g_home]) [confined addObject:path];
-  }
-  return confined;
+- (NSString *)_bundledLexiconPath {
+  return nil;
+}
+- (NSString *)_lexiconPackageRoot {
+  return g_noLexicon ? HomePath(@"no-package") : [super _lexiconPackageRoot];
 }
 @end
 
@@ -120,23 +122,17 @@ static double ProbabilityOf(const string &phrase) {
 // ---------------------------------------------------------------- fixtures
 
 // A lexicon that knows 權 and 重 but has never heard of 甲乙.
-static void WriteFixtureLexicon() {
-  NSString *dir = UserDataPath(@"Lexicons/active");
-  [[NSFileManager defaultManager] createDirectoryAtPath:dir
-                            withIntermediateDirectories:YES
-                                             attributes:nil
-                                                  error:NULL];
-  NSString *path = [dir stringByAppendingPathComponent:@"ChiaKeySource.db"];
-  [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
-
-  sqlite3 *db = NULL;
-  sqlite3_open([path UTF8String], &db);
-  Exec(db, "CREATE TABLE unigrams (qstring, current, probability, backoff)");
-  Exec(db, "INSERT INTO unigrams VALUES('" + Q("ㄑㄩㄢˊ") +
-               "', '\xe6\xac\x8a', -2.0, 0.0)");
-  Exec(db, "INSERT INTO unigrams VALUES('" + Q("ㄓㄨㄥˋ") +
-               "', '\xe9\x87\x8d', -2.0, 0.0)");
-  sqlite3_close(db);
+static bool WriteFixtureLexicon() {
+  string error;
+  const string lexicon = LexiconPackageFixture::Install(
+      [UserDataPath(@"LexiconV2") UTF8String],
+      "INSERT INTO unigrams VALUES('" + Q("ㄑㄩㄢˊ") +
+          "', '\xe6\xac\x8a', -2.0, 0.0);"
+          "INSERT INTO unigrams VALUES('" + Q("ㄓㄨㄥˋ") +
+          "', '\xe9\x87\x8d', -2.0, 0.0);",
+      &error);
+  if (lexicon.empty()) cerr << "fixture package: " << error << endl;
+  return !lexicon.empty();
 }
 
 // The cache database a KeyKey export carries, with one entry this lexicon can
@@ -262,9 +258,10 @@ static void TestLegacyImportNormalizesAndFilters() {
       importLegacyUserPhraseDBFromFile:WriteExportFile(@"legacy-export.txt")]);
 
   CHECK(CountRows("user_unigrams") == 2);
-  // the fixture lexicon's p99, what a hand-added phrase gets
-  CHECK(ProbabilityOf("\xe6\xac\x8a\xe9\x87\x8d") == -2.0);  // was -3.5
-  CHECK(ProbabilityOf("\xe7\x94\xb2\xe4\xb9\x99") == -2.0);  // was -4.5
+  // what a hand-added phrase gets: on a V2 lexicon, the marker the engine
+  // reads at its own prior
+  CHECK(ProbabilityOf("\xe6\xac\x8a\xe9\x87\x8d") == -1.0);  // was -3.5
+  CHECK(ProbabilityOf("\xe7\x94\xb2\xe4\xb9\x99") == -1.0);  // was -4.5
 
   // 權 -> 重 survives (the lexicon has both); 甲 -> 乙 does not.
   CHECK(CountRows("user_bigram_cache") == 1);
@@ -364,11 +361,7 @@ static void TestOrdinaryImportReplacesCaches() {
 // nothing may be dropped.
 static void TestMissingLexiconDropsNothing() {
   ResetUserDatabase();
-  NSString *lexicon = UserDataPath(@"Lexicons/active/ChiaKeySource.db");
-  NSString *stashed = HomePath(@"stashed-lexicon.db");
-  [[NSFileManager defaultManager] moveItemAtPath:lexicon
-                                          toPath:stashed
-                                           error:NULL];
+  g_noLexicon = YES;
 
   PEUserPhraseStore *store = [[PEConfinedStore alloc] init];
   CHECK(![store isLexiconAvailable]);
@@ -378,9 +371,7 @@ static void TestMissingLexiconDropsNothing() {
   CHECK(CountRows("user_candidate_override_cache") == 2);
   [store release];
 
-  [[NSFileManager defaultManager] moveItemAtPath:stashed
-                                          toPath:lexicon
-                                           error:NULL];
+  g_noLexicon = NO;
 }
 
 int main(int argc, const char **argv) {
@@ -401,7 +392,7 @@ int main(int argc, const char **argv) {
       return 2;
     }
 
-    WriteFixtureLexicon();
+    if (!WriteFixtureLexicon()) return 1;
     TestLegacyImportNormalizesAndFilters();
     TestOrdinaryImportKeepsFileValues();
     TestLegacyImportMergesInsteadOfReplacing();

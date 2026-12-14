@@ -12,28 +12,10 @@
 
 static const NSTimeInterval kChiaKeyUserPhrasePollInterval = 5.0;
 
-static NSString *const ChiaKeyLexiconAutoUpdateLastCheckDefaultsKey =
-    @"ChiaKeyLexiconAutoUpdateLastCheck";
-static NSString *const ChiaKeyLexiconAutoUpdateLastResultDefaultsKey =
-    @"ChiaKeyLexiconAutoUpdateLastResult";
 static NSString *const ChiaKeyGlobalPreferencesFilename =
     @"com.chiakey.ChiaKey.plist";
 static NSString *const ChiaKeyLexiconAutoUpdateEnabledPreferenceKey =
     @"ShouldAutoUpdateLexicon";
-static NSString *const ChiaKeyLexiconAutoUpdateRetryAfterDefaultsKey =
-    @"ChiaKeyLexiconAutoUpdateRetryAfter";
-static const NSTimeInterval kChiaKeyLexiconAutoUpdateCheckInterval =
-    24.0 * 60.0 * 60.0;
-// The hourly re-arm timer below is the real floor.
-static const NSTimeInterval kChiaKeyLexiconAutoUpdateNetworkRetryInterval =
-    15.0 * 60.0;
-// Keep in sync with NETWORK_FAILURE_STATUS in install-lexicon-release.sh.
-static const int kChiaKeyLexiconInstallerNetworkFailureStatus = 75;
-static const NSInteger kChiaKeyLexiconAutoUpdateMinimumAgeDays = 3;
-// Releases no longer bundle a lexicon, so having none at all leaves Smart
-// Mandarin unusable; retry at the hourly re-arm instead of once a day. Kept
-// under the hour because the timer may fire early relative to the last check.
-static const NSTimeInterval kChiaKeyMissingLexiconCheckInterval = 50.0 * 60.0;
 
 static NSString *const ChiaKeyApplicationAutoUpdateLastCheckDefaultsKey =
     @"ChiaKeyApplicationAutoUpdateLastCheck";
@@ -64,12 +46,10 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
          (codePoint >= 0x20000 && codePoint <= 0x323AF);
 }
 
-// Both are defined further down -- _settleLexiconStateAfterLoad in the
-// AppDelegate category -- and the reload completion above them calls both.
+// Defined further down; the reload completion above them calls both.
 @interface CVApplicationController (ReloadPrivate)
-- (void)requestReloadSettlingLexicon:(BOOL)settle;
-- (void)_reloadDidFinishSettlingLexicon:(BOOL)settle;
-- (void)_settleLexiconStateAfterLoad;
+- (void)requestReload;
+- (void)_reloadDidFinish;
 @end
 
 @implementation CVApplicationController
@@ -306,10 +286,8 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
 }
 
 // These are local UI/notification helpers, not exported IPC entry points.
-// The one way a reload is asked for. `settle` is for a request that followed a
-// lexicon install and has its result to judge afterwards; everything else just
-// wants the engine rebuilt.
-- (void)requestReloadSettlingLexicon:(BOOL)settle {
+// The one way a reload is asked for.
+- (void)requestReload {
   // Boot owns the shared lock for the whole load, so a reload arriving while
   // it runs would park the IMK thread on that lock until boot finishes --
   // exactly the unresponsive-input-method state this class must never create.
@@ -317,13 +295,12 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
   // (a lexicon install, a module blacklist) may postdate what boot already
   // read, so the reload is deferred to OVLBootDidFinishNotification instead.
   if (![OpenVanillaLoader waitForLoaderReadyWithTimeout:0]) {
-    ChiaKeyReloadQueueDefer(&_reloadQueue, settle);
+    ChiaKeyReloadQueueDefer(&_reloadQueue);
     NSLog(@"ChiaKey: reload deferred; the loader is not ready yet");
     return;
   }
 
-  BOOL settleNow = NO;
-  if (!ChiaKeyReloadQueueRequest(&_reloadQueue, settle, &settleNow)) {
+  if (!ChiaKeyReloadQueueRequest(&_reloadQueue)) {
     NSLog(@"ChiaKey: reload folded into the one already running");
     return;
   }
@@ -335,32 +312,24 @@ static BOOL CVCodePointIsAllowedPhraseCharacter(unsigned int codePoint) {
   NSLog(@"Reloading OpenVanilla");
   [[OpenVanillaLoader sharedInstance] reloadInBackgroundWithCompletion:^{
     NSLog(@"Finished reloading OpenVanilla");
-    [self _reloadDidFinishSettlingLexicon:settleNow];
+    [self _reloadDidFinish];
   }];
 }
 
-// Back on the main thread with a rebuilt loader: settling judges a freshly
-// installed lexicon through it (rollback or prune), and only then may the next
+// Back on the main thread with a rebuilt loader; only now may the next
 // request run.
-- (void)_reloadDidFinishSettlingLexicon:(BOOL)settle {
+- (void)_reloadDidFinish {
   ChiaKeyReloadQueueDidFinish(&_reloadQueue);
-
-  if (settle) [self _settleLexiconStateAfterLoad];
-
-  BOOL pendingSettle = NO;
-  if (ChiaKeyReloadQueueTakePending(&_reloadQueue, &pendingSettle)) {
-    [self requestReloadSettlingLexicon:pendingSettle];
-  }
+  if (ChiaKeyReloadQueueTakePending(&_reloadQueue)) [self requestReload];
 }
 
 // A reload that could not run during boot runs here. Registered in
 // _initializeControllerIfNeeded, which runs before the boot thread exists,
 // so no deferral can predate the observer.
 - (void)_loaderDidFinishBoot:(NSNotification *)notification {
-  BOOL settle = NO;
-  if (!ChiaKeyReloadQueueTakePending(&_reloadQueue, &settle)) return;
+  if (!ChiaKeyReloadQueueTakePending(&_reloadQueue)) return;
   NSLog(@"ChiaKey: running the reload deferred while boot was in progress");
-  [self requestReloadSettlingLexicon:settle];
+  [self requestReload];
 }
 
 // Keys typed during a reload reach the client as raw ASCII, so a package
@@ -386,7 +355,7 @@ static const NSTimeInterval kLexiconPackageReloadIdleSeconds = 5.0;
   }
 
   NSLog(@"ChiaKey: the lexicon package changed; reloading");
-  [self requestReloadSettlingLexicon:NO];
+  [self requestReload];
 }
 
 - (NSString *)primaryInputMethod {
@@ -493,21 +462,6 @@ static const NSTimeInterval kLexiconPackageReloadIdleSeconds = 5.0;
   }
 }
 
-- (NSString *)_bundledLexiconInstallerPath {
-  NSString *resourcesPath = [[NSBundle mainBundle] resourcePath];
-  NSString *scriptPath = [resourcesPath
-      stringByAppendingPathComponent:@"Scripts/install-lexicon-release.sh"];
-  if ([[NSFileManager defaultManager] fileExistsAtPath:scriptPath])
-    return scriptPath;
-
-  scriptPath =
-      [resourcesPath stringByAppendingPathComponent:@"install-lexicon-release.sh"];
-  if ([[NSFileManager defaultManager] fileExistsAtPath:scriptPath])
-    return scriptPath;
-
-  return nil;
-}
-
 - (NSString *)_globalPreferencesPath {
   NSArray *paths = NSSearchPathForDirectoriesInDomains(
       NSLibraryDirectory, NSUserDomainMask, YES);
@@ -532,274 +486,80 @@ static const NSTimeInterval kLexiconPackageReloadIdleSeconds = 5.0;
       _isBooleanPreferenceEnabled:ChiaKeyLexiconAutoUpdateEnabledPreferenceKey];
 }
 
-// Checked on disk rather than through the loader: launch runs before the
-// loader thread has opened anything.
-- (BOOL)_hasLexiconOnDisk {
-  NSFileManager *fm = [NSFileManager defaultManager];
-  NSString *active = [ChiaKeyServiceUserDataDirectory()
-      stringByAppendingPathComponent:@"Lexicons/active"];
-  NSString *bundled = [[[NSBundle mainBundle] resourcePath]
-      stringByAppendingPathComponent:@"Databases"];
-  // Same candidates, legacy names included, that the loader opens.
-  for (NSString *dir in [NSArray arrayWithObjects:active, bundled, nil]) {
-    for (NSString *name in [NSArray arrayWithObjects:@"ChiaKeySource.db",
-                                                     @"KeyKeySource.db", nil]) {
-      if ([fm fileExistsAtPath:[dir stringByAppendingPathComponent:name]])
-        return YES;
-    }
-  }
-  return NO;
+#pragma mark Retiring the V1 lexicon
+
+// Any ChiaKey bundle before 2.0 on this Mac, installed or running, still reads
+// Lexicons/; deleting it under a running one also invalidates its SQLite file.
+// The input method itself, not the helper apps it ships (PhraseEditor is 1.1.x
+// inside 2.0): com.chiakey.inputmethod.<name>, nothing after it.
+static BOOL ChiaKeyIsInputMethodBundleID(NSString *identifier) {
+  return [identifier hasPrefix:@"com.chiakey.inputmethod."] &&
+         [[identifier componentsSeparatedByString:@"."] count] == 4;
 }
 
-// A pending retry, or having no lexicon at all, overrides the daily throttle.
-- (BOOL)_shouldRunSilentLexiconUpdate:(BOOL)lexiconMissing {
-  // The opt-out is about replacing a lexicon; with none installed, fetching
-  // the first one is what keeps Smart Mandarin usable at all.
-  if (![self _isSilentLexiconUpdateEnabled] && !lexiconMissing) {
-    return NO;
-  }
-
-  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-  NSDate *now = [NSDate date];
-  NSDate *retryAfter =
-      [defaults objectForKey:ChiaKeyLexiconAutoUpdateRetryAfterDefaultsKey];
-  BOOL retryPending = [retryAfter isKindOfClass:[NSDate class]];
-
-  if (retryPending) {
-    if ([now timeIntervalSinceDate:retryAfter] < 0) return NO;
-  } else {
-    NSDate *lastCheck =
-        [defaults objectForKey:ChiaKeyLexiconAutoUpdateLastCheckDefaultsKey];
-    NSTimeInterval interval = lexiconMissing
-                                  ? kChiaKeyMissingLexiconCheckInterval
-                                  : kChiaKeyLexiconAutoUpdateCheckInterval;
-    if ([lastCheck isKindOfClass:[NSDate class]] &&
-        [now timeIntervalSinceDate:lastCheck] < interval) {
-      return NO;
-    }
-  }
-
-  // Claimed before the work starts so the next tick cannot re-enter it.
-  [defaults removeObjectForKey:ChiaKeyLexiconAutoUpdateRetryAfterDefaultsKey];
-  [defaults setObject:now
-               forKey:ChiaKeyLexiconAutoUpdateLastCheckDefaultsKey];
-  [defaults synchronize];
-  return YES;
-}
-
-- (void)_runSilentLexiconUpdateIfNeeded {
-  // V2 builds leave Lexicons/ to whichever V1 build shares this directory.
-  if ([self _lexiconPackageToolPath]) return;
-  BOOL lexiconMissing = ![self _hasLexiconOnDisk];
-  if (![self _shouldRunSilentLexiconUpdate:lexiconMissing]) return;
-
-  NSString *scriptPath = [self _bundledLexiconInstallerPath];
-  if (![scriptPath length]) {
-    NSLog(@"ChiaKey lexicon auto-update skipped: installer not found.");
-    return;
-  }
-
-  dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-    NSAutoreleasePool *pool = [NSAutoreleasePool new];
-    NSTask *task = [[NSTask alloc] init];
-    NSPipe *pipe = [NSPipe pipe];
-    NSMutableArray *arguments =
-        [NSMutableArray arrayWithObjects:scriptPath, @"--skip-current", nil];
-    // The age gate guards against replacing a working lexicon with a fresh,
-    // possibly bad one; with nothing to replace, any release beats none.
-    if (!lexiconMissing) {
-      [arguments addObject:@"--min-release-age-days"];
-      [arguments
-          addObject:[NSString
-                        stringWithFormat:
-                            @"%ld",
-                            (long)kChiaKeyLexiconAutoUpdateMinimumAgeDays]];
-    }
-
-    [task setLaunchPath:@"/bin/bash"];
-    [task setArguments:arguments];
-    [task setStandardOutput:pipe];
-    [task setStandardError:pipe];
-
-    BOOL launched = NO;
-    @try {
-      [task launch];
-      launched = YES;
-    } @catch (NSException *exception) {
-      NSLog(@"ChiaKey lexicon auto-update launch failed: %@", exception);
-    }
-
-    if (launched) {
-      [task waitUntilExit];
-      NSData *data = [[pipe fileHandleForReading] readDataToEndOfFile];
-      NSString *output =
-          [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]
-              autorelease];
-      int status = [task terminationStatus];
-      BOOL networkFailure =
-          status == kChiaKeyLexiconInstallerNetworkFailureStatus;
-      NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-      NSDate *retryAfter = nil;
-
-      if (networkFailure) {
-        // A blip that clears in minutes should not cost the whole day.
-        retryAfter = [NSDate dateWithTimeIntervalSinceNow:
-                                 kChiaKeyLexiconAutoUpdateNetworkRetryInterval];
-        [defaults setObject:retryAfter
-                     forKey:ChiaKeyLexiconAutoUpdateRetryAfterDefaultsKey];
-      }
-
-      NSString *summary;
-      if (status == 0) {
-        summary = @"ok";
-      } else if (networkFailure) {
-        summary = [NSString stringWithFormat:@"unreachable, retrying after %@",
-                                             retryAfter];
-      } else {
-        summary = [NSString stringWithFormat:@"failed (status=%d)", status];
-      }
-
-      NSString *result =
-          [NSString stringWithFormat:@"%@  %@\n%@", [NSDate date], summary,
-                                     output ? output : @""];
-      [defaults setObject:result
-                   forKey:ChiaKeyLexiconAutoUpdateLastResultDefaultsKey];
-      [defaults synchronize];
-
-      if (status == 0) {
-        NSLog(@"ChiaKey lexicon auto-update finished: %@", output);
-        [self performSelectorOnMainThread:
-                  @selector(_reloadAndSettleLexiconState)
-                               withObject:nil
-                            waitUntilDone:NO];
-      } else {
-        NSLog(@"ChiaKey lexicon auto-update %@: %@", summary, output);
-      }
-    }
-
-    [task release];
-    [pool drain];
-  });
-}
-
-#pragma mark Settling a newly installed lexicon
-
-- (NSString *)_lexiconPendingVerificationPath {
-  return [ChiaKeyServiceUserDataDirectory()
-      stringByAppendingPathComponent:@"Lexicons/pending-verification"];
-}
-
-- (void)_runLexiconInstallerArgument:(NSString *)argument
-                          completion:(void (^)(int status))completion {
-  // rollback and prune write Lexicons/, which a V2 build never does
-  if ([self _lexiconPackageToolPath]) return;
-  NSString *scriptPath = [self _bundledLexiconInstallerPath];
-  if (![scriptPath length]) return;
-
-  dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-    NSAutoreleasePool *pool = [NSAutoreleasePool new];
-    NSTask *task = [[NSTask alloc] init];
-    BOOL launched = NO;
-
-    [task setLaunchPath:@"/bin/bash"];
-    [task setArguments:[NSArray arrayWithObjects:scriptPath, argument, nil]];
-    [task setStandardOutput:[NSFileHandle fileHandleWithNullDevice]];
-    [task setStandardError:[NSFileHandle fileHandleWithNullDevice]];
-
-    @try {
-      [task launch];
-      launched = YES;
-      [task waitUntilExit];
-    } @catch (NSException *exception) {
-      NSLog(@"ChiaKey lexicon %@ failed to launch: %@", argument, exception);
-    }
-
-    int status = launched ? [task terminationStatus] : -1;
-    if (completion) {
-      void (^handler)(int) = [[completion copy] autorelease];
-      dispatch_async(dispatch_get_main_queue(), ^{
-        handler(status);
-      });
-    }
-
-    [task release];
-    [pool drain];
-  });
-}
-
-// A lexicon that does not open leaves the runtime on a bundled database that
-// the user never chose, and -- because --skip-current reads the active
-// version, not the running one -- with an updater that considers itself up to
-// date and stops retrying. Putting the previous version back repairs both.
-- (void)_rollbackFailedLexiconIfNeeded {
-  if (![[NSFileManager defaultManager]
-          fileExistsAtPath:[self _lexiconPendingVerificationPath]])
-    return;
-
-  if (![[OpenVanillaLoader sharedInstance] activeUserLexiconFailed]) return;
-
-  NSLog(@"ChiaKey lexicon failed to open; rolling back to the previous one.");
-  [self _runLexiconInstallerArgument:@"--rollback"
-                          completion:^(int status) {
-                            // The rollback cleared the marker either way, so a
-                            // second failure just settles on the fallback
-                            // database instead of looping.
-                            if (status == 0)
-                              [self requestReloadSettlingLexicon:NO];
-                          }];
-}
-
-// An install leaves the previous lexicon on disk so a database that turns out
-// not to open here still has something to fall back to. The loader reporting
-// that it opened the active one is what retires that fallback; until then the
-// marker the installer wrote keeps it alive.
-- (void)_pruneSupersededLexiconsIfVerified {
-  if (![[NSFileManager defaultManager]
-          fileExistsAtPath:[self _lexiconPendingVerificationPath]])
-    return;
-
-  if (![[OpenVanillaLoader sharedInstance] activeUserLexiconLoaded]) {
-    NSLog(@"ChiaKey lexicon prune skipped: running on a fallback database.");
-    return;
-  }
-
-  // A sibling IME (release next to a dev install) shares this directory and
-  // may still have the superseded database open; unlinking it under that
-  // process invalidates its SQLite descriptor. The marker stays, so the next
-  // reload with no sibling running prunes instead.
-  if ([self _siblingIMEIsRunning]) {
-    NSLog(@"ChiaKey lexicon prune skipped: another ChiaKey IME is running.");
-    return;
-  }
-
-  [self _runLexiconInstallerArgument:@"--prune-superseded" completion:nil];
-}
-
-- (BOOL)_siblingIMEIsRunning {
-  pid_t self_pid = [[NSProcessInfo processInfo] processIdentifier];
+static BOOL ChiaKeyV1BundlePresent(void) {
+  NSMutableArray *bundles = [NSMutableArray array];
   for (NSRunningApplication *app in
        [[NSWorkspace sharedWorkspace] runningApplications]) {
-    if ([app processIdentifier] == self_pid) continue;
-    if ([[app bundleIdentifier] hasPrefix:@"com.chiakey.inputmethod."])
-      return YES;
+    if (ChiaKeyIsInputMethodBundleID([app bundleIdentifier]) && [app bundleURL])
+      [bundles addObject:[app bundleURL]];
+  }
+  NSFileManager *fm = [NSFileManager defaultManager];
+  for (NSString *directory in
+       [NSArray arrayWithObjects:[NSHomeDirectory() stringByAppendingPathComponent:
+                                                        @"Library/Input Methods"],
+                                 @"/Library/Input Methods", nil]) {
+    for (NSString *name in [fm contentsOfDirectoryAtPath:directory error:NULL]) {
+      if ([[name pathExtension] isEqualToString:@"app"])
+        [bundles addObject:[NSURL fileURLWithPath:[directory
+                                       stringByAppendingPathComponent:name]]];
+    }
+  }
+  for (NSURL *url in bundles) {
+    NSDictionary *info = [[NSBundle bundleWithURL:url] infoDictionary];
+    if (!ChiaKeyIsInputMethodBundleID([info objectForKey:@"CFBundleIdentifier"]))
+      continue;
+    // ChiaKey sets only CFBundleVersion
+    NSString *version = [info objectForKey:@"CFBundleVersion"];
+    if (![version length])
+      version = [info objectForKey:@"CFBundleShortVersionString"];
+    if (ChiaKeyBundleVersionReadsV1Lexicon(version)) return YES;
   }
   return NO;
 }
 
-// Both halves of settling an install: a lexicon that opened retires the old
-// one, a lexicon that did not gets rolled back. Only one of them can apply.
-- (void)_settleLexiconStateAfterLoad {
-  [self _rollbackFailedLexiconIfNeeded];
-  [self _pruneSupersededLexiconsIfVerified];
-}
+- (void)smartMandarinDidCommitText:(NSString *)text {
+  static BOOL attempted = NO;
+  if (attempted || ![[OpenVanillaLoader sharedInstance] lexiconIsV2] ||
+      !ChiaKeyTextHasHanIdeograph(text))
+    return;
+  attempted = YES;
 
-- (void)_reloadAndSettleLexiconState {
-  // Settling judges a freshly installed lexicon through the loader (rollback
-  // or prune), so it travels with the request and runs only once that request
-  // has actually rebuilt the engine: settling on a deferred reload would
-  // retire or roll back a lexicon the engine has not even opened. Left
-  // unsettled, the hourly lexicon check retries the whole flow.
-  [self requestReloadSettlingLexicon:YES];
+  NSString *lexicons =
+      [ChiaKeyServiceUserDataDirectory() stringByAppendingPathComponent:@"Lexicons"];
+  dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_BACKGROUND, 0), ^{
+    NSAutoreleasePool *pool = [NSAutoreleasePool new];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if ([fm fileExistsAtPath:lexicons]) {
+      if (ChiaKeyV1BundlePresent()) {
+        NSLog(@"ChiaKey: keeping the V1 lexicon; a 1.x ChiaKey is still here");
+      } else {
+        NSError *error = nil;
+        if ([fm removeItemAtPath:lexicons error:&error])
+          NSLog(@"ChiaKey: removed the V1 lexicon now that V2 types");
+        else
+          NSLog(@"ChiaKey: could not remove the V1 lexicon: %@", error);
+      }
+    }
+    // the V1 updater's own state, now that nothing reads it
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    for (NSString *key in [NSArray
+             arrayWithObjects:@"ChiaKeyLexiconAutoUpdateLastCheck",
+                              @"ChiaKeyLexiconAutoUpdateLastResult",
+                              @"ChiaKeyLexiconAutoUpdateRetryAfter", nil])
+      [defaults removeObjectForKey:key];
+    [pool drain];
+  });
 }
 
 #pragma mark V2 lexicon packages
@@ -986,11 +746,6 @@ static const NSTimeInterval kLexiconPackageReloadIdleSeconds = 5.0;
 }
 
 - (void)_runAutoUpdateChecks:(NSTimer *)timer {
-  // Also the catch-up path for a lexicon installed by the Preferences app or
-  // the script: the loader starts on its own thread, so launch is too early to
-  // ask whether the active database opened.
-  [self _settleLexiconStateAfterLoad];
-  [self _runSilentLexiconUpdateIfNeeded];
   [self _runLexiconPackageToolIfNeeded];
   [self _runApplicationUpdateCheckIfNeeded];
 }
@@ -1159,12 +914,8 @@ static const NSTimeInterval kLexiconPackageReloadIdleSeconds = 5.0;
 
 #pragma mark Preferences app requests (see ChiaKeyServiceCoordination.h)
 
-// The Preferences app asks for this right after installing a lexicon, so it is
-// an install to settle, not just a reload -- without this a failed lexicon
-// installed from the UI would sit on the bundled database until the hourly
-// timer noticed.
 - (void)_reloadRequested:(NSNotification *)notification {
-  [self _reloadAndSettleLexiconState];
+  [self requestReload];
 }
 
 - (void)_moduleBlacklistDidChange:(NSNotification *)notification {
@@ -1172,7 +923,7 @@ static const NSTimeInterval kLexiconPackageReloadIdleSeconds = 5.0;
   // holds, which is the only place left where touching a loader being rebuilt
   // on another thread is safe. One handler still, so there is no delivery
   // order to depend on.
-  [self requestReloadSettlingLexicon:NO];
+  [self requestReload];
 }
 
 - (void)_lexiconPackageDidChange:(NSNotification *)notification {
@@ -1350,7 +1101,6 @@ static NSString *CVExecutablePathForPID(pid_t pid) {
 
   [self _startObservingPhraseEditor];
   [self _startObservingPreferencesRequests];
-  [self _runSilentLexiconUpdateIfNeeded];
   [self _runLexiconPackageToolIfNeeded];
   [self _runApplicationUpdateCheckIfNeeded];
   [self _startAutoUpdateCheckTimer];

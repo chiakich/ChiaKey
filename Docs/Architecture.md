@@ -81,11 +81,12 @@ IMK host 繼續用 inline marked text，候選窗跟工具窗自己畫。沒有�
 詞庫更新不能直接覆蓋 user data。Release data 可以刷新 `canned_messages` 這類 prepopulated service data，但個人詞跟學習狀態要確認留在使用者資料層。
 
 ```text
-外部詞庫：~/Library/Application Support/ChiaKey/Lexicons/active/ChiaKeySource.db
-Fallback：ChiaKey.app/Contents/Resources/Databases/ChiaKeySource.db
+已安裝套件：~/Library/Application Support/ChiaKey/LexiconV2/f2/（current.json 指向的套件）
+Fallback：ChiaKey.app/Contents/Resources/LexiconV2/（app 內附的套件）
 ```
 
-外部 DB 缺失、損壞或不相容時，runtime 必須 fallback 到 app 內建 DB。
+已安裝套件缺失、損壞或不相容時，runtime 必須 fallback 到 app 內附的套件。
+2.0 起不載入 V1 的 `ChiaKeySource.db`（見 `Docs/LexiconV2Contract.md`）。
 
 ## Legacy cleanup 原則
 

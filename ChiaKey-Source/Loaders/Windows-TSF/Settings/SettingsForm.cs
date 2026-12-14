@@ -1201,6 +1201,8 @@ namespace ChiaKey.Settings
                 UpdateService service = UpdateService.Default();
                 try { service.InstallBundledLexiconPackage(); }
                 catch (Exception) { }
+                // the helper does this every tick, but it does not run with both updates off
+                service.RetireV1Lexicon();
                 try { service.EnsureStartupRegistered(); }
                 catch (Exception) { }
                 return;

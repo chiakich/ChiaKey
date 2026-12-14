@@ -6,11 +6,12 @@
 #include <sddl.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <cstring>
 #include <mutex>
 
 #include "Diagnostics.h"
-#include "UpdateLexicon.h"
 #include "ChiaKeyCore/LexiconPackage.h"
 #include "OpenVanilla.h"
 #include "PlainVanilla.h"
@@ -28,6 +29,8 @@ constexpr char kSmartMandarinPlist[] = "SmartMandarin.plist";
 constexpr char kFrontendPlist[] = "Windows.plist";
 // the phrase editor advances it on every commit (ChiaKeyUserPhraseCoordination.h)
 constexpr char kUserPhrasesDirtyFlag[] = "SmartMandarinUserData.dirty";
+// read by the settings app's background updater (UpdateService.V2TypedMarker)
+constexpr char kV2TypedMarker[] = "LexiconV2Typed";
 // in Preferences but not a module's: the rest are, user tables included
 constexpr const wchar_t* kNonModulePlists[] = {
     L"SmartMandarin.plist", L"Windows.plist", L"Loader.plist", L"SymbolWindow.plist", L"StatusWindow.plist",
@@ -276,12 +279,12 @@ ChiaKey::RuntimePaths DefaultPaths(const std::wstring& writableRoot, bool shareW
     ChiaKey::RuntimePaths paths;
     paths.loadedPath = WideToUtf8(moduleDirectory);
     paths.resourcePath = paths.loadedPath;
-    // the installer puts the 32-bit DLL in a subfolder and ships the lexicon once
-    std::wstring lexicon = moduleDirectory + L"\\ChiaKeySource.db";
+    // the installer puts the 32-bit DLL in a subfolder and ships the package once
+    std::wstring lexicon = moduleDirectory + L"\\LexiconV2\\lexicon.db";
     if (GetFileAttributesW(lexicon.c_str()) == INVALID_FILE_ATTRIBUTES) {
         const size_t separator = moduleDirectory.find_last_of(L"\\/");
         if (separator != std::wstring::npos) {
-            lexicon = moduleDirectory.substr(0, separator) + L"\\ChiaKeySource.db";
+            lexicon = moduleDirectory.substr(0, separator) + L"\\LexiconV2\\lexicon.db";
         }
     }
     paths.lexiconDatabasePath = WideToUtf8(lexicon);
@@ -318,7 +321,6 @@ struct RuntimeHolder {
     // an AppContainer running on its temp folder until the shared one is usable
     bool privateFallback = false;
     ULONGLONG nextSharedRetry = 0;
-    std::vector<std::string> lexiconCandidates;
     std::string lexiconPackageState;
     // read before the runtime opens its lexicon: a switch in between then shows up as a change
     std::string pendingPackageState;
@@ -358,21 +360,8 @@ std::string PreferencesPath(const std::string& writablePath) {
 
 // Create() writes its config back over the module plist, so it gets the saved one
 std::shared_ptr<ChiaKey::Runtime> CreateRuntime(const ChiaKey::RuntimePaths& paths,
-                                                std::string* error, bool allowUpdates = true) {
+                                                std::string* error) {
     Holder().pendingPackageState = LexiconPackageState();
-    // The helper validates before publication; still handle missing/unreadable/corrupt
-    // external files here. AppContainer fallback must never prevent offline input.
-    for (const auto& candidate : allowUpdates ? UpdateLexiconCandidates(RoamingFolder()) : std::vector<std::string>()) {
-        ChiaKey::RuntimePaths external = paths;
-        external.lexiconDatabasePath = candidate;
-        auto runtime = ChiaKey::Runtime::Create(
-            external, ReadEngineConfig(PreferencesPath(paths.writablePath), ChiaKey::EngineConfig()), error);
-        if (runtime) {
-            Holder().lexiconDatabasePath = candidate;
-            return runtime;
-        }
-        Trace("Updated lexicon rejected: %s", error ? error->c_str() : "unknown error");
-    }
     auto runtime = ChiaKey::Runtime::Create(
         paths, ReadEngineConfig(PreferencesPath(paths.writablePath), ChiaKey::EngineConfig()),
         error);
@@ -438,7 +427,6 @@ void AdoptLocked(RuntimeHolder& holder, std::shared_ptr<ChiaKey::Runtime> runtim
     holder.writablePath = writablePath;
     holder.userPhrasesDirtyFlag = OVPathHelper::PathCat(writablePath, kUserPhrasesDirtyFlag);
     holder.privateFallback = privateFallback;
-    holder.lexiconCandidates = UpdateLexiconCandidates(RoamingFolder());
     holder.lexiconPackageState = holder.pendingPackageState;
     holder.nextSharedRetry = GetTickCount64() + kSharedRetryIntervalMilliseconds;
     RefreshSettingsLocked(holder, true);
@@ -529,7 +517,7 @@ std::shared_ptr<ChiaKey::Runtime> SharedRuntime(bool throttled = false) {
     // so is one let go when its last session ended
     if (!holder.runtime && holder.explicitPaths) {
         std::string error;
-        AdoptLocked(holder, CreateRuntime(holder.explicitRuntimePaths, &error, false),
+        AdoptLocked(holder, CreateRuntime(holder.explicitRuntimePaths, &error),
                     holder.explicitRuntimePaths.writablePath, false);
         if (!holder.runtime) Trace("Runtime::Create (explicit paths) failed: %s", error.c_str());
     } else if (!holder.runtime) {
@@ -539,10 +527,9 @@ std::shared_ptr<ChiaKey::Runtime> SharedRuntime(bool throttled = false) {
         AdoptLocked(holder, std::move(runtime), writablePath, privateFallback);
     } else if (!throttled || GetTickCount64() >= holder.nextRefresh) {
         RetrySharedRuntimeLocked(holder);
-        const auto candidates = holder.explicitPaths ? holder.lexiconCandidates : UpdateLexiconCandidates(RoamingFolder());
         // a V2 package installed or replaced since this runtime opened its lexicon
         const bool packageChanged = !holder.explicitPaths && LexiconPackageState() != holder.lexiconPackageState;
-        if (candidates != holder.lexiconCandidates || packageChanged) {
+        if (packageChanged) {
             std::string writablePath;
             bool privateFallback = false;
             if (auto runtime = CreateDefaultRuntime(&writablePath, &privateFallback)) {
@@ -928,7 +915,7 @@ bool InitializeRuntime(const ChiaKey::RuntimePaths& paths, std::string* errorMes
     if (holder.runtime) return true;
     holder.explicitPaths = true;
     holder.explicitRuntimePaths = paths;
-    AdoptLocked(holder, CreateRuntime(paths, errorMessage, false), paths.writablePath, false);
+    AdoptLocked(holder, CreateRuntime(paths, errorMessage), paths.writablePath, false);
     return holder.runtime != nullptr;
 }
 
@@ -1254,6 +1241,42 @@ bool EngineSession::wantsKey(const KeyEvent& event) const {
     return PrintableAsciiFromVirtualKey(event) != 0 || !event.text.empty();
 }
 
+namespace {
+bool HasHanIdeograph(const std::string& utf8) {
+    for (size_t i = 0; i < utf8.size();) {
+        const unsigned char lead = static_cast<unsigned char>(utf8[i]);
+        const size_t length = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+        if (i + length > utf8.size()) return false;
+        uint32_t code = length == 1 ? lead : lead & (0xFF >> (length + 1));
+        for (size_t k = 1; k < length; ++k) code = (code << 6) | (utf8[i + k] & 0x3F);
+        if ((code >= 0x3400 && code <= 0x4DBF) || (code >= 0x4E00 && code <= 0x9FFF) ||
+            (code >= 0xF900 && code <= 0xFAFF) || (code >= 0x20000 && code <= 0x323AF))
+            return true;
+        i += length;
+    }
+    return false;
+}
+
+// Smart Mandarin typed Han text, and every runtime is on a V2 package: the
+// background updater may now delete what 1.x left in ChiaKeyUpdates\Lexicons.
+void NoteV2Typed(const ChiaKey::Runtime& runtime, const std::string& committed) {
+    static std::atomic<bool> noted{false};
+    if (noted.load() || runtime.primaryInputMethod() != "SmartMandarin" || !HasHanIdeograph(committed)) return;
+    noted = true;
+    std::string writable;
+    {
+        RuntimeHolder& holder = Holder();
+        std::lock_guard<std::mutex> lock(holder.mutex);
+        if (holder.privateFallback) return;
+        writable = holder.writablePath;
+    }
+    if (writable.empty()) return;
+    const std::wstring marker = Utf8ToWide(OVPathHelper::PathCat(writable, kV2TypedMarker));
+    HANDLE file = CreateFileW(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+}
+}  // namespace
+
 EngineResult EngineSession::handleKey(const KeyEvent& event) {
     if (!engine_) return {};
     // applying settings can rebuild the context, so never mid-composition
@@ -1273,7 +1296,10 @@ EngineResult EngineSession::handleKey(const KeyEvent& event) {
         ? engine_->selectCandidate(event.candidateIndex) : engine_->handleKey(MakeCoreKey(event));
     EngineResult result = MakeResult(engine_->snapshot(), CurrentFrontendSettings().showNotifications);
     result.handled = handled;
-    if (!result.committedText.empty()) engine_->acknowledgeCommit();
+    if (!result.committedText.empty()) {
+        NoteV2Typed(*engine_->runtime(), engine_->snapshot().committedText);
+        engine_->acknowledgeCommit();
+    }
     return result;
 }
 

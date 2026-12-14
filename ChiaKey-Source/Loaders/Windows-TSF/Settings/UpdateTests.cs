@@ -27,19 +27,6 @@ namespace ChiaKey.Settings
             try { action(); } catch (ArgumentException) { ++checks; return; }
             throw new Exception(message);
         }
-        private static string Manifest(string version, string hash, string date)
-        {
-            return new JavaScriptSerializer().Serialize(new {
-                version = version, database_schema_version = 1, generated_at = date,
-                artifacts = new[] {
-                    new { kind = "chiakey-source-db", filename = "ChiaKeySource.db", sha256 = hash,
-                        url = UpdateService.LexiconCdn + "ChiaKeySource.db" },
-                    new { kind = "checksum", filename = "SHA256SUMS", sha256 = "",
-                        url = UpdateService.LexiconRepository + version + "/SHA256SUMS" }
-                }
-            });
-        }
-
         private static int Main(string[] args)
         {
             string root = Path.Combine(args[0], "updates-test-" + Guid.NewGuid().ToString("N"));
@@ -85,7 +72,7 @@ namespace ChiaKey.Settings
                 Check(DictionaryQuery.IsWebAddress("https://tw.dictionary.search.yahoo.com/search?p=test"), "HTTPS navigation permitted");
                 foreach (string address in new[] { "file:///C:/Windows/win.ini", "javascript:alert(1)", "http://example.com", "https://user:secret@example.com", "shell:AppsFolder" })
                     Check(!DictionaryQuery.IsWebAddress(address), "unsafe dictionary navigation blocked");
-                Run(root, args[1]);
+                Run(root);
                 Console.WriteLine("Passed " + checks + " updater checks (offline).");
                 return 0;
             }
@@ -93,7 +80,7 @@ namespace ChiaKey.Settings
             finally { Directory.Delete(root, true); }
         }
 
-        private static void Run(string root, string databasePath)
+        private static void Run(string root)
         {
             TestNetworkRetry(root);
             foreach (string bad in new[] { "../escape", "..", "a\\b", "CON.db", "version.", "a:b", "a\nsecond" })
@@ -118,79 +105,18 @@ namespace ChiaKey.Settings
             Reject(delegate { UpdateService.ListedDigest(digest + "  metadata.json\n" + digest + "  metadata.json\n", "metadata.json", false); }, "duplicate optional metadata checksum accepted");
 
             string executable = Path.Combine(root, "ChiaKeySettings.exe");
-            byte[] database = File.ReadAllBytes(databasePath);
-            string dbHash = UpdateService.Hash(database);
-            string version = "9999.1.1";
-            string manifest = Manifest(version, dbHash, "2020-01-01T00:00:00Z");
-            string checksums = dbHash + "  ChiaKeySource.db\n";
-            byte[] payload = database;
             int downloads = 0;
             UpdateService service = new UpdateService(Path.Combine(root, "state"), executable, new Version("0.1.0"));
             service.Fetch = delegate(string url, long limit)
             {
                 ++downloads;
-                if (url.EndsWith("lexicon-manifest.json")) return Encoding.UTF8.GetBytes(manifest);
-                if (url.EndsWith("SHA256SUMS")) return Encoding.UTF8.GetBytes(checksums);
-                if (url.EndsWith("ChiaKeySource.db")) return payload;
                 throw new Exception("Unexpected URL: " + url);
             };
             var defaults = service.Preferences;
             Check(defaults.GetBool("AutoUpdateApp", true) && defaults.GetBool("AutoUpdateLexicon", true), "automatic updates default on independently");
             defaults.SetBool("AutoUpdateApp", false); defaults.SetBool("AutoUpdateLexicon", false); defaults.Save();
             service.AutomaticPass(); Check(downloads == 0, "disabled updater must stay offline");
-            UpdateService.ValidateDatabase(databasePath);
-            UpdateOffer offer = service.CheckLexicon();
-            Check(offer != null && offer.Version == version, "lexicon offer");
-            service.InstallLexicon(offer); // includes actual native-engine load + 你好 smoke test
-            string pointer = Path.Combine(service.Root, "Lexicons", "active.txt");
-            string firstPointer = File.ReadAllText(pointer);
-            Check(service.CurrentLexiconVersion() == version, "installed version is visible");
-            Check(service.CheckLexicon() == null, "installed lexicon is not offered again");
-            Check(service.CheckLexicon(false).Version == version, "latest lexicon remains visible when already installed");
-            int before = downloads; service.InstallLexicon(offer);
-            Check(downloads == before, "same version does not redownload");
-
-            manifest = Manifest("9999.1.2", dbHash, "2020-01-01T00:00:00Z");
-            offer = service.CheckLexicon();
-            checksums = new string('0', 64) + "  ChiaKeySource.db\n";
-            Reject(delegate { service.InstallLexicon(offer); }, "cross-origin disagreement accepted");
-            Check(File.ReadAllText(pointer) == firstPointer, "checksum-list rejection preserves pointer");
-            checksums = dbHash + "  ChiaKeySource.db\n";
-            payload = Encoding.UTF8.GetBytes("truncated download");
-            Reject(delegate { service.InstallLexicon(offer); }, "truncated database accepted");
-            Check(File.ReadAllText(pointer) == firstPointer, "hash rejection preserves pointer");
-            manifest = Manifest("9999.1.2", UpdateService.Hash(payload), "2020-01-01T00:00:00Z");
-            checksums = UpdateService.Hash(payload) + "  ChiaKeySource.db\n";
-            offer = service.CheckLexicon();
-            Reject(delegate { service.InstallLexicon(offer); }, "invalid SQLite accepted with valid hash");
-            Check(File.ReadAllText(pointer) == firstPointer, "DB rejection preserves pointer");
-            payload = database; checksums = dbHash + "  ChiaKeySource.db\n";
-            manifest = Manifest("9999.1.2", dbHash, "2020-01-01T00:00:00Z");
-            offer = service.CheckLexicon();
-            Action<string> native = service.CoreValidator;
-            service.CoreValidator = delegate { throw new InvalidDataException("fixture: core refuses database"); };
-            Reject(delegate { service.InstallLexicon(offer); }, "core rejection ignored");
-            Check(File.ReadAllText(pointer) == firstPointer, "engine rejection preserves pointer");
-            service.CoreValidator = native;
-            service.InstallLexicon(offer);
-            Check(service.CurrentLexiconVersion() == "9999.1.2", "second update activated");
-            string[] lines = File.ReadAllLines(pointer);
-            Check(lines[1] == firstPointer.Split('\n')[0], "previous version retained");
-            File.Delete(Path.Combine(service.Root, "Lexicons", "versions", lines[0], "ChiaKeySource.db"));
-            service.RecoverLexicon();
-            Check(service.CurrentLexiconVersion() == "9999.1.1", "missing current falls back to previous");
-            Check(service.CheckLexicon() != null, "failed release can be retried after rollback");
-
-            service.InstallLexicon(service.CheckLexicon());
-            string versionsRoot = Path.Combine(service.Root, "Lexicons", "versions");
-            string second = File.ReadAllLines(pointer)[0];
-            manifest = Manifest("9999.1.3", dbHash, "2020-01-01T00:00:00Z");
-            service.InstallLexicon(service.CheckLexicon());
-            lines = File.ReadAllLines(pointer);
-            Check(lines[1] == second && Directory.GetDirectories(versionsRoot).Length == 2,
-                "third update prunes versions older than current and previous");
-            Check(!Directory.Exists(Path.Combine(versionsRoot, firstPointer.Split('\n')[0])),
-                "oldest lexicon directory removed");
+            TestRetireV1Lexicon(root);
 
             string appName = "ChiaKey-Windows-0.2.0-beta.1-Setup.exe";
             byte[] appBytes = Encoding.ASCII.GetBytes("MZoffline installer fixture");
@@ -397,41 +323,19 @@ namespace ChiaKey.Settings
             promptService.AutomaticPass();
             Check(prompted.Count == 2, "a skipped app version is not asked about again");
 
-            // Automatic age gate and daily throttle; never invokes an installer.
-            int autoFetches = 0;
-            var options = service.Preferences;
-            options.SetBool("AutoUpdateApp", false); options.SetBool("AutoUpdateLexicon", true); options.Save();
-            Check(!service.Preferences.GetBool("AutoUpdateApp", true) && service.Preferences.GetBool("AutoUpdateLexicon", true), "app opt-out preserves lexicon automatic updates");
-            manifest = Manifest("9999.1.4", dbHash, DateTime.UtcNow.ToString("o"));
-            service.Fetch = delegate(string url, long limit)
-            {
-                ++autoFetches;
-                if (url.EndsWith("lexicon-manifest.json")) return Encoding.UTF8.GetBytes(manifest);
-                throw new Exception("too-new automatic update attempted to download");
-            };
-            service.AutomaticPass(); Check(autoFetches == 1, "new release waits three days");
-            service.AutomaticPass(); Check(autoFetches == 1, "automatic checks throttled for one day");
-            Check(File.ReadAllText(Path.Combine(service.Root, "status.txt")).Contains("三天"), "age gate status persisted");
         }
 
         private static void TestNetworkRetry(string root)
         {
-            // Cover each channel failing alone and both failing during login.
-            for (int failures = 1; failures <= 3; ++failures)
+            // the app channel is the only one left here: the lexicon is LexiconPackageTool's
             {
-                bool failLexicon = (failures & 1) != 0, failApp = (failures & 2) != 0;
+                bool failApp = true;
                 int requests = 0;
-                var service = new UpdateService(Path.Combine(root, "network-retry-" + failures),
+                var service = new UpdateService(Path.Combine(root, "network-retry"),
                     Path.Combine(root, "ChiaKeySettings.exe"), new Version("0.1.0"));
-                string manifest = Manifest("9999.1.1", new string('a', 64), DateTime.UtcNow.ToString("o"));
                 service.Fetch = delegate(string url, long limit)
                 {
                     ++requests;
-                    if (url.EndsWith("lexicon-manifest.json"))
-                    {
-                        if (failLexicon) throw new WebException("fixture lexicon offline");
-                        return Encoding.UTF8.GetBytes(manifest);
-                    }
                     if (url == UpdateService.AppCdn + "appcast.json") throw new WebException("fixture CDN offline");
                     if (url.StartsWith("https://api.github.com/"))
                     {
@@ -451,7 +355,7 @@ namespace ChiaKey.Settings
                 service.AutomaticPass();
                 Check(requests > before && File.ReadAllText(stamp) == expired,
                     "failed retry preserves an expired daily timestamp");
-                failLexicon = false; failApp = false;
+                failApp = false;
                 before = requests;
                 service.AutomaticPass();
                 Check(requests > before && File.ReadAllText(stamp) != expired,
@@ -460,6 +364,33 @@ namespace ChiaKey.Settings
                 service.AutomaticPass();
                 Check(requests == before, "successful retry restores daily throttling");
             }
+        }
+
+        private static void TestRetireV1Lexicon(string root)
+        {
+            string appData = Path.Combine(root, "retire-v1");
+            var service = new UpdateService(Path.Combine(appData, "ChiaKeyUpdates"),
+                Path.Combine(root, "ChiaKeySettings.exe"), new Version("2.0.0"));
+            string lexicons = Path.Combine(service.Root, "Lexicons");
+            string version = Path.Combine(lexicons, "versions", "2026.12.1-abc");
+            Directory.CreateDirectory(version);
+            File.WriteAllText(Path.Combine(version, "ChiaKeySource.db"), "v1");
+            File.WriteAllText(Path.Combine(lexicons, "active.txt"), "2026.12.1-abc\n\n");
+            string package = Path.Combine(service.Root, "LexiconV2");
+            Directory.CreateDirectory(package);
+
+            service.RetireV1Lexicon();
+            Check(Directory.Exists(lexicons), "V1 lexicon kept until V2 has typed");
+
+            Directory.CreateDirectory(Path.GetDirectoryName(service.V2TypedMarker));
+            File.WriteAllText(service.V2TypedMarker, "");
+            using (new FileStream(Path.Combine(version, "ChiaKeySource.db"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                service.RetireV1Lexicon();
+            Check(File.Exists(Path.Combine(version, "ChiaKeySource.db")), "a database a 1.x DLL holds open survives");
+
+            service.RetireV1Lexicon();
+            Check(!Directory.Exists(lexicons), "V1 lexicon removed once V2 has typed");
+            Check(Directory.Exists(package), "the V2 packages stay");
         }
     }
 }

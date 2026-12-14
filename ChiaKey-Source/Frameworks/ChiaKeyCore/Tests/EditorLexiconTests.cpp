@@ -1,5 +1,6 @@
 // Which lexicon a phrase editor ends up reading: an installed package when it
-// is usable, a V1 database otherwise, and never a write into the package.
+// is usable, the bundled package otherwise, never a V1 database, and never a
+// write into the package.
 //
 //   EditorLexiconTests <scratch directory>
 #include <sqlite3.h>
@@ -95,27 +96,35 @@ int main(int argc, char** argv) {
   LexiconPackageFixture::RemoveAll(base);
   fs::create_directories(base);
   const string root = (base / "LexiconV2").u8string();
-  const string v1 = (base / "ChiaKeySource.db").u8string();
   const string missing = (base / "absent.db").u8string();
-  const vector<string> chain = {missing, v1};
-
-  CHECK(!EditorLexicon::Open(root, chain));
-
-  // as loose as the editors' own fixtures: unigrams and nothing else
-  WriteDatabase(v1,
-                "CREATE TABLE unigrams (qstring, current, probability, backoff);"
-                "INSERT INTO unigrams VALUES ('a', 'v1', -2.0, 0.0);"
-                "INSERT INTO unigrams VALUES ('b', 'v1b', -3.0, 0.0);");
-  {
-    std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open(root, chain);
-    CHECK(lexicon && !lexicon->isPackage() && lexicon->path() == v1);
-    CHECK(lexicon && TextOf(lexicon->connection(), "a") == "v1");
-    // V1 keeps its own scale: the 99th percentile, here the best word
-    CHECK(lexicon && Manjusri::UserPhrasePriorProbability(
-                         lexicon->connection(), "unigrams") == -2.0);
-  }
 
   string error;
+  // the package an app ships, installed elsewhere only to get its files
+  const string bundled = LexiconPackageFixture::Install(
+      (base / "Bundled").u8string(),
+      "INSERT INTO unigrams VALUES ('a', 'bundled', -2.0, 0.0);", &error);
+  if (bundled.empty()) {
+    std::cerr << "FAIL: bundled fixture package: " << error << std::endl;
+    return 1;
+  }
+
+  CHECK(!EditorLexicon::Open(root, ""));
+  CHECK(!EditorLexicon::Open(root, missing));
+  {
+    std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open(root, bundled);
+    CHECK(lexicon && !lexicon->isPackage() && lexicon->path() == bundled);
+    CHECK(lexicon && TextOf(lexicon->connection(), "a") == "bundled");
+  }
+
+  // A V1 lexicon is refused, as the engine refuses it.
+  {
+    const string v1 = (base / "ChiaKeySource.db").u8string();
+    WriteDatabase(v1,
+                  "CREATE TABLE unigrams (qstring, current, probability, backoff);"
+                  "INSERT INTO unigrams VALUES ('a', 'v1', -2.0, 0.0);");
+    CHECK(!EditorLexicon::Open(root, v1));
+  }
+
   const string packaged = LexiconPackageFixture::Install(
       root, "INSERT INTO unigrams VALUES ('a', 'v2', -4.0, -0.5);", &error);
   if (packaged.empty()) {
@@ -127,7 +136,7 @@ int main(int argc, char** argv) {
   const std::map<string, string> before = Snapshot(root);
 
   {
-    std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open(root, chain);
+    std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open(root, bundled);
     CHECK(lexicon && lexicon->isPackage() && lexicon->path() == packaged);
     CHECK(lexicon && TextOf(lexicon->connection(), "a") == "v2");
     // what every writer stores while a package is in use
@@ -142,19 +151,8 @@ int main(int argc, char** argv) {
 
   // an empty root is "no package", not an error
   {
-    std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open("", chain);
-    CHECK(lexicon && lexicon->path() == v1);
-  }
-
-  // The engine refuses a V2 lexicon.db met on the V1 chain, so the editor
-  // must not read from one either.
-  {
-    const string stray = (base / "stray.db").u8string();
-    CHECK(WriteAll(stray, ReadAll(packaged)));
-    CHECK(!EditorLexicon::Open("", vector<string>(1, stray)));
-    std::unique_ptr<EditorLexicon> lexicon =
-        EditorLexicon::Open("", vector<string>{stray, v1});
-    CHECK(lexicon && lexicon->path() == v1);
+    std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open("", bundled);
+    CHECK(lexicon && lexicon->path() == bundled);
   }
 
   const string goodStore = ReadAll(store);
@@ -165,19 +163,19 @@ int main(int argc, char** argv) {
     string damaged = goodStore;
     damaged[8] ^= 0x01;
     CHECK(WriteAll(store, damaged));
-    std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open(root, chain);
-    CHECK(lexicon && !lexicon->isPackage() && lexicon->path() == v1);
+    std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open(root, bundled);
+    CHECK(lexicon && !lexicon->isPackage() && lexicon->path() == bundled);
     CHECK(!InUse(package));
-    CHECK(!EditorLexicon::Open(root, vector<string>(1, missing)));
+    CHECK(!EditorLexicon::Open(root, missing));
   }
   {
     fs::remove(fs::u8path(store));
-    std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open(root, chain);
-    CHECK(lexicon && !lexicon->isPackage() && lexicon->path() == v1);
+    std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open(root, bundled);
+    CHECK(lexicon && !lexicon->isPackage() && lexicon->path() == bundled);
   }
   {
     CHECK(WriteAll(store, goodStore));
-    std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open(root, chain);
+    std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open(root, bundled);
     CHECK(lexicon && lexicon->isPackage());
   }
   // a lexicon.db that lost a table the engine requires
@@ -188,8 +186,8 @@ int main(int argc, char** argv) {
     CHECK(sqlite3_exec(db, "DROP TABLE parameters", 0, 0, 0) == SQLITE_OK);
     sqlite3_close(db);
     {
-      std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open(root, chain);
-      CHECK(lexicon && !lexicon->isPackage() && lexicon->path() == v1);
+      std::unique_ptr<EditorLexicon> lexicon = EditorLexicon::Open(root, bundled);
+      CHECK(lexicon && !lexicon->isPackage() && lexicon->path() == bundled);
     }
     CHECK(WriteAll(packaged, goodDatabase));
   }

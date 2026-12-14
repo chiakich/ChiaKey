@@ -336,16 +336,27 @@ V1 的「降級模式」（缺表時建立空表）對 V2 詞庫不啟動。
 
 ### 載入與退回
 
-兩個平台規則相同：有可用的 V2 套件就用，否則照原本的順序使用 V1 詞庫。
+兩個平台規則相同：有可用的已安裝套件就用，否則用 app 內附的套件；2.0 起不再載入 V1 詞庫。
 「可用」指 `ActivePackage::Open` 成功、`lexicon.db` 具備 V2 必要資料表、
-`bigrams.ckb` 開得起來且 `pairing_id` 相符。任何一項不成立都退回 V1，
-不會讓使用者停在沒有詞庫的狀態。套件通過檢查但引擎仍起不來時，
-共用核心會不帶套件再試一次。V2 的 `lexicon.db` 只能經由套件載入：
-放在 V1 的詞庫路徑上會被拒絕，因為旁邊沒有可配對的 `bigrams.ckb`。引擎在使用期間持有 `ActivePackage`（也就是共享鎖），
-並且比資料庫連線晚釋放。
+`bigrams.ckb` 開得起來且 `pairing_id` 相符。內附套件（macOS
+`ChiaKey.app/Contents/Resources/LexiconV2/`，Windows `{app}\{版本}\LexiconV2\`）
+跟著 app 一起簽章，以唯讀開啟、不取鎖，但檢查項目相同。兩者都不可用時
+Smart Mandarin 沒有詞庫，這只會發生在 app 本身損毀時。套件通過檢查但引擎仍起不來時，
+共用核心會不帶已安裝套件再試一次，也就是改用內附套件。
+`RuntimePaths::lexiconDatabasePath` 是內附套件的 `lexicon.db`；放 V1 詞庫會被拒絕。
+引擎在使用期間持有 `ActivePackage`（也就是共享鎖），並且比資料庫連線晚釋放。
 
-- macOS：`OpenVanillaLoader.mm` 的 `createDatabaseServices`。使用套件時仍會試開 V1
-  的外部詞庫，讓 V1 的回退與清理流程照常運作；顯示的版本取自 manifest。
+### 清掉 1.x 留下的 V1 詞庫
+
+從 1.x 升上來的使用者，`Application Support/ChiaKey/Lexicons/` 還留著 V1 詞庫（約 50 MB）。
+2.0 確認 V2 真的能用之後才刪：同一個行程裡，Smart Mandarin 在 V2 詞庫（已安裝或內附）上
+送出含有漢字的文字，才在背景刪除整個 `Lexicons/` 並清掉 V1 更新器的設定值。
+每個行程只試一次。只要這台電腦上還有 2.0 以前的 ChiaKey（安裝在使用者或系統的
+Input Methods 目錄，或正在執行），就保留不刪：它還在讀那個目錄，
+刪掉正在使用的 SQLite 檔會讓它停止組字。版本讀 `CFBundleVersion`，讀不到就當作 1.x。
+
+- macOS：`OpenVanillaLoader.mm` 的 `createDatabaseServices`；顯示的版本取自 manifest。
+  清除 V1 詞庫在 `CVApplicationController` 的 `smartMandarinDidCommitText:`。
   開啟前記下 `CurrentPackageState`；之後在輸入 session 啟用時，以及收到分散式通知
   `org.chiakey.inputmethod.LexiconPackageDidChange` 時比對。有變動時不立刻 reload：
   reload 期間按鍵會以原始英數送進應用程式，所以要等到沒有未送出的組字、且鍵盤
@@ -358,8 +369,7 @@ V1 的「降級模式」（缺表時建立空表）對 V2 詞庫不啟動。
 - 片語編輯器（macOS 的片語編輯器與偏好設定、Windows 設定程式）：同一條規則，集中在
   `ChiaKeyCore/EditorLexicon.h`，以唯讀連線開啟，共享鎖只在連線開著時持有。
   macOS 的 `PEUserPhraseStore` 在編輯階段結束時關閉詞庫，偏好設定因此不會長期佔住套件。
-  編輯器只要求 V1 詞庫有 `unigrams` 表（比引擎寬鬆，沿用原本行為），
-  但會跳過放在 V1 路徑上的 V2 `lexicon.db`。測試為 `Scripts/test-editor-lexicon.sh`
+  編輯器退回的內附套件與引擎相同，不讀 V1 詞庫。測試為 `Scripts/test-editor-lexicon.sh`
   與 CTest `chiakey_editor_lexicon`；Windows 這段尚未編譯。
 
 任何一步失敗都不得改動 `current.json`，並清掉 `staging/`。
@@ -417,8 +427,7 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
      每小時執行一次附帶的 `LexiconPackageTool.exe`，參數相同。
    - 兩者都傳 `--app-version`；使用者關掉詞庫自動更新時改跑 `install-bundled`，不連網。
    - 節流狀態在 `LexiconV2/update-state/`，所以同一使用者的正式版與開發版合起來一天一次。
-   - 附帶 V2 套件的版本（工具存在即是）不再執行 V1 詞庫的更新、回退與清理，
-     不寫 `Lexicons/`：那個目錄留給共用同一個 Application Support 的 V1 版本。
+   - 2.0 不再有 V1 詞庫的更新、回退與清理；`Lexicons/` 只在上一節的條件下整個刪除。
    probe 執行器已有（`ChiaKeyCore/LexiconProbes.h` 的
    `CreateEngineProbeRunner`）：以 `RuntimePaths::stagedPackageLexiconPath` 讓真引擎
    直接載入 staging 中的套件，逐筆輸入 `keys` 並比對組字結果；沒有任何 probe 的

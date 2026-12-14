@@ -31,7 +31,7 @@ class UserPhraseStore {
  public:
   // writablePath is the Runtime's; the lexicon is read for default readings.
   // As in RuntimePaths, a usable package under lexiconPackageRoot (may be
-  // empty) is read instead of lexiconDatabasePath.
+  // empty) is read instead of lexiconDatabasePath, the bundled package's.
   static std::unique_ptr<UserPhraseStore> Open(const std::string& writablePath,
                                                const std::string& lexiconDatabasePath,
                                                const std::string& lexiconPackageRoot,

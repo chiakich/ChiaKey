@@ -4,8 +4,6 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT="${ROOT_DIR}/ChiaKey-Source/Takao.xcodeproj"
 DATA_TABLES_DIR="${ROOT_DIR}/ChiaKey-Source/DataTables"
-DATABASES_DIR="${ROOT_DIR}/ChiaKey-Source/Distributions/Takao/CookedDatabase"
-SMART_MANDARIN_DB="${DATABASES_DIR}/ChiaKeySource.db"
 LICENSE_FILE="${ROOT_DIR}/LICENSE"
 COPYING_FILE="${ROOT_DIR}/ChiaKey-Source/COPYING"
 ACKNOWLEDGEMENTS_FILE="${ROOT_DIR}/ChiaKey-Source/ACKNOWLEDGEMENTS"
@@ -14,9 +12,6 @@ UNITTEST_COPYING_FILE="${ROOT_DIR}/ChiaKey-Source/ExternalLibraries/UnitTest++/C
 EXPAT_COPYING_FILE="${ROOT_DIR}/ChiaKey-Source/ExternalLibraries/expat/COPYING"
 ZLIB_README_FILE="${ROOT_DIR}/ChiaKey-Source/ExternalLibraries/zlib/README"
 OPENCC_LICENSE_FILE="${ROOT_DIR}/ChiaKey-Source/ModulePackages/OVOFHanConvert/OpenCC/LICENSE"
-LEXICON_INSTALL_SCRIPT="${ROOT_DIR}/Scripts/install-lexicon-release.sh"
-LOCAL_LEXICON_BUNDLE_SCRIPT="${ROOT_DIR}/Scripts/bundle-local-lexicon.sh"
-ACTIVE_LEXICON_DB="${HOME}/Library/Application Support/ChiaKey/Lexicons/active/ChiaKeySource.db"
 USER_SUPPORT_DIR="${HOME}/Library/Application Support/ChiaKey"
 USER_PREFERENCES_DIR="${HOME}/Library/Preferences"
 SCHEME="Takao-All"
@@ -44,9 +39,9 @@ INSTALL_DIR="${HOME}/Library/Input Methods"
 SKIP_BUILD=0
 DRY_RUN=0
 OPEN_SETTINGS=0
-UPDATE_LEXICON=0
-BUNDLE_LOCAL_LEXICON=0
-LOCAL_LEXICON_DB="${ACTIVE_LEXICON_DB}"
+LEXICON_V2_FROM=""
+# the pinned package is ~170 MB; fetched once per pin, not per install
+LEXICON_V2_CACHE="${HOME}/Library/Caches/ChiaKeyDevInstall/LexiconV2"
 RESET_USER_STATE=0
 
 usage() {
@@ -63,9 +58,9 @@ Options:
   --configuration Debug|Release  Build configuration. Default: ${CONFIGURATION}
   --derived-data-path PATH       DerivedData path. Default: ${DERIVED_DATA_PATH}
   --skip-build                   Reinstall the existing build product.
-  --update-lexicon               Install the latest lexicon release after app install.
-  --bundle-local-lexicon         Bundle the active local lexicon into the dev app.
-  --local-lexicon PATH           Bundle this local ChiaKeySource.db into the dev app.
+  --lexicon-v2-from DIR          Bundle the pinned V2 package from DIR instead
+                                 of fetching it with gh (cached in
+                                 ${LEXICON_V2_CACHE}).
   --reset-user-state             Clear ChiaKey prefs, user DBs, and lexicon DBs before install.
   --dry-run                      Print commands without changing the system.
   --open-settings                Open Keyboard settings after install.
@@ -224,38 +219,24 @@ copy_legal_notices() {
   run /bin/cp "${OPENCC_LICENSE_FILE}" "${external_dir}/OpenCC/LICENSE"
 }
 
-run_bundle_local_lexicon() {
-  local args=(
-    "${LOCAL_LEXICON_BUNDLE_SCRIPT}"
-    --app "${BUILT_APP}"
-    --source "${LOCAL_LEXICON_DB}"
-    --suppress-signing-note
-  )
-
-  if [[ "${DRY_RUN}" == "1" ]]; then
-    args+=(--dry-run)
+# The release app carries the pinned package as its fallback lexicon; so does
+# this one, or a dev install with nothing installed would have no lexicon.
+bundle_lexicon_v2() {
+  local from="${LEXICON_V2_FROM}"
+  if [[ -z "${from}" ]]; then
+    # shellcheck source=/dev/null
+    source "${ROOT_DIR}/Packaging/LexiconV2/bundled-package.env"
+    # keyed by the pinned manifest too, so a redrafted tag is fetched again
+    from="${LEXICON_V2_CACHE}/${LEXICON_V2_TAG}-${LEXICON_V2_MANIFEST_SHA256:0:16}"
+    if [[ "${DRY_RUN}" != "1" && ! -f "${from}/.complete" ]]; then
+      run /bin/rm -rf "${from}"
+      run /bin/mkdir -p "${from}"
+      run gh release download "${LEXICON_V2_TAG}" -R "${LEXICON_V2_REPO}" -D "${from}" \
+        -p manifest.json -p manifest.json.sig -p lexicon.db -p bigrams.ckb
+      run /usr/bin/touch "${from}/.complete"
+    fi
   fi
-
-  print_command "${args[@]}"
-  "${args[@]}"
-}
-
-require_lexicon_database_source() {
-  if [[ "${DRY_RUN}" == "1" || -f "${SMART_MANDARIN_DB}" || "${BUNDLE_LOCAL_LEXICON}" == "1" ]]; then
-    return
-  fi
-
-  cat >&2 <<EOF
-Bundled fallback lexicon database not found:
-  ${SMART_MANDARIN_DB}
-
-This app repo no longer rebuilds ChiaKeySource.db from raw DataSource files.
-Use a database produced by the lexicon repo or release pipeline, then either:
-  - place it at the path above, or
-  - rerun with --bundle-local-lexicon to use the active local lexicon, or
-  - rerun with --local-lexicon /path/to/ChiaKeySource.db
-EOF
-  exit 1
+  run "${ROOT_DIR}/Scripts/bundle-lexicon-v2.sh" --app "${BUILT_APP}" --from "${from}"
 }
 
 require_value() {
@@ -284,18 +265,9 @@ while [[ $# -gt 0 ]]; do
       SKIP_BUILD=1
       shift
       ;;
-    --update-lexicon)
-      UPDATE_LEXICON=1
-      shift
-      ;;
-    --bundle-local-lexicon)
-      BUNDLE_LOCAL_LEXICON=1
-      shift
-      ;;
-    --local-lexicon)
+    --lexicon-v2-from)
       require_value "$1" "${2:-}"
-      BUNDLE_LOCAL_LEXICON=1
-      LOCAL_LEXICON_DB="$2"
+      LEXICON_V2_FROM="$2"
       shift 2
       ;;
     --reset-user-state)
@@ -390,30 +362,11 @@ run /bin/mkdir -p "${BUILT_RESOURCES}"
 run /bin/rm -rf "${BUILT_RESOURCES}/DataTables"
 run /usr/bin/ditto "${DATA_TABLES_DIR}" "${BUILT_RESOURCES}/DataTables"
 
-require_lexicon_database_source
-
-if [[ "${DRY_RUN}" == "1" || -f "${SMART_MANDARIN_DB}" ]]; then
-  run /bin/mkdir -p "${BUILT_RESOURCES}/Databases"
-  run /usr/bin/ditto "${DATABASES_DIR}" "${BUILT_RESOURCES}/Databases"
-  if [[ "${DRY_RUN}" == "1" || -f "${BUILT_RESOURCES}/Databases/ChiaKeySource.db" ]]; then
-    run /bin/rm -f "${BUILT_RESOURCES}/Databases/KeyKeySource.db"
-  fi
-fi
-
-if [[ "${DRY_RUN}" == "1" || -f "${LEXICON_INSTALL_SCRIPT}" ]]; then
-  run /bin/mkdir -p "${BUILT_RESOURCES}/Scripts"
-  run /bin/cp "${LEXICON_INSTALL_SCRIPT}" "${BUILT_RESOURCES}/Scripts/install-lexicon-release.sh"
-fi
+# a reused build product may still carry a V1 database from an older run
+run /bin/rm -rf "${BUILT_RESOURCES}/Databases" "${BUILT_RESOURCES}/Scripts/install-lexicon-release.sh"
 
 copy_legal_notices
-
-if [[ "${UPDATE_LEXICON}" == "1" && "${BUNDLE_LOCAL_LEXICON}" == "1" ]]; then
-  run "${LEXICON_INSTALL_SCRIPT}" --skip-current
-fi
-
-if [[ "${BUNDLE_LOCAL_LEXICON}" == "1" ]]; then
-  run_bundle_local_lexicon
-fi
+bundle_lexicon_v2
 
 if [[ "${RESET_USER_STATE}" == "1" ]]; then
   run_allow_fail /usr/bin/pkill -f "${DEV_APP_NAME}/Contents/MacOS/${PROCESS_NAME}"
@@ -485,10 +438,6 @@ run "${INSTALL_APP}/Contents/MacOS/${PROCESS_NAME}" install --wait-for-approval
 MODE_ENABLED=1
 if [[ "${DRY_RUN}" != "1" ]] && ! "${INSTALL_APP}/Contents/MacOS/${PROCESS_NAME}" check-enabled "${DEV_BUNDLE_ID}.Hant"; then
   MODE_ENABLED=0
-fi
-
-if [[ "${UPDATE_LEXICON}" == "1" && "${BUNDLE_LOCAL_LEXICON}" != "1" ]]; then
-  run "${LEXICON_INSTALL_SCRIPT}" --skip-current
 fi
 
 if [[ "${OPEN_SETTINGS}" == "1" ]]; then

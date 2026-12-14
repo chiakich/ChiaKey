@@ -1375,17 +1375,6 @@
                                     <action selector="checkLexiconUpdateNow:" target="695" id="719"/>
                                 </connections>
                             </button>
-                            <button hidden="YES" imageHugsTitle="YES" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="lexiconInstallButton">
-                                <rect key="frame" x="286" y="36" width="140" height="28"/>
-                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                                <buttonCell key="cell" type="push" title="Download &amp; Install" bezelStyle="rounded" alignment="center" controlSize="small" borderStyle="border" inset="2" id="lexiconInstallButtonCell">
-                                    <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
-                                    <font key="font" metaFont="smallSystem"/>
-                                </buttonCell>
-                                <connections>
-                                    <action selector="installLexiconUpdate:" target="695" id="lexiconInstallAction"/>
-                                </connections>
-                            </button>
                             <progressIndicator hidden="YES" wantsLayer="YES" horizontalHuggingPriority="750" verticalHuggingPriority="750" fixedFrame="YES" minValue="16" maxValue="100" doubleValue="16" bezeled="NO" indeterminate="YES" controlSize="small" style="spinning" translatesAutoresizingMaskIntoConstraints="NO" id="lexiconProgressIndicator">
                                 <rect key="frame" x="262" y="72" width="16" height="16"/>
                                 <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
@@ -1693,7 +1682,6 @@
                 <outlet property="_lexiconAutoUpdateCheckBox" destination="lexiconAutoUpdateCheckbox" id="lexiconAutoUpdateOutlet"/>
                 <outlet property="_lexiconCheckButton" destination="537" id="lexiconCheckButtonOutlet"/>
                 <outlet property="_lexiconCurrentVersionTextField" destination="607" id="874"/>
-                <outlet property="_lexiconInstallButton" destination="lexiconInstallButton" id="lexiconInstallButtonOutlet"/>
                 <outlet property="_lexiconLatestCheckTextField" destination="611" id="875"/>
                 <outlet property="_lexiconLatestVersionTextField" destination="533" id="876"/>
                 <outlet property="_lexiconProgressIndicator" destination="lexiconProgressIndicator" id="lexiconProgressIndicatorOutlet"/>

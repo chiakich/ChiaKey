@@ -28,62 +28,13 @@ NSString *CVLoaderUpdateCannedMessagesNotification =
     @"CVLoaderUpdateCannedMessagesNotification";
 NSString *OVLBootDidFinishNotification = @"OVLBootDidFinishNotification";
 
-static const char *kChiaKeySourceDatabaseFile = "ChiaKeySource.db";
-static const char *kLegacyKeyKeySourceDatabaseFile = "KeyKeySource.db";
 static const char *kDefaultPrimaryInputMethod = "SmartMandarin";
 static const char *kLegacyDefaultPrimaryInputMethod =
     OVIMSMARTMANDARIN_IDENTIFIER;
 static const char *kUserSelectedInputMethodConfigKey =
     "UserSelectedInputMethod";
-static NSString *const kChiaKeySourceDatabaseArtifactKind =
-    @"chiakey-source-db";
-static NSString *const kChiaKeySourceDatabaseArtifactFilename =
-    @"ChiaKeySource.db";
-
-string FetchDatabaseVersionInfo(OVSQLiteConnection *connection,
-                                const string &dbAndTableName) {
-  string result;
-  OVSQLiteStatementRef statement = connection->prepare(
-      "SELECT value FROM %s WHERE KEY = %Q", dbAndTableName.c_str(), "version");
-
-  if (statement) {
-    if (statement->step() == SQLITE_ROW) {
-      result = statement->textOfColumn(0);
-      while (statement->step() == SQLITE_ROW)
-        ;
-    }
-  }
-
-  return result;
-}
-
-static bool ValidateChiaKeySourceDatabaseAndLog(OVSQLiteConnection *connection,
-                                               const string &databaseFile) {
-  string missingTable;
-  if (ValidateChiaKeySourceDatabase(connection, &missingTable)) return true;
-
-  NSLog(@"Rejected ChiaKeySource database %s: %s", databaseFile.c_str(),
-        missingTable.empty() ? "could not be opened"
-                             : ("missing table " + missingTable).c_str());
-  return false;
-}
-
-static OVSQLiteDatabaseService *CreateValidatedChiaKeySourceDatabaseService(
-    const string &databaseFile) {
-  if (!OVPathHelper::PathExists(databaseFile)) return 0;
-
-  OVSQLiteDatabaseService *service = OVSQLiteDatabaseService::Create(databaseFile);
-  if (!service ||
-      !ValidateChiaKeySourceDatabaseAndLog(service->connection(), databaseFile)) {
-    if (service) delete service;
-    return 0;
-  }
-
-  return service;
-}
-
 // Null when no V2 package is installed or the installed one is unusable; the
-// caller then carries on with the V1 lexicons.
+// caller then falls back to the bundled package.
 static OVSQLiteDatabaseService *CreateLexiconPackageDatabaseService(
     const string &root, ChiaKey::LexiconV2::ActivePackage **package) {
   using namespace ChiaKey::LexiconV2;
@@ -111,6 +62,46 @@ static OVSQLiteDatabaseService *CreateLexiconPackageDatabaseService(
         why.c_str());
   if (service) delete service;
   return 0;
+}
+
+// The package shipped inside the app: read-only and signed with the app, so
+// it takes no lock; checked on the same counts as an installed one.
+static OVSQLiteDatabaseService *CreateBundledPackageDatabaseService(
+    const string &directory) {
+  const string lexicon = OVPathHelper::PathCat(directory, "lexicon.db");
+  if (!OVPathHelper::PathExists(lexicon)) return 0;
+  OVSQLiteDatabaseService *service = OVSQLiteDatabaseService::Create(lexicon);
+  string why = "not a V2 lexicon";
+  string missingTable;
+  if (service && !ValidateChiaKeyPackageDatabase(service->connection(),
+                                                 &missingTable))
+    why = "missing table " + missingTable;
+  else if (service &&
+           Manjusri::CheckPairedBigramStore(service->connection()->connection(),
+                                            lexicon, &why)) {
+    Manjusri::ProtectLexiconFromWrites(service->connection()->connection());
+    return service;
+  }
+  NSLog(@"Cannot use the bundled lexicon package %s: %s", directory.c_str(),
+        why.c_str());
+  if (service) delete service;
+  return 0;
+}
+
+static NSString *BundledPackageVersion(const string &directory) {
+  NSData *data = [NSData
+      dataWithContentsOfFile:[NSString stringWithUTF8String:
+                                           OVPathHelper::PathCat(directory,
+                                                                 "manifest.json")
+                                               .c_str()]];
+  id manifest = data ? [NSJSONSerialization JSONObjectWithData:data
+                                                       options:0
+                                                         error:NULL]
+                     : nil;
+  id version = [manifest isKindOfClass:[NSDictionary class]]
+                   ? [manifest objectForKey:@"version"]
+                   : nil;
+  return [version isKindOfClass:[NSString class]] ? version : nil;
 }
 
 static void EnsureInitialPrimaryInputMethod(PVLoaderPolicy *loaderPolicy) {
@@ -151,54 +142,6 @@ static void HealDefaultPrimaryInputMethodIfNeeded(PVLoader *loader) {
   loader->setPrimaryInputMethod(kDefaultPrimaryInputMethod);
   loader->syncSandwichConfig();
 }
-
-static NSDictionary *JSONDictionaryAtPath(NSString *path) {
-  NSData *data = [NSData dataWithContentsOfFile:path];
-  if (!data) return nil;
-
-  id object = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-  if (![object isKindOfClass:[NSDictionary class]]) return nil;
-
-  return object;
-}
-
-static NSDictionary *DatabaseArtifactFromManifest(NSDictionary *manifest) {
-  NSArray *artifacts = [manifest objectForKey:@"artifacts"];
-  if (![artifacts isKindOfClass:[NSArray class]]) return nil;
-
-  for (id artifact in artifacts) {
-    if (![artifact isKindOfClass:[NSDictionary class]]) continue;
-    if (![[artifact objectForKey:@"kind"]
-            isEqualToString:kChiaKeySourceDatabaseArtifactKind])
-      continue;
-    if (![[artifact objectForKey:@"filename"]
-            isEqualToString:kChiaKeySourceDatabaseArtifactFilename])
-      continue;
-    return artifact;
-  }
-
-  return nil;
-}
-
-static NSString *FormattedLexiconVersionFromManifestAtPath(NSString *path) {
-  NSDictionary *manifest = JSONDictionaryAtPath(path);
-  NSString *version = [manifest objectForKey:@"version"];
-  if (![version isKindOfClass:[NSString class]] || ![version length])
-    return nil;
-
-  NSDictionary *databaseArtifact = DatabaseArtifactFromManifest(manifest);
-  NSString *sha256 = [databaseArtifact objectForKey:@"sha256"];
-  if (![sha256 isKindOfClass:[NSString class]] || [sha256 length] < 8)
-    return nil;
-
-  return [NSString stringWithFormat:@"%@ (%@)", version,
-                                    [sha256 substringToIndex:8]];
-}
-
-#ifdef OVLOADER_USE_SQLITE_CRYPTO
-void InitSQLiteCrypto(sqlite3 *db);
-string FetchSQLiteCERODKey(const string &filename);
-#endif
 
 OpenVanillaLoader *OVLSharedInstance = nil;
 NSLock *OVLSharedLock = nil;
@@ -367,8 +310,7 @@ using namespace OpenVanilla;
 }
 - (void)createDatabaseServices {
   _userPersistence->setDefaultDatabaseConnection(0, "");
-  _activeUserLexiconLoaded = NO;
-  _activeUserLexiconFailed = NO;
+  _lexiconIsV2 = NO;
 
   if (_CINDatabaseService) {
     delete _CINDatabaseService;
@@ -388,57 +330,14 @@ using namespace OpenVanilla;
 
   string resourcePath = [[[NSBundle mainBundle] resourcePath] UTF8String];
   string cinPath = OVPathHelper::PathCat(resourcePath, "DataTables");
-  string dbPath = OVPathHelper::PathCat(resourcePath, "Databases");
   string userDataPath = OVDirectoryHelper::UserApplicationSupportDataDirectory(
       _loaderPolicy->loaderName());
   string userTablePath = OVPathHelper::PathCat(userDataPath, "DataTables");
-  string userLexiconPath = OVPathHelper::PathCat(
-      OVPathHelper::PathCat(userDataPath, "Lexicons"), "active");
-  string userChiaKeySourceDBFile =
-      OVPathHelper::PathCat(userLexiconPath, kChiaKeySourceDatabaseFile);
-  string legacyUserKeyKeySourceDBFile =
-      OVPathHelper::PathCat(userLexiconPath, kLegacyKeyKeySourceDatabaseFile);
+  string bundledPackagePath = OVPathHelper::PathCat(resourcePath, "LexiconV2");
 
-  NSString *libAppSupportPath = [NSSearchPathForDirectoriesInDomains(
-      NSApplicationSupportDirectory, NSLocalDomainMask, YES) objectAtIndex:0];
-
-  string libAppSupportLoaderPath = OVPathHelper::PathCat(
-      [libAppSupportPath UTF8String], _loaderPolicy -> loaderName());
-  string libAppSupportDBPath =
-      OVPathHelper::PathCat(libAppSupportLoaderPath, "Databases");
-  string supplementDBFile =
-      OVPathHelper::PathCat(libAppSupportDBPath, "Supplement.db");
-
-  string supplementDBVersion;
-  string mainDBVersion;
-  string bundledChiaKeyDBFile =
-      OVPathHelper::PathCat(dbPath, kChiaKeySourceDatabaseFile);
-  string legacyBundledKeyKeyDBFile =
-      OVPathHelper::PathCat(dbPath, kLegacyKeyKeySourceDatabaseFile);
-
-#ifdef OPENVANILLA_CEROD_DATABASE_FILE
-  string dbFile = OVPathHelper::PathCat(
-      dbPath, [OPENVANILLA_CEROD_DATABASE_FILE UTF8String]);
-#else
-  string dbFile =
-      OVPathHelper::PathCat(dbPath, _loaderPolicy->defaultDatabaseFileName());
-#endif
-
-  // NSLog(@"cin path = %s", cinPath.c_str());
   _CINDatabaseService = new OVCINDatabaseService(cinPath, "*.cin", "", 0);
-  if (_CINDatabaseService) {
-    if (OVDirectoryHelper::CheckDirectory(userTablePath)) {
-      // NSLog(@"user cin path = %s", userTablePath.c_str());
-      _CINDatabaseService->addDirectory(userTablePath, "*.cin", "", 0);
-    }
-
-    // NSLog(@"tables available = %d", _CINDatabaseService->tables().size());
-  }
-
-  // NSLog(@"db file = %s", dbFile.c_str());
-
-  OVSQLiteConnection *dbc = 0;
-  string selectedDBFile;
+  if (_CINDatabaseService && OVDirectoryHelper::CheckDirectory(userTablePath))
+    _CINDatabaseService->addDirectory(userTablePath, "*.cin", "", 0);
 
   string packageRoot = OVPathHelper::PathCat(userDataPath, "LexiconV2");
   // read before the package opens: a switch in between then shows up as a change
@@ -450,169 +349,26 @@ using namespace OpenVanilla;
   _lexiconPackageState =
       [[NSString alloc] initWithUTF8String:packageState.c_str()];
 
+  NSString *displayVersion = nil;
   _SQLiteDatabaseService =
       CreateLexiconPackageDatabaseService(packageRoot, &_lexiconPackage);
   if (_SQLiteDatabaseService) {
-    selectedDBFile = _SQLiteDatabaseService->connection()->filename();
     NSLog(@"Using lexicon package %s", _lexiconPackage->name().c_str());
-
-    // The V1 lexicon keeps updating beside the package, and its rollback and
-    // pruning still wait on whether the active one opens.
-    OVSQLiteDatabaseService *v1 =
-        CreateValidatedChiaKeySourceDatabaseService(userChiaKeySourceDBFile);
-    _activeUserLexiconLoaded = v1 != 0;
-    _activeUserLexiconFailed =
-        !v1 && OVPathHelper::PathExists(userChiaKeySourceDBFile);
-    if (v1) delete v1;
-  } else if ((_SQLiteDatabaseService =
-                  CreateValidatedChiaKeySourceDatabaseService(
-                      userChiaKeySourceDBFile))) {
-    selectedDBFile = userChiaKeySourceDBFile;
-    _activeUserLexiconLoaded = YES;
-    NSLog(@"Using external ChiaKey lexicon database: %s",
-          selectedDBFile.c_str());
-  } else if (OVPathHelper::PathExists(userChiaKeySourceDBFile)) {
-    _activeUserLexiconFailed = YES;
-    NSLog(@"Falling back from invalid external ChiaKey lexicon database: %s",
-          userChiaKeySourceDBFile.c_str());
-  }
-
-  if (!_SQLiteDatabaseService) {
-    _SQLiteDatabaseService =
-        CreateValidatedChiaKeySourceDatabaseService(legacyUserKeyKeySourceDBFile);
-    if (_SQLiteDatabaseService) {
-      selectedDBFile = legacyUserKeyKeySourceDBFile;
-      NSLog(@"Using legacy external ChiaKey lexicon database: %s",
-            selectedDBFile.c_str());
-    } else if (OVPathHelper::PathExists(legacyUserKeyKeySourceDBFile)) {
-      NSLog(@"Falling back from invalid legacy external ChiaKey lexicon database: %s",
-            legacyUserKeyKeySourceDBFile.c_str());
-    }
-  }
-
-  if (!_SQLiteDatabaseService) {
-    _SQLiteDatabaseService =
-        CreateValidatedChiaKeySourceDatabaseService(bundledChiaKeyDBFile);
-    if (_SQLiteDatabaseService) {
-      selectedDBFile = bundledChiaKeyDBFile;
-      NSLog(@"Using bundled ChiaKey lexicon database: %s",
-            selectedDBFile.c_str());
-    }
-  }
-
-  if (!_SQLiteDatabaseService) {
-    _SQLiteDatabaseService =
-        CreateValidatedChiaKeySourceDatabaseService(legacyBundledKeyKeyDBFile);
-    if (_SQLiteDatabaseService) {
-      selectedDBFile = legacyBundledKeyKeyDBFile;
-      NSLog(@"Using legacy bundled ChiaKey lexicon database: %s",
-            selectedDBFile.c_str());
-    }
-  }
-
-  if (!_SQLiteDatabaseService && OVPathHelper::PathExists(dbFile)) {
-#ifndef OVLOADER_USE_SQLITE_CRYPTO
-    _SQLiteDatabaseService = CreateValidatedChiaKeySourceDatabaseService(dbFile);
-    if (_SQLiteDatabaseService) selectedDBFile = dbFile;
-#else
-#ifdef OPENVANILLA_CEROD_DATABASE_FILE
-    string openedDBFile = FetchSQLiteCERODKey(dbFile);
-    dbc = OVSQLiteConnection::Open(openedDBFile);
-
-    if (dbc && OVPathHelper::PathExists(supplementDBFile)) {
-      NSLog(@"supplement database file = %s, exists: %d",
-            supplementDBFile.c_str(),
-            OVPathHelper::PathExists(supplementDBFile));
-
-      string openedSupplementDBFile = FetchSQLiteCERODKey(supplementDBFile);
-      int attachResult =
-          dbc->execute("ATTACH %Q AS supplement",
-                       openedSupplementDBFile.c_str());
-      // NSLog(@"attach result: %d", attachResult);
-
-      if (attachResult == SQLITE_OK) {
-        NSLog(@"fetching attached db version info");
-        supplementDBVersion =
-            FetchDatabaseVersionInfo(dbc, "supplement.cooked_information");
-      }
-    }
-#else
-    dbc = OVSQLiteConnection::Open(dbFile);
-    if (dbc) InitSQLiteCrypto(dbc->connection());
-#endif
-
-    if (dbc && ValidateChiaKeySourceDatabaseAndLog(dbc, dbFile)) {
-      _SQLiteDatabaseService =
-          OVSQLiteDatabaseService::ServiceWithExistingConnection(dbc, true);
-      selectedDBFile = dbFile;
-
-      if (dbc->execute("PRAGMA synchronous = OFF") == SQLITE_OK) {
-        // NSLog(@"pragma executed");
-      } else {
-        // NSLog(@"pragma execution failed");
-      }
-    } else if (dbc) {
-      delete dbc;
-      dbc = 0;
-    }
-#endif
-  }
-
-  if (_SQLiteDatabaseService) {
-    mainDBVersion =
-        FetchDatabaseVersionInfo(_SQLiteDatabaseService->connection(),
-                                 "cooked_information");
-  }
-
-  NSString *mainDBDisplayVersion = nil;
-  if (_lexiconPackage) {
-    mainDBDisplayVersion = [NSString
+    displayVersion = [NSString
         stringWithUTF8String:_lexiconPackage->manifest().version.c_str()];
-  } else if (selectedDBFile == userChiaKeySourceDBFile) {
-    string manifestFile =
-        OVPathHelper::PathCat(userLexiconPath, "lexicon-manifest.json");
-    mainDBDisplayVersion = FormattedLexiconVersionFromManifestAtPath(
-        [NSString stringWithUTF8String:manifestFile.c_str()]);
-  } else if (selectedDBFile == bundledChiaKeyDBFile ||
-             selectedDBFile == legacyBundledKeyKeyDBFile) {
-    string manifestFile =
-        OVPathHelper::PathCat(dbPath, "lexicon-manifest.json");
-    mainDBDisplayVersion = FormattedLexiconVersionFromManifestAtPath(
-        [NSString stringWithUTF8String:manifestFile.c_str()]);
+  } else if ((_SQLiteDatabaseService =
+                  CreateBundledPackageDatabaseService(bundledPackagePath))) {
+    NSLog(@"Using the bundled lexicon package in %s",
+          bundledPackagePath.c_str());
+    displayVersion = BundledPackageVersion(bundledPackagePath);
   }
-  if (![mainDBDisplayVersion length] && mainDBVersion.size()) {
-    mainDBDisplayVersion =
-        [NSString stringWithUTF8String:mainDBVersion.c_str()];
-  }
+  _lexiconIsV2 = _SQLiteDatabaseService != 0;
 
-  if (supplementDBVersion.size()) {
-    NSLog(@"Registered supplement DB version '%s'",
-          supplementDBVersion.c_str());
-
-    [_databaseVersion autorelease];
-    _databaseVersion =
-        [[NSString alloc] initWithUTF8String:supplementDBVersion.c_str()];
-
-    // see if main DB's version is newer!
-    if (mainDBVersion.size()) {
-      if (VersionNumber(mainDBVersion) >= VersionNumber(supplementDBVersion)) {
-        NSLog(@"Detaching supplement DB because it's older");
-        if (dbc) dbc->execute("DETACH supplement");
-        [_databaseVersion autorelease];
-        _databaseVersion = [mainDBDisplayVersion retain];
-      }
-    }
-  } else if ([mainDBDisplayVersion length]) {
-    NSLog(@"Registered main DB version '%@'", mainDBDisplayVersion);
-
-    [_databaseVersion autorelease];
-    _databaseVersion = [mainDBDisplayVersion retain];
-  }
+  [_databaseVersion autorelease];
+  _databaseVersion = [displayVersion retain];
 
   if (!_SQLiteDatabaseService) {
-    NSLog(
-        @"Cannot open database file %s, use in-memory SQLite database instead",
-        userChiaKeySourceDBFile.c_str());
+    NSLog(@"No usable lexicon package; Smart Mandarin has no lexicon");
     _SQLiteDatabaseService = OVSQLiteDatabaseService::Create();
   }
   _userPersistence->setDefaultDatabaseConnection(
@@ -1036,12 +792,8 @@ using namespace OpenVanilla;
   return _databaseVersion;
 }
 
-- (BOOL)activeUserLexiconLoaded {
-  return _activeUserLexiconLoaded;
-}
-
-- (BOOL)activeUserLexiconFailed {
-  return _activeUserLexiconFailed;
+- (BOOL)lexiconIsV2 {
+  return _lexiconIsV2;
 }
 
 - (BOOL)lexiconPackageChanged {

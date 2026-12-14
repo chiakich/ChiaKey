@@ -157,44 +157,14 @@ static void TestReloadQueueRunsOneAtATime(void) {
   ChiaKeyReloadQueue queue;
   memset(&queue, 0, sizeof(queue));
 
-  BOOL settle = NO;
-  Check(ChiaKeyReloadQueueRequest(&queue, NO, &settle),
-        @"the first request starts a reload");
-  Check(!settle, @"a plain reload does not settle");
-
-  BOOL ignored = YES;
-  Check(!ChiaKeyReloadQueueRequest(&queue, NO, &ignored),
+  Check(ChiaKeyReloadQueueRequest(&queue), @"the first request starts a reload");
+  Check(!ChiaKeyReloadQueueRequest(&queue),
         @"a second request does not start a second reload");
 
   ChiaKeyReloadQueueDidFinish(&queue);
-  BOOL pendingSettle = YES;
-  Check(ChiaKeyReloadQueueTakePending(&queue, &pendingSettle),
+  Check(ChiaKeyReloadQueueTakePending(&queue),
         @"the request made meanwhile is not lost");
-  Check(!pendingSettle, @"it keeps its own settle flag");
-  Check(!ChiaKeyReloadQueueTakePending(&queue, &pendingSettle),
-        @"and is handed out only once");
-}
-
-static void TestReloadQueueKeepsTheSettleFlag(void) {
-  ChiaKeyReloadQueue queue;
-  memset(&queue, 0, sizeof(queue));
-
-  BOOL settle = NO;
-  Check(ChiaKeyReloadQueueRequest(&queue, YES, &settle),
-        @"an install's reload starts");
-  Check(settle, @"and carries its settle flag");
-
-  // A lexicon install folded into a plain reload still has to be judged
-  // afterwards, or the installed database is neither retired nor rolled back.
-  BOOL ignored = NO;
-  Check(!ChiaKeyReloadQueueRequest(&queue, YES, &ignored),
-        @"an install arriving mid-reload folds in");
-  ChiaKeyReloadQueueDidFinish(&queue);
-
-  BOOL pendingSettle = NO;
-  Check(ChiaKeyReloadQueueTakePending(&queue, &pendingSettle),
-        @"the folded request follows");
-  Check(pendingSettle, @"with its settle flag intact");
+  Check(!ChiaKeyReloadQueueTakePending(&queue), @"and is handed out only once");
 }
 
 static void TestReloadQueueDeferral(void) {
@@ -203,16 +173,30 @@ static void TestReloadQueueDeferral(void) {
 
   // Boot owns the shared lock for the whole load, so a request arriving then
   // cannot start at all; it has to survive until boot reports ready.
-  ChiaKeyReloadQueueDefer(&queue, NO);
-  ChiaKeyReloadQueueDefer(&queue, YES);
-
-  BOOL settle = NO;
-  Check(ChiaKeyReloadQueueTakePending(&queue, &settle),
+  ChiaKeyReloadQueueDefer(&queue);
+  ChiaKeyReloadQueueDefer(&queue);
+  Check(ChiaKeyReloadQueueTakePending(&queue),
         @"a deferred request waits to be taken");
-  Check(settle, @"and any one of the deferred requests wanting settle wins");
-
-  Check(ChiaKeyReloadQueueRequest(&queue, NO, &settle),
+  Check(!ChiaKeyReloadQueueTakePending(&queue), @"deferrals fold into one");
+  Check(ChiaKeyReloadQueueRequest(&queue),
         @"a deferred request does not block the reload it later starts");
+}
+
+static void TestHanIdeographDetection(void) {
+  Check(ChiaKeyTextHasHanIdeograph(@"你好"), @"common characters count");
+  Check(ChiaKeyTextHasHanIdeograph(@"a𠀀"), @"plane 2 counts");
+  Check(!ChiaKeyTextHasHanIdeograph(@"，。！?abc 123"),
+        @"punctuation and ASCII do not");
+  Check(!ChiaKeyTextHasHanIdeograph(@"ㄅㄆㄇ"), @"bopomofo does not");
+  Check(!ChiaKeyTextHasHanIdeograph(@""), @"nothing does not");
+}
+
+static void TestV1BundleVersions(void) {
+  Check(ChiaKeyBundleVersionReadsV1Lexicon(@"1.2.10"), @"1.x reads V1");
+  Check(!ChiaKeyBundleVersionReadsV1Lexicon(@"2.0.0-beta.3"), @"2.0 does not");
+  Check(!ChiaKeyBundleVersionReadsV1Lexicon(@"10.0"), @"later majors do not");
+  Check(ChiaKeyBundleVersionReadsV1Lexicon(nil), @"no version is a guess");
+  Check(ChiaKeyBundleVersionReadsV1Lexicon(@"dev"), @"neither is a word");
 }
 
 int main(void) {
@@ -222,8 +206,9 @@ int main(void) {
     TestServerLaunchFailureMessageNamesTheHolder();
     TestShutDownLockTimeoutGivesUp();
     TestReloadQueueRunsOneAtATime();
-    TestReloadQueueKeepsTheSettleFlag();
     TestReloadQueueDeferral();
+    TestHanIdeographDetection();
+    TestV1BundleVersions();
     NSLog(@"PASS: input method process lifecycle");
   }
   return 0;

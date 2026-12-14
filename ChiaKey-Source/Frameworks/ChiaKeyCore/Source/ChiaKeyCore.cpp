@@ -379,7 +379,8 @@ class Runtime::Impl {
     }
 
     if (paths.lexiconDatabasePath.empty()) {
-      if (errorMessage) *errorMessage = "lexiconDatabasePath is required";
+      if (errorMessage)
+        *errorMessage = "no usable lexicon package and no bundled one";
       return false;
     }
     if (paths.writablePath.empty()) {
@@ -415,17 +416,28 @@ class Runtime::Impl {
         return false;
       }
 
+      // V1 lexicons are refused: every lexicon is a V2 package's, the
+      // bundled one included, and comes with its paired bigrams.ckb.
       std::string missingTable;
-      if (!(packageLexicon ? OpenVanilla::ValidateChiaKeyPackageDatabase(
-                          probe->connection(), &missingTable)
-                    : OpenVanilla::ValidateChiaKeySourceDatabase(
-                          probe->connection(), &missingTable))) {
+      if (!OpenVanilla::ValidateChiaKeyPackageDatabase(probe->connection(),
+                                                       &missingTable)) {
         if (errorMessage) {
           *errorMessage = "lexicon database is missing the table '" +
                           missingTable + "': " + paths.lexiconDatabasePath;
         }
         return false;
       }
+      std::string why;
+      if (!packageLexicon &&
+          !Manjusri::CheckPairedBigramStore(probe->connection()->connection(),
+                                            paths.lexiconDatabasePath, &why)) {
+        if (errorMessage) {
+          *errorMessage =
+              "bundled lexicon package " + why + ": " + paths.lexiconDatabasePath;
+        }
+        return false;
+      }
+      packageLexicon = true;
     }
 
     database.reset(OVSQLiteDatabaseService::Create(paths.lexiconDatabasePath));
@@ -439,7 +451,7 @@ class Runtime::Impl {
       return false;
     }
     // before any module gets the connection
-    if (packageLexicon) Manjusri::ProtectLexiconFromWrites(database->connection()->connection());
+    Manjusri::ProtectLexiconFromWrites(database->connection()->connection());
 
     policy.reset(new CorePolicy(paths.writablePath));
     // An unwritable path would otherwise surface much later as the loader
@@ -531,8 +543,9 @@ class Runtime::Impl {
     return true;
   }
 
-  // Anything wrong with the installed package leaves lexiconDatabasePath as
-  // it was: a bad download must never cost the user their input method.
+  // Anything wrong with the installed package leaves lexiconDatabasePath, the
+  // bundled package, as it was: a bad download must never cost the user their
+  // input method.
   void openLexiconPackage() {
     std::unique_ptr<LexiconV2::ActivePackage> candidate =
         LexiconV2::ActivePackage::Open(
@@ -588,7 +601,7 @@ class Runtime::Impl {
 
   // Holds the package's in-use lock, so it has to outlive the database.
   std::unique_ptr<LexiconV2::ActivePackage> package;
-  // the lexicon is a package's: validated as one and never written to
+  // an installed or staged package: its bigram pairing is already checked
   bool packageLexicon = false;
   // order matters: the loader tears down its modules before the package
   // system, the service and the database go
@@ -745,7 +758,8 @@ std::shared_ptr<Runtime> Runtime::Create(const RuntimePaths& paths,
     return std::shared_ptr<Runtime>(new Runtime(std::move(impl)));
   if (!impl->package) return std::shared_ptr<Runtime>();
 
-  // The package passed its checks and the engine still would not start on it.
+  // The installed package passed its checks and the engine still would not
+  // start on it: try the bundled one.
   RuntimePaths withoutPackage = paths;
   withoutPackage.lexiconPackageRoot.clear();
   impl.reset(new Impl);

@@ -57,20 +57,17 @@ Scripts/dev-install-local.sh
 ```sh
 Scripts/dev-install-local.sh --configuration Release
 Scripts/dev-install-local.sh --skip-build
-Scripts/dev-install-local.sh --update-lexicon
-Scripts/dev-install-local.sh --bundle-local-lexicon
-Scripts/dev-install-local.sh --local-lexicon "/path/to/ChiaKeySource.db"
+Scripts/dev-install-local.sh --lexicon-v2-from /path/to/package
 Scripts/dev-install-local.sh --dry-run
 Scripts/dev-install-local.sh --open-settings
 ```
 
 這個 script 會 build `Takao-All`，把 `ChiaKey.app` 複製到 `~/Library/Input Methods/`，進行 ad-hoc signing，並結束目前執行中的 `ChiaKey` process，讓 macOS 下次切回輸入法時載入新版。
 
-`--update-lexicon` 會額外執行 `Scripts/install-lexicon-release.sh --skip-current`，只在外部詞庫落後時下載並安裝最新 release。若搭配 `--bundle-local-lexicon`，會先更新 active 詞庫再包進 app；其他情境會在本機安裝後更新外部詞庫。預設 build / install 不會連網。
-
-`--bundle-local-lexicon` 會先驗證目前 active 的本機詞庫，再把 `~/Library/Application Support/ChiaKey/Lexicons/active/ChiaKeySource.db` 複製進 dev build 的 `ChiaKey.app/Contents/Resources/Databases/ChiaKeySource.db`。若要測另一份本機 DB，使用 `--local-lexicon` 指定路徑。這適合在詞庫 repo 本機產出 DB 後，直接測 bundled DB fallback；正式執行時外部 active 詞庫仍會優先於 app 內建詞庫。
-
-若本機沒有 `ChiaKey-Source/Distributions/Takao/CookedDatabase/ChiaKeySource.db`，dev install 不會從 raw source 重建 DB。請先使用詞庫 repo 產出的 release/local DB，或以 `--bundle-local-lexicon` / `--local-lexicon` 明確指定要包進 app 的 DB。
+和正式版一樣，dev build 內附 `Packaging/LexiconV2/bundled-package.env` 釘住的 V2 套件與
+`LexiconPackageTool`，作為沒有可用已安裝套件時的詞庫。套件第一次用 `gh` 下載到
+`~/Library/Caches/ChiaKeyDevInstall/LexiconV2/<tag>/`，之後重用；
+`--lexicon-v2-from` 改用本機的套件目錄（仍須符合釘住的 manifest 雜湊）。
 
 Dev 安裝會先在輸入法目錄外完成身分設定與簽章，再原子替換 `ChiaKeyDev.app`，避免系統在安裝中途看見來源消失或正式版身分。安裝會等待有時間上限的啟用流程，並確認 Dev 輸入模式已列入啟用清單；失敗時會明確回報，不會宣稱安裝成功。
 
@@ -90,13 +87,9 @@ Scripts/test-symbol-metadata.sh
 
 ## 詞庫更新測試
 
-千秋輸入法可以從下列路徑載入外部 Smart Mandarin DB：
-
-```text
-~/Library/Application Support/ChiaKey/Lexicons/active/ChiaKeySource.db
-```
-
-若外部 DB 缺失或不合法，runtime 會 fallback 到 app bundle 內建的 `ChiaKeySource.db`。
+2.0 只載入 V2 詞庫套件：先用 `~/Library/Application Support/ChiaKey/LexiconV2/` 裡已安裝的套件，
+不可用時用 app 內附的套件（見 `Docs/LexiconV2Contract.md` 的「載入與退回」）。
+下面的 V1 工具仍用來取得冒煙測試與評測用的 `ChiaKeySource.db`，輸入法本身不再讀它。
 
 安裝目前預設詞庫 release：
 
@@ -194,7 +187,7 @@ Scripts/test-legacy-import.sh
 Scripts/test-phrase-editor-import.sh
 ```
 
-驗證片語編輯器讀哪一份詞庫：有可用的 V2 套件就讀套件，套件損毀時退回 V1，而且不會寫進套件目錄。測試自己建一個小套件，不需要詞庫；`PEUserPhraseStore` 的部分同樣透過 `CFFIXED_USER_HOME` 導到暫存 home：
+驗證片語編輯器讀哪一份詞庫：有可用的 V2 套件就讀套件，套件損毀時退回內附套件，從不讀 V1，而且不會寫進套件目錄。測試自己建一個小套件，不需要詞庫；`PEUserPhraseStore` 的部分同樣透過 `CFFIXED_USER_HOME` 導到暫存 home：
 
 ```sh
 Scripts/test-editor-lexicon.sh
@@ -228,18 +221,18 @@ iOS app + keyboard extension 可放在獨立 repo，並透過 `ChiaKeyCore` 接�
 
 請安裝 Visual Studio／Build Tools 的「使用 C++ 的桌面開發」工作負載（含 MSVC 與 Windows SDK），以及 CMake 3.21 以上。設定程式使用 .NET Framework 4.x 的 `csc.exe`，不需要另裝 .NET SDK；字典使用 WebView2，CMake 會從 Microsoft NuGet 下載固定版本並校驗 SHA-256 的 SDK（首次 configure 需網路），其授權與 loader 隨安裝包提供。內嵌字典另外需要 Evergreen WebView2 Runtime；未安裝時可使用字典的瀏覽器開啟功能。若 CMake 顯示找不到 `csc.exe`，設定程式與更新測試不會建置，請先補齊環境。
 
-以下指令從 repo 根目錄，在可使用 MSVC 的 PowerShell 執行。先取得詞庫 repo 的 release／本機產出的 `ChiaKeySource.db`，並替換範例路徑；詞庫不在 git 裡，Windows 的 CMake 不會自動下載。
+以下指令從 repo 根目錄，在可使用 MSVC 的 PowerShell 執行。先用 `Scripts/fetch-lexicon-v2.sh C:\path\to\package`（需要 `gh`，可在 Git Bash 執行）取得釘住的 V2 套件，並替換範例路徑。
 
 ### 建置 TSF 前端與測試
 
 ```powershell
-$db = (Resolve-Path 'C:\path\to\ChiaKeySource.db').Path
+$db = (Resolve-Path 'C:\path\to\package\lexicon.db').Path
 cmake -S ChiaKey-Source/Loaders/Windows-TSF -B build/tsf-x64 -A x64 "-DCHIAKEY_LEXICON_DATABASE=$db"
 cmake --build build/tsf-x64 --config Release
 ctest --test-dir build/tsf-x64 -C Release --output-on-failure
 ```
 
-這個入口會一起建置共用核心、`ChiaKeyTsf.dll`、圖示與 `ChiaKeySettings.exe`，並將 DB 複製到 `build/tsf-x64/Release/`。CTest 涵蓋核心 smoke test、TSF 引擎測試與離線更新測試；它不會註冊輸入法。請確認詞庫路徑有效，否則相關測試不會註冊，不能只以 CTest 結束成功判定驗證完成。
+這個入口會一起建置共用核心、`ChiaKeyTsf.dll`、圖示與 `ChiaKeySettings.exe`，並把套件的 `lexicon.db` 與 `bigrams.ckb` 複製到 `build/tsf-x64/Release/LexiconV2/` 作為內附詞庫。CTest 涵蓋核心 smoke test、TSF 引擎測試與離線更新測試；它不會註冊輸入法。請確認詞庫路徑有效，否則相關測試不會註冊，不能只以 CTest 結束成功判定驗證完成。
 
 要驗證 32 位元宿主，使用另一個 build 目錄並指定 `-A Win32`：
 
@@ -259,7 +252,7 @@ ctest --test-dir build/tsf-x86 -C Release --output-on-failure
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ChiaKey-Source/Loaders/Windows-TSF/Register-Tip.ps1 -DllPath build/tsf-x64/Release/ChiaKeyTsf.dll
 ```
 
-保持 DLL、`ChiaKeySource.db` 與 `ChiaKeySettings.exe` 在同一目錄。已開啟的應用程式可能仍持有舊 DLL；關閉使用輸入法的程式後再 rebuild，重新開啟以載入新版。測試完可解除註冊：
+保持 DLL、`LexiconV2\` 與 `ChiaKeySettings.exe` 在同一目錄。已開啟的應用程式可能仍持有舊 DLL；關閉使用輸入法的程式後再 rebuild，重新開啟以載入新版。測試完可解除註冊：
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ChiaKey-Source/Loaders/Windows-TSF/Register-Tip.ps1 -DllPath build/tsf-x64/Release/ChiaKeyTsf.dll -Unregister

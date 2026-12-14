@@ -33,8 +33,7 @@ class ActivePackage;
   PVLoader *_loader;
 
   NSString *_databaseVersion;
-  BOOL _activeUserLexiconLoaded;
-  BOOL _activeUserLexiconFailed;
+  BOOL _lexiconIsV2;
   // holds the V2 package's in-use lock while its lexicon is open
   ChiaKey::LexiconV2::ActivePackage *_lexiconPackage;
   NSString *_lexiconPackageRoot;
@@ -94,12 +93,8 @@ class ActivePackage;
 - (bool)exportUserPhraseDBToFile:(NSString *)path;
 - (bool)importUserPhraseDBFromFile:(NSString *)path;
 - (NSString *)databaseVersion;
-// NO when the installed lexicon failed to open and a fallback database is in
-// use, which is the case where the previous version must be kept.
-- (BOOL)activeUserLexiconLoaded;
-// YES only when an installed lexicon is there and did not open, which is what
-// a rollback repairs; having no installed lexicon at all is not a failure.
-- (BOOL)activeUserLexiconFailed;
+// YES when Smart Mandarin runs on a V2 package, installed or bundled.
+- (BOOL)lexiconIsV2;
 // Main thread, and only while waitForLoaderReadyWithTimeout: answers YES.
 - (BOOL)lexiconPackageChanged;
 
