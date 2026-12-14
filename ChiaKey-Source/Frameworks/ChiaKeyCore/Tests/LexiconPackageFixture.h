@@ -7,11 +7,13 @@
 
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <sstream>
 #include <string>
 
 #include "BigramStoreWriter.h"
 #include "LexiconPackageInternal.h"
+#include "MJSRBigramStoreFromLexicon.h"
 
 namespace LexiconPackageFixture {
 
@@ -57,6 +59,67 @@ class PassingProbes : public ChiaKey::LexiconV2::ProbeRunner {
     return true;
   }
 };
+
+// A dev package made from a V1 lexicon, for tests whose expectations were
+// written against V1 content: what Scripts/make-dev-lexicon-v2.sh makes, without
+// a shell or the sqlite3 tool. Returns directory, or "" on failure.
+inline std::string MakeFromV1(const std::string& sourceLexicon,
+                              const std::string& directory) {
+  std::error_code ignored;
+  std::filesystem::remove_all(directory, ignored);
+  std::filesystem::create_directories(directory);
+  const std::string lexicon = directory + "/lexicon.db";
+  const std::string store = directory + "/bigrams.ckb";
+  if (!WriteAll(lexicon, ReadAll(sourceLexicon))) return std::string();
+
+  std::string pairing(Manjusri::BigramStore::c_pairingIDSize, '\0');
+  std::random_device random;
+  for (char& c : pairing) c = (char)(random() & 0xff);
+  const std::string pairingHex = ChiaKey::LexiconV2::ToHex(pairing);
+
+  sqlite3* db = nullptr;
+  if (sqlite3_open(lexicon.c_str(), &db) != SQLITE_OK) {
+    sqlite3_close(db);
+    return std::string();
+  }
+  Manjusri::BigramStoreWriter writer(-12, 0);
+  std::string error;
+  bool made = Manjusri::AddBigramsFromLexicon(db, writer, nullptr) &&
+              writer.write(store, pairing, &error);
+  const std::string sql =
+      "DROP TABLE IF EXISTS bigrams;"
+      "CREATE TABLE parameters (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+      "DELETE FROM chiaki_db_metadata WHERE key IN"
+      " ('schema_version', 'pairing_id', 'bigram_count');"
+      "INSERT INTO chiaki_db_metadata VALUES('schema_version', '2');"
+      "INSERT INTO chiaki_db_metadata VALUES('pairing_id', '" +
+      pairingHex + "');VACUUM;";
+  made = made && sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) ==
+                     SQLITE_OK;
+  sqlite3_close(db);
+  if (!made) return std::string();
+
+  std::ostringstream manifest;
+  manifest << "{\n  \"format\": 2,\n  \"version\": \"dev\",\n"
+           << "  \"published_at\": \"2026-01-01T00:00:00Z\",\n"
+           << "  \"key_id\": \"dev\",\n  \"files\": [\n";
+  const char* const roles[][2] = {{"lexicon-db", "lexicon.db"},
+                                  {"bigram-store", "bigrams.ckb"}};
+  for (int i = 0; i < 2; ++i) {
+    const std::string path = directory + "/" + roles[i][1];
+    manifest << "    {\"role\": \"" << roles[i][0] << "\", \"name\": \""
+             << roles[i][1]
+             << "\", \"size\": " << std::filesystem::file_size(path)
+             << ", \"sha256\": \""
+             << ChiaKey::LexiconV2::SHA256Hex(ReadAll(path)) << "\"}"
+             << (i ? "\n" : ",\n");
+  }
+  manifest << "  ],\n  \"probes\": [\n    {\"layout\": \"Standard\", "
+              "\"keys\": \"su3cl3\", \"expect\": \"你好\"}\n  ]\n}\n";
+  if (!WriteAll(directory + "/manifest.json", manifest.str()))
+    return std::string();
+  return directory;
+}
 
 // unigramSQL fills lexicon.db's unigrams (qstring, current, probability,
 // backoff). Returns the installed lexicon.db, or "" with *error set.

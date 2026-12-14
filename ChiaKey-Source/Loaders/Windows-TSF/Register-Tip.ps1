@@ -30,11 +30,15 @@ if (-not $Unregister) {
     # AppContainer hosts (Start/Search, Store apps) must be able to read both
     $icacls = Join-Path ([Environment]::SystemDirectory) 'icacls.exe'
     $moduleDirectory = Split-Path -Parent $resolvedDll
-    foreach ($file in @($resolvedDll, (Join-Path $moduleDirectory 'ChiaKeySource.db'))) {
-        if (Test-Path -LiteralPath $file -PathType Leaf) {
-            & $icacls $file /grant '*S-1-15-2-1:(RX)' /q | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "icacls failed for $file" }
-        }
+    if (Test-Path -LiteralPath $resolvedDll -PathType Leaf) {
+        & $icacls $resolvedDll /grant '*S-1-15-2-1:(RX)' /q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls failed for $resolvedDll" }
+    }
+    # the bundled lexicon package, inherited by its files
+    $package = Join-Path $moduleDirectory 'LexiconV2'
+    if (Test-Path -LiteralPath $package -PathType Container) {
+        & $icacls $package /grant '*S-1-15-2-1:(OI)(CI)(RX)' /T /q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls failed for $package" }
     }
 }
 

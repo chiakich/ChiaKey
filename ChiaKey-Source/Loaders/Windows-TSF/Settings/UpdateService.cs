@@ -38,14 +38,11 @@ namespace ChiaKey.Settings
         internal const string AppReleasePage = "https://github.com/chiakich/ChiaKey/releases/tag/";
         internal const string NotesFilename = "release-notes-windows.md";
         internal const long NotesLimit = 64 * 1024;
-        internal const string LexiconRepository = "https://github.com/chiakich/ChiaKey-Lexicon/releases/download/";
-        internal const string LexiconCdn = "https://cdn.chiaki.ch/chiakey/lexicon/";
         internal readonly string Root, Executable;
         internal readonly Version AppVersion;
         internal readonly string AppReleaseVersion;
         internal readonly string AppUpdateVersion;
         internal Func<string, long, byte[]> Fetch;
-        internal Action<string> CoreValidator;
         // asks the desktop user about an app update the automatic pass found
         internal Action<UpdateOffer> PromptApp;
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
@@ -61,7 +58,6 @@ namespace ChiaKey.Settings
                 @"\A(\d+\.\d+\.\d+(?:-beta\.[1-9][0-9]*)?)(?=$|[.+-])");
             AppUpdateVersion = installed.Success ? installed.Groups[1].Value : version.ToString(3);
             Fetch = Download;
-            CoreValidator = ValidateCore;
             PromptApp = delegate(UpdateOffer offer) { StartUpdatePrompt(Executable, offer.Version); };
         }
 
@@ -282,50 +278,7 @@ namespace ChiaKey.Settings
 
         internal string CurrentLexiconVersion()
         {
-            if (HasLexiconPackageTool) return LexiconPackageVersion();
-            string pointer = Path.Combine(Root, "Lexicons", "active.txt");
-            if (File.Exists(pointer))
-            {
-                string[] lines = File.ReadAllLines(pointer, Utf8);
-                if (lines.Length > 0 && lines[0] != "")
-                {
-                    string manifest = Path.Combine(Root, "Lexicons", "versions", Component(lines[0]), "lexicon-manifest.json");
-                    if (File.Exists(manifest)) return Text(Object(Json.DeserializeObject(File.ReadAllText(manifest, Utf8))), "version");
-                }
-            }
-            string bundled = Path.Combine(Path.GetDirectoryName(Executable), "ChiaKeySource.db");
-            if (!File.Exists(bundled)) return "0";
-            using (Sqlite db = new Sqlite(bundled))
-            {
-                string version = db.Scalar("SELECT value FROM chiaki_db_metadata WHERE key='lexicon_release_version';");
-                return string.IsNullOrEmpty(version) ? "0" : version;
-            }
-        }
-
-        internal UpdateOffer CheckLexicon(bool onlyNewer = true)
-        {
-            string manifest;
-            try { manifest = Utf8.GetString(Fetch(LexiconCdn + "lexicon-manifest.json", 1024 * 1024)); }
-            catch (WebException) { manifest = Utf8.GetString(Fetch("https://github.com/chiakich/ChiaKey-Lexicon/releases/latest/download/lexicon-manifest.json", 1024 * 1024)); }
-            var data = Object(Json.DeserializeObject(manifest));
-            if (Convert.ToString(data["database_schema_version"], CultureInfo.InvariantCulture) != "1")
-                throw new InvalidDataException("詞庫 schema 尚未支援。");
-            string version = Component(Text(data, "version"));
-            if (version.Length > 80) throw new InvalidDataException("詞庫版本名稱過長。");
-            string minimum = OptionalText(data, "minimum_app_version");
-            if (minimum != "" && CompareVersions(AppVersion.ToString(), minimum) < 0)
-                throw new InvalidDataException("這份詞庫需要先更新千秋輸入法。");
-            var db = Artifact(data, "chiakey-source-db", true);
-            var checksum = Artifact(data, "checksum", true);
-            AllowedUrl(Text(checksum, "url"), LexiconRepository + version + "/");
-            Component(Text(checksum, "filename"));
-            string filename = Component(Text(db, "filename"));
-            if (!filename.EndsWith(".db", StringComparison.Ordinal)) throw new InvalidDataException("詞庫檔名必須是 .db。");
-            UpdateOffer offer = new UpdateOffer { Version = version, Manifest = manifest,
-                Url = AllowedUrl(Text(db, "url"), LexiconCdn, LexiconRepository + version + "/"),
-                Filename = filename, Sha256 = Digest(Text(db, "sha256")),
-                Published = Date(Text(data, "generated_at")) };
-            return !onlyNewer || CompareVersions(version, CurrentLexiconVersion()) > 0 ? offer : null;
+            return HasLexiconPackageTool ? LexiconPackageVersion() : "0";
         }
 
         internal UpdateOffer CheckApp()
@@ -457,90 +410,6 @@ namespace ChiaKey.Settings
                 FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
                 PropagationFlags.None, AccessControlType.Allow));
             Directory.SetAccessControl(Root, acl);
-        }
-
-        internal void InstallLexicon(UpdateOffer offer)
-        {
-            PrepareRoot();
-            using (FileStream guard = new FileStream(Path.Combine(Root, "install.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
-            {
-                // Recheck while locked; another settings window/helper may have installed it.
-                if (CompareVersions(offer.Version, CurrentLexiconVersion()) <= 0) return;
-                var manifest = Object(Json.DeserializeObject(offer.Manifest));
-                var checksum = Artifact(manifest, "checksum", true);
-                string list = Utf8.GetString(Fetch(AllowedUrl(Text(checksum, "url"), LexiconRepository + offer.Version + "/"), 1024 * 1024));
-                if (ListedDigest(list, offer.Filename) != offer.Sha256)
-                    throw new InvalidDataException("詞庫 manifest 與 GitHub 校驗清單不一致。");
-                byte[] database = Fetch(offer.Url, 512L * 1024 * 1024);
-                if (Hash(database) != offer.Sha256) throw new InvalidDataException("詞庫 SHA-256 不符，未安裝。");
-                string lexicons = Path.Combine(Root, "Lexicons");
-                string directory = Path.Combine(lexicons, "versions", offer.Version + "-" + offer.Sha256.Substring(0, 12) + "-" + Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(directory);
-                string path = Path.Combine(directory, "ChiaKeySource.db");
-                bool activated = false;
-                try
-                {
-                    File.WriteAllBytes(path, database);
-                    ValidateDatabase(path); CoreValidator(path);
-                    var metadata = Artifact(manifest, "metadata", false);
-                    if (metadata != null)
-                    {
-                        string filename = Component(Text(metadata, "filename"));
-                        if (filename == "ChiaKeySource.db" || filename == "lexicon-manifest.json")
-                            throw new InvalidDataException("metadata 檔名與詞庫檔案衝突。");
-                        byte[] bytes = Fetch(AllowedUrl(Text(metadata, "url"), LexiconCdn, LexiconRepository + offer.Version + "/"), 8 * 1024 * 1024);
-                        string digest = Digest(Text(metadata, "sha256"));
-                        if (Hash(bytes) != digest) throw new InvalidDataException("metadata SHA-256 不符。");
-                        // Mac permits optional metadata absent from SHA256SUMS; when present it must agree.
-                        string listed = ListedDigest(list, filename, false);
-                        if (listed != null && listed != digest) throw new InvalidDataException("metadata 校驗清單不一致。");
-                        File.WriteAllBytes(Path.Combine(directory, filename), bytes);
-                    }
-                    File.WriteAllText(Path.Combine(directory, "lexicon-manifest.json"), offer.Manifest, Utf8);
-                    string pointer = Path.Combine(lexicons, "active.txt");
-                    string[] existing = File.Exists(pointer) ? File.ReadAllLines(pointer, Utf8) : new string[0];
-                    string previous = existing.Length > 0 && existing[0] != "" ? Component(existing[0]) : "";
-                    AtomicText(pointer, Path.GetFileName(directory) + "\n" + previous + "\n");
-                    activated = true;
-                    PruneDirectories(Path.Combine(lexicons, "versions"), Path.GetFileName(directory), previous);
-                }
-                finally { if (!activated) Directory.Delete(directory, true); }
-            }
-        }
-
-        internal void RecoverLexicon()
-        {
-            string lexicons = Path.Combine(Root, "Lexicons");
-            string pointer = Path.Combine(lexicons, "active.txt");
-            if (!File.Exists(pointer)) return;
-            using (FileStream guard = new FileStream(Path.Combine(Root, "install.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
-            {
-                string[] candidates = File.ReadAllLines(pointer, Utf8);
-                for (int index = 0; index < Math.Min(candidates.Length, 2); ++index)
-                {
-                    if (candidates[index] == "") continue;
-                    try
-                    {
-                        string directory = Path.Combine(lexicons, "versions", Component(candidates[index]));
-                        string path = Path.Combine(directory, "ChiaKeySource.db");
-                        string manifestPath = Path.Combine(directory, "lexicon-manifest.json");
-                        if (!File.Exists(manifestPath)) throw new InvalidDataException("外部詞庫缺少 manifest。");
-                        var manifest = Object(Json.DeserializeObject(File.ReadAllText(manifestPath, Utf8)));
-                        CompareVersions(Text(manifest, "version"), "0");
-                        ValidateDatabase(path); CoreValidator(path);
-                        if (index > 0) AtomicText(pointer, candidates[index] + "\n\n");
-                        return;
-                    }
-                    catch (Exception error)
-                    {
-                        if (!(error is IOException || error is InvalidDataException || error is XmlException ||
-                            error is ArgumentException || error is OverflowException)) throw;
-                    }
-                }
-                // Missing both external versions restores bundled input and lets the next
-                // check retry the release rather than mistaking rejected data for current.
-                AtomicText(pointer, "\n\n");
-            }
         }
 
         private static void PruneDirectories(string root, params string[] keep)
@@ -864,10 +733,9 @@ namespace ChiaKey.Settings
         internal void AutomaticPass()
         {
             Plist options = Preferences;
-            bool app = options.GetBool("AutoUpdateApp", true), lexicon = options.GetBool("AutoUpdateLexicon", true);
-            // V2 builds update through LexiconPackageTool and leave the V1 lexicon alone
-            if (File.Exists(LexiconPackageTool)) lexicon = false;
-            if (!app && !lexicon) return;
+            // the lexicon is LexiconPackageTool's: RunLexiconPackageTool
+            bool app = options.GetBool("AutoUpdateApp", true);
+            if (!app) return;
             PrepareRoot();
             UpdateOffer prompt = null;
             // Cross-process lock also serializes the persisted daily gate.
@@ -878,22 +746,6 @@ namespace ChiaKey.Settings
                     DateTimeStyles.RoundtripKind, out checkedAt) && DateTime.UtcNow - checkedAt < TimeSpan.FromDays(1)) return;
                 bool networkFailed = false;
                 List<string> results = new List<string>();
-                if (lexicon)
-                {
-                    try
-                    {
-                        RecoverLexicon();
-                        UpdateOffer offer = CheckLexicon();
-                        if (offer != null && DateTime.UtcNow - offer.Published >= TimeSpan.FromDays(3))
-                        {
-                            InstallLexicon(offer); results.Add(Ui.Text("詞庫已更新至 ") + offer.Version);
-                        }
-                        else results.Add(offer == null ? Ui.Text("詞庫已是最新") : Ui.Text("詞庫等待發布滿三天"));
-                    }
-                    catch (WebException error) { networkFailed = true; results.Add(Ui.Text("詞庫更新失敗：") + error.Message); }
-                    catch (Exception error) { results.Add(Ui.Text("詞庫更新失敗：") + error.Message); }
-                }
-                if (app)
                 {
                     try
                     {
@@ -938,6 +790,27 @@ namespace ChiaKey.Settings
             catch (IOException) { }
         }
 
+        // Written by the input method (ChiaKeyEngine.cpp, kV2TypedMarker) once Smart Mandarin has
+        // typed Han text on a V2 lexicon; the learning folder is the one an AppContainer can write.
+        internal string V2TypedMarker
+        {
+            get { return Path.Combine(Path.GetDirectoryName(Root), "ChiaKey", "LexiconV2Typed"); }
+        }
+
+        // What 1.x installed and 2.x never reads. A 1.x DLL still loaded in a running
+        // application keeps its database open, so the delete fails and the next tick retries.
+        internal void RetireV1Lexicon()
+        {
+            string lexicons = Path.Combine(Root, "Lexicons");
+            if (!File.Exists(V2TypedMarker) || !Directory.Exists(lexicons)) return;
+            try
+            {
+                Directory.Delete(lexicons, true);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
         internal static void RunBackground(bool fromShell = false)
         {
             // A helper started by an elevated installer (a self-update started by a version that
@@ -968,6 +841,7 @@ namespace ChiaKey.Settings
                         string command = run == null ? "" : run.GetValue("ChiaKeyUpdates", "") as string;
                         if (command != service.StartupCommand) return;
                     }
+                    service.RetireV1Lexicon();
                     Plist options = service.Preferences;
                     if (!options.GetBool("AutoUpdateApp", true) && !options.GetBool("AutoUpdateLexicon", true)) return;
                     try { service.RunLexiconPackageTool(options.GetBool("AutoUpdateLexicon", true)); }
@@ -982,96 +856,6 @@ namespace ChiaKey.Settings
                     Thread.Sleep(60000);
                 }
             }
-        }
-
-        [DllImport("ChiaKeyTsf.dll", CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Unicode)]
-        private static extern int ChiaKeyUpdatesValidateCore(string path, string temporary);
-        private static void ValidateCore(string path)
-        {
-            string temporary = Path.Combine(Path.GetTempPath(), "ChiaKeyUpdateProbe-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(temporary);
-            try
-            {
-                if (ChiaKeyUpdatesValidateCore(path, temporary) == 0)
-                    throw new InvalidDataException(Ui.Text("詞庫無法由輸入引擎載入，保留原詞庫。"));
-            }
-            finally { Directory.Delete(temporary, true); }
-        }
-
-        internal static void ValidateDatabase(string path)
-        {
-            using (Sqlite db = new Sqlite(path))
-            {
-                Require(db.Scalar("PRAGMA integrity_check;") == "ok", "SQLite integrity_check");
-                foreach (string table in new[] { "cooked_information", "prepopulated_service_data", "unigrams", "bigrams", "Mandarin-bpmf-cin", "chiaki_db_metadata", "chiaki_db_sources" })
-                    Require(db.Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='" + table + "';") == "1", table);
-                Require(db.Scalar("SELECT value FROM chiaki_db_metadata WHERE key='schema_version';") == "1", "schema_version");
-                Require(db.Scalar("SELECT COUNT(*) FROM cooked_information WHERE key='version' AND value!='';") == "1", Ui.Text("詞庫版本"));
-                Minimum(db, "SELECT COUNT(*) FROM unigrams;", 1000);
-                Minimum(db, "SELECT COUNT(*) FROM 'Mandarin-bpmf-cin';", 1000);
-                Minimum(db, "SELECT COUNT(*) FROM unigrams WHERE qstring='_punctuation_list';", 50);
-                Minimum(db, "SELECT COUNT(*) FROM 'Mandarin-bpmf-cin' WHERE key='_punctuation_list';", 50);
-                Minimum(db, "SELECT COUNT(*) FROM prepopulated_service_data WHERE key='canned_messages_timestamp' AND CAST(value AS INTEGER)>0;", 1);
-                foreach (string key in new[] { "_punctuation_<", "_punctuation_Standard_<" })
-                {
-                    Require(db.Scalar("SELECT current FROM unigrams WHERE qstring='" + key + "' ORDER BY probability DESC,current LIMIT 1;") == "，", Ui.Text("全形標點"));
-                    Require(db.Scalar("SELECT value FROM 'Mandarin-bpmf-cin' WHERE key='" + key + "' ORDER BY rowid LIMIT 1;") == "，", Ui.Text("注音全形標點"));
-                }
-                Require(db.Scalar("SELECT COUNT(*) FROM prepopulated_service_data WHERE key IN ('onekey_services','onekey_services_timestamp');") == "0", Ui.Text("禁止的 OneKey 資料"));
-                string canned = db.Scalar("SELECT value FROM prepopulated_service_data WHERE key='canned_messages' LIMIT 1;");
-                Require(canned != null && canned.Length > 1000, Ui.Text("符號表資料"));
-                XmlDocument document = new XmlDocument(); document.XmlResolver = null;
-                XmlReaderSettings settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null };
-                using (XmlReader reader = XmlReader.Create(new StringReader(canned), settings)) document.Load(reader);
-                Require(document.SelectNodes("/plist/dict/key[.='CannedMessages']/following-sibling::*[1][self::array]/dict").Count > 0, Ui.Text("符號表分類"));
-            }
-        }
-        private static void Require(bool condition, string name)
-        {
-            if (!condition) throw new InvalidDataException(Ui.Text("詞庫驗證失敗：") + name);
-        }
-        private static void Minimum(Sqlite db, string sql, long minimum)
-        {
-            long count; Require(long.TryParse(db.Scalar(sql), out count) && count >= minimum, sql);
-        }
-
-        // Windows 10 ships WinSQLite. No downloaded code or extra runtime is needed for validation.
-        internal sealed class Sqlite : IDisposable
-        {
-            private IntPtr database;
-            [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int sqlite3_open_v2(byte[] path, out IntPtr db, int flags, IntPtr vfs);
-            [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int sqlite3_close(IntPtr db);
-            [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int sqlite3_prepare_v2(IntPtr db, byte[] sql, int length, out IntPtr statement, IntPtr tail);
-            [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int sqlite3_step(IntPtr statement);
-            [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr sqlite3_column_text(IntPtr statement, int column);
-            [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int sqlite3_column_bytes(IntPtr statement, int column);
-            [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int sqlite3_finalize(IntPtr statement);
-            internal Sqlite(string path)
-            {
-                if (sqlite3_open_v2(Utf8.GetBytes(path + "\0"), out database, 1, IntPtr.Zero) != 0)
-                { Dispose(); throw new InvalidDataException(Ui.Text("無法以唯讀模式開啟詞庫。")); }
-            }
-            internal string Scalar(string sql)
-            {
-                IntPtr statement;
-                if (sqlite3_prepare_v2(database, Utf8.GetBytes(sql + "\0"), -1, out statement, IntPtr.Zero) != 0)
-                    throw new InvalidDataException(Ui.Text("詞庫缺少必要資料或欄位。"));
-                try
-                {
-                    int step = sqlite3_step(statement);
-                    if (step == 101) return null;
-                    if (step != 100) throw new InvalidDataException(Ui.Text("詞庫查詢失敗。"));
-                    IntPtr value = sqlite3_column_text(statement, 0);
-                    int size = sqlite3_column_bytes(statement, 0);
-                    if (size > 8 * 1024 * 1024) throw new InvalidDataException(Ui.Text("詞庫資料超過限制。"));
-                    byte[] bytes = new byte[size]; if (size > 0) Marshal.Copy(value, bytes, 0, size);
-                    string result = Utf8.GetString(bytes);
-                    Require(sqlite3_step(statement) == 101, Ui.Text("查詢結果不唯一"));
-                    return result;
-                }
-                finally { sqlite3_finalize(statement); }
-            }
-            public void Dispose() { if (database != IntPtr.Zero) { sqlite3_close(database); database = IntPtr.Zero; } }
         }
     }
 }

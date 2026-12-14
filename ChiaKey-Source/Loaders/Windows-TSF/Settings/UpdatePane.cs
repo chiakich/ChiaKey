@@ -191,47 +191,33 @@ namespace ChiaKey.Settings
         private async Task Check(Section section, bool isLexicon, bool shown = false)
         {
             if (section.busy || IsDisposed) return;
-            if (isLexicon && service.HasLexiconPackageTool)
+            if (isLexicon)
             {
                 // showing the pane only reads the installed version; installing waits for the button
+                if (!service.HasLexiconPackageTool) return;
                 if (shown) await ShowLexiconPackageVersion(section);
                 else await CheckLexiconPackage(section);
                 return;
             }
             bool includeBeta = beta.Checked;
             section.offer = null;
-            SetBusy(section, isLexicon, true);
+            SetBusy(section, false, true);
             section.status.Text = Ui.Text("正在檢查更新…");
             try
             {
-                string currentVersion = service.AppReleaseVersion;
-                if (isLexicon)
-                {
-                    currentVersion = await Task.Run(delegate
-                    {
-                        service.RecoverLexicon();
-                        return service.CurrentLexiconVersion();
-                    });
-                }
-                if (IsDisposed) return;
-                section.current.Text = currentVersion;
-                UpdateOffer offer = await Task.Run(delegate
-                {
-                    if (isLexicon) return service.CheckLexicon(false);
-                    return service.CheckApp(includeBeta, false);
-                });
+                section.current.Text = service.AppReleaseVersion;
+                UpdateOffer offer = await Task.Run(delegate { return service.CheckApp(includeBeta, false); });
                 if (IsDisposed) return;
                 section.latest.Text = offer == null ? Ui.Text("無可用版本") : offer.Version;
-                bool newer = offer != null && (isLexicon
-                    ? UpdateService.CompareVersions(offer.Version, currentVersion)
-                    : UpdateService.CompareAppVersions(offer.Version, service.AppUpdateVersion)) > 0;
+                bool newer = offer != null &&
+                    UpdateService.CompareAppVersions(offer.Version, service.AppUpdateVersion) > 0;
                 section.offer = newer ? offer : null;
                 section.checkedAt.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
                 section.status.Text = offer == null ? Ui.Text("無可用版本") :
                     newer ? Ui.Text("有新版本可供下載。") : Ui.Text("已是最新版本。");
             }
             catch (Exception error) { if (!IsDisposed) section.status.Text = Ui.Text("檢查失敗：") + error.Message; }
-            finally { SetBusy(section, isLexicon, false); }
+            finally { SetBusy(section, false, false); }
         }
 
         private async Task Install(Section section, bool isLexicon)
@@ -243,15 +229,11 @@ namespace ChiaKey.Settings
             try
             {
                 string installer = null;
-                await Task.Run(delegate
-                {
-                    if (isLexicon) service.InstallLexicon(offer);
-                    else installer = service.DownloadApp(offer);
-                });
+                // a lexicon never has an offer: its tool installs as it checks
+                await Task.Run(delegate { installer = service.DownloadApp(offer); });
                 if (IsDisposed) return;
-                if (!isLexicon) UpdateService.InstallApp(installer, offer.Sha256);
-                else { section.offer = null; RefreshCurrent(); }
-                section.status.Text = isLexicon ? Ui.Text("詞庫已更新。") : Ui.Text("已開啟安裝器。");
+                UpdateService.InstallApp(installer, offer.Sha256);
+                section.status.Text = Ui.Text("已開啟安裝器。");
             }
             catch (Exception error) { if (!IsDisposed) section.status.Text = Ui.Text("更新失敗：") + error.Message; }
             finally { SetBusy(section, isLexicon, false); }

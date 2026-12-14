@@ -35,7 +35,6 @@ add_library(chiakey_tsf_engine STATIC
     SharedState.cpp
     OutputFilter.cpp
     "${CHIAKEY_SOURCE}/ModulePackages/OVOFHanConvert/TaiwanToSimplified.cpp"
-    UpdateLexicon.cpp
 )
 target_include_directories(chiakey_tsf_engine PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(chiakey_tsf_engine PRIVATE "${CHIAKEY_SOURCE}/ModulePackages/OVOFHanConvert")
@@ -115,15 +114,18 @@ target_link_libraries(ChiaKeyTsf PRIVATE chiakey_tsf_engine comctl32 gdi32 msimg
                                          uuid uxtheme)
 set_target_properties(ChiaKeyTsf PROPERTIES PREFIX "")
 
-if(EXISTS "${CHIAKEY_LEXICON_DATABASE}")
+# the package's lexicon.db, with bigrams.ckb beside it: the DLL's bundled lexicon
+get_filename_component(CHIAKEY_LEXICON_PACKAGE "${CHIAKEY_LEXICON_DATABASE}" DIRECTORY)
+if(EXISTS "${CHIAKEY_LEXICON_DATABASE}" AND EXISTS "${CHIAKEY_LEXICON_PACKAGE}/bigrams.ckb")
     add_custom_command(TARGET ChiaKeyTsf POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:ChiaKeyTsf>/LexiconV2"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${CHIAKEY_LEXICON_DATABASE}"
-                "$<TARGET_FILE_DIR:ChiaKeyTsf>/ChiaKeySource.db"
+                "${CHIAKEY_LEXICON_DATABASE}" "${CHIAKEY_LEXICON_PACKAGE}/bigrams.ckb"
+                "$<TARGET_FILE_DIR:ChiaKeyTsf>/LexiconV2"
         VERBATIM)
 else()
-    message(WARNING "CHIAKEY_LEXICON_DATABASE not set: ChiaKeySource.db has to be "
-                    "copied next to ChiaKeyTsf.dll by hand.")
+    message(WARNING "CHIAKEY_LEXICON_DATABASE is not a V2 package's lexicon.db: the "
+                    "package has to be copied into LexiconV2 next to ChiaKeyTsf.dll by hand.")
 endif()
 
 # Every Windows 10 and 11 has .NET Framework 4.8 and its C# 5 compiler, so the
@@ -239,7 +241,7 @@ if(CHIAKEY_CSC)
             VERBATIM)
         add_test(NAME chiakey_windows_updates
             COMMAND "$<TARGET_FILE_DIR:ChiaKeyTsf>/ChiaKeyUpdateTests.exe"
-                    "${CMAKE_CURRENT_BINARY_DIR}" "${CHIAKEY_LEXICON_DATABASE}")
+                    "${CMAKE_CURRENT_BINARY_DIR}")
         file(TO_NATIVE_PATH "${CMAKE_CURRENT_BINARY_DIR}/PreferenceLayoutTests.exe" layout_tests_exe)
         file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/Settings/PreferenceLayoutTests.cs" layout_tests_source)
         add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/PreferenceLayoutTests.exe"
@@ -325,6 +327,10 @@ if(BUILD_TESTING AND EXISTS "${CHIAKEY_LEXICON_DATABASE}")
     add_executable(chiakey_tsf_engine_test EngineTest.cpp)
     target_compile_options(chiakey_tsf_engine_test PRIVATE /W4 /permissive-)
     target_link_libraries(chiakey_tsf_engine_test PRIVATE chiakey_tsf_engine)
+    # LexiconPackageFixture turns a V1 source lexicon into the bundled package
+    target_include_directories(chiakey_tsf_engine_test PRIVATE
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests"
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source")
     add_dependencies(chiakey_tsf_engine_test ChiaKeyStateHost)
 
     add_test(NAME chiakey_tsf_engine_reset

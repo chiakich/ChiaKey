@@ -48,8 +48,8 @@ workflow 的 notes_macos／notes_windows 可補充 Markdown，無須額外 JSON 
 
 `.github/workflows/core-msvc.yml` 在 `windows-latest` 上編譯核心並跑 smoke test，
 另一個 job 編譯 TSF 前端（DLL、圖示、設定程式）並跑 `chiakey_tsf_engine_test`。
-詞庫不在 git 裡，所以由一個 `macos-26` job 用 `install-lexicon-release.sh
---dry-run --keep-downloads` 下載並驗證，再以 artifact 交給 Windows job。
+詞庫不在 git 裡，所以由一個 Ubuntu job 用 `Scripts/fetch-lexicon-v2.sh` 下載釘住的
+V2 套件並核對 manifest 雜湊，再以 artifact 交給 Windows job。
 
 已在 Windows 上實際執行過的：注音組字、選字、標點、多 context 隔離、設定即時
 重載、學習寫入落到磁碟，以及引擎一結束就存檔。
@@ -255,29 +255,26 @@ SQLite 真正查資料的部分不到 10%。原因是 autocommit 下每條查詢
 新安裝器以原始桌面使用者執行 `/update-register`，把登入啟動
 路徑改到新版；舊 helper 注意到路徑改變後退出，新 helper 接手。解除安裝移除啟動項。
 
-詞庫採用與 Mac 相同的 CDN manifest，網路失敗時回到 GitHub。只接受詞庫 repo
-release／CDN 的 HTTPS artifact URL，schema 1；DB 的 manifest SHA-256 必須與
-GitHub release 校驗清單一致。WinSQLite 唯讀驗證 integrity、必要 tables／metadata、
-最小筆數、Shift+, 標點、符號 plist 與禁止的 OneKey 資料，再由實際 bundled core
-建立隔離 Runtime 並驗證「你好」組字。optional metadata 也核對 SHA-256。
+更新狀態存於 `%APPDATA%\ChiaKeyUpdates`，與 low-integrity 的學習資料目錄分開。
+AppContainer 只有讀取權限，不能修改下載的 EXE。2.0 起詞庫只有 V2 套件（下一節），
+不再下載、驗證或回退 V1 詞庫。
 
-外部詞庫與更新狀態存於 `%APPDATA%\ChiaKeyUpdates`，與 low-integrity 的學習資料
-目錄分開。AppContainer 只有讀取權限，不能修改下載的 EXE 或詞庫啟用指標。
-每次下載建立新版本目錄，再以 `File.Replace` 原子更新 `Lexicons/active.txt`；第一行
-為目前目錄名、第二行為前一版。TSF 只接受安全目錄名，依序嘗試目前／前一版／內建 DB。
-每個 Engine 在沒有組字時才接上新 Runtime，詞彙編輯器亦使用目前載入的 DB。
-helper 若發現外部 DB 被移除或損壞，會驗證前一版並修正指標，讓下次檢查能重試。
-保留舊版本檔案以供仍持有 SQLite handle 的應用程式繼續使用。
+1.x 留下的 `ChiaKeyUpdates\Lexicons\` 在 V2 確實能打字後刪除：TSF 的 Smart Mandarin
+在 V2 詞庫上送出含漢字的文字時，在學習資料目錄寫下 `LexiconV2Typed` 標記
+（AppContainer 也寫得進去；以私有暫存目錄執行的 AppContainer 不寫）；背景 helper
+每分鐘看到標記就刪掉整個 `Lexicons\`。還有應用程式載著 1.x 的 DLL 時資料庫開著、
+刪不掉，下一輪再試。標記只會觸發刪除 2.x 不讀的檔案，所以被其他程式偽造也無害。
+使用者把兩種自動更新都關掉時 helper 不常駐，V1 詞庫會留到重新打開為止。
 
 `chiakey_windows_updates` 是離線 CTest：以 fixture 取代網路、不寫入登入啟動項、不
-啟動安裝器，涵蓋合法安裝、hash／SQLite／core 拒絕、回退、重新嘗試、Windows
-頻道、快取竄改與三天／每日節流；原有 TSF engine test 另測指標解析。
+啟動安裝器，涵蓋 Windows 頻道、快取竄改、每日節流與網路失敗重試，以及 V1 詞庫
+只在標記出現後、且沒有人開著時才刪除。
 正式發布前仍須實測網路下載、UAC／取消、登入排程、更新中組字與 AppContainer 載入。
 
 ## V2 詞庫套件
 
 V2 詞庫的驗證、安裝、啟用、清理是共用 C++，規則見 `LexiconV2Contract.md`，
-介面在 `ChiaKeyCore/LexiconPackage.h`。它與上面的 V1 詞庫更新並行，互不影響。
+介面在 `ChiaKeyCore/LexiconPackage.h`。
 這部分在 macOS 上寫成；Windows 分支 2026-12-10 已用 MSVC 編譯，`chiakey_lexicon_package`
 等 CTest 全數通過（片語編輯器改讀套件的部分是之後加的，尚未在 Windows 編譯）：
 
@@ -292,10 +289,9 @@ V2 詞庫的驗證、安裝、啟用、清理是共用 C++，規則見 `LexiconV
 - 宿主行程（含 AppContainer）只用 `ActivePackage::Open`，它不寫任何東西；
   `Installer` 只給 `ChiaKeySettings.exe` 用。設定程式是 C#，需要先在 `ChiaKeyCoreC`
   加上對應的 C 介面。
-- 引擎載入已接上但未在 Windows 編譯：`DefaultPaths` 把
-  `%APPDATA%\ChiaKeyUpdates\LexiconV2` 填進 `RuntimePaths::lexiconPackageRoot`，
-  `Runtime::Create` 有可用套件就用、否則用原本的 `lexiconDatabasePath`；
-  `SharedRuntime` 每次刷新比對 `LexiconPackageState()`，套件換了就重建 runtime。
-  目前沒有任何東西會安裝套件，所以在下載與安裝接上之前行為與現在相同。
-  片語編輯器（`PhraseEditorExports.cpp`）仍拿 V1 詞庫路徑。
+- 引擎：`DefaultPaths` 把 `%APPDATA%\ChiaKeyUpdates\LexiconV2` 填進
+  `RuntimePaths::lexiconPackageRoot`，`lexiconDatabasePath` 是安裝器放在
+  `{app}\{版本}\LexiconV2\` 的內附套件；`Runtime::Create` 有可用的已安裝套件就用，
+  否則用內附套件，不接受 V1 詞庫。`SharedRuntime` 每次刷新比對 `LexiconPackageState()`，
+  套件換了就重建 runtime。片語編輯器（`PhraseEditorExports.cpp`）拿同一組路徑。
 - 測試裡的符號連結案例在沒有建立連結權限時會退化成「檔案不存在」，結果相同。

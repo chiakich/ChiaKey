@@ -25,4 +25,3 @@ EXPORTS
     ChiaKeySimplifyText
     ChiaKeyWordCounts
     ChiaKeyClearWordCounts
-    ChiaKeyUpdatesValidateCore
