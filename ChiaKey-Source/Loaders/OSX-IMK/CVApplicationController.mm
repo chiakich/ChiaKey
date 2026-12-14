@@ -490,12 +490,18 @@ static const NSTimeInterval kLexiconPackageReloadIdleSeconds = 5.0;
 
 // Any ChiaKey bundle before 2.0 on this Mac, installed or running, still reads
 // Lexicons/; deleting it under a running one also invalidates its SQLite file.
+// The input method itself, not the helper apps it ships (PhraseEditor is 1.1.x
+// inside 2.0): com.chiakey.inputmethod.<name>, nothing after it.
+static BOOL ChiaKeyIsInputMethodBundleID(NSString *identifier) {
+  return [identifier hasPrefix:@"com.chiakey.inputmethod."] &&
+         [[identifier componentsSeparatedByString:@"."] count] == 4;
+}
+
 static BOOL ChiaKeyV1BundlePresent(void) {
   NSMutableArray *bundles = [NSMutableArray array];
   for (NSRunningApplication *app in
        [[NSWorkspace sharedWorkspace] runningApplications]) {
-    if ([[app bundleIdentifier] hasPrefix:@"com.chiakey.inputmethod."] &&
-        [app bundleURL])
+    if (ChiaKeyIsInputMethodBundleID([app bundleIdentifier]) && [app bundleURL])
       [bundles addObject:[app bundleURL]];
   }
   NSFileManager *fm = [NSFileManager defaultManager];
@@ -511,8 +517,7 @@ static BOOL ChiaKeyV1BundlePresent(void) {
   }
   for (NSURL *url in bundles) {
     NSDictionary *info = [[NSBundle bundleWithURL:url] infoDictionary];
-    if (![[info objectForKey:@"CFBundleIdentifier"]
-            hasPrefix:@"com.chiakey.inputmethod."])
+    if (!ChiaKeyIsInputMethodBundleID([info objectForKey:@"CFBundleIdentifier"]))
       continue;
     // ChiaKey sets only CFBundleVersion
     NSString *version = [info objectForKey:@"CFBundleVersion"];

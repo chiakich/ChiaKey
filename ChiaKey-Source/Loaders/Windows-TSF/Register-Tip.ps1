@@ -35,7 +35,11 @@ if (-not $Unregister) {
         if ($LASTEXITCODE -ne 0) { throw "icacls failed for $resolvedDll" }
     }
     # the bundled lexicon package, inherited by its files
+    # the x86 DLL lives in a subfolder and reads the package beside its parent
     $package = Join-Path $moduleDirectory 'LexiconV2'
+    if (-not (Test-Path -LiteralPath $package -PathType Container)) {
+        $package = Join-Path (Split-Path -Parent $moduleDirectory) 'LexiconV2'
+    }
     if (Test-Path -LiteralPath $package -PathType Container) {
         & $icacls $package /grant '*S-1-15-2-1:(OI)(CI)(RX)' /T /q | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "icacls failed for $package" }

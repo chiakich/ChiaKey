@@ -120,22 +120,10 @@ artifacts/release/ChiaKey-<CFBundleVersion>.pkg
 
 `NOTARY_PROFILE` 是 `xcrun notarytool store-credentials` 建立在 keychain 裡的 profile 名稱。CI 不能直接使用本機 keychain profile 時，應在 CI job 裡建立 temporary keychain 與 profile，再呼叫同一支 script。
 
-## 可選：bundle 本機詞庫
+## 內附詞庫
 
-正式 release 不應使用本機詞庫；預設流程會抓 GitHub release。只有在做本機測試時，
-才建議把目前 active local lexicon 放進 app bundle 作為 fallback DB：
-
-```sh
-Scripts/build-release-package.sh --bundle-local-lexicon
-```
-
-或指定另一份 DB：
-
-```sh
-Scripts/build-release-package.sh --local-lexicon /path/to/ChiaKeySource.db
-```
-
-正式 release 應使用已驗證、版本化的詞庫 release artifact，而不是臨時本機 DB。
+app 一律內附 `Packaging/LexiconV2/bundled-package.env` 釘住的 V2 套件，打包時核對
+manifest 雜湊與簽章；2.0 起沒有 V1 詞庫，也沒有用本機 DB 打包的選項。
 
 ## 手動發佈 Release(GitHub Action)
 

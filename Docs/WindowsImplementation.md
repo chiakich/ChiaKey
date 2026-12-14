@@ -264,7 +264,7 @@ AppContainer 只有讀取權限，不能修改下載的 EXE。2.0 起詞庫只�
 （AppContainer 也寫得進去；以私有暫存目錄執行的 AppContainer 不寫）；背景 helper
 每分鐘看到標記就刪掉整個 `Lexicons\`。還有應用程式載著 1.x 的 DLL 時資料庫開著、
 刪不掉，下一輪再試。標記只會觸發刪除 2.x 不讀的檔案，所以被其他程式偽造也無害。
-使用者把兩種自動更新都關掉時 helper 不常駐，V1 詞庫會留到重新打開為止。
+使用者把兩種自動更新都關掉時 helper 不常駐，改由每次登入執行的 `/install-lexicon` 刪除。
 
 `chiakey_windows_updates` 是離線 CTest：以 fixture 取代網路、不寫入登入啟動項、不
 啟動安裝器，涵蓋 Windows 頻道、快取竄改、每日節流與網路失敗重試，以及 V1 詞庫

@@ -226,11 +226,13 @@ bundle_lexicon_v2() {
   if [[ -z "${from}" ]]; then
     # shellcheck source=/dev/null
     source "${ROOT_DIR}/Packaging/LexiconV2/bundled-package.env"
-    from="${LEXICON_V2_CACHE}/${LEXICON_V2_TAG}"
+    # keyed by the pinned manifest too, so a redrafted tag is fetched again
+    from="${LEXICON_V2_CACHE}/${LEXICON_V2_TAG}-${LEXICON_V2_MANIFEST_SHA256:0:16}"
     if [[ "${DRY_RUN}" != "1" && ! -f "${from}/.complete" ]]; then
       run /bin/rm -rf "${from}"
       run /bin/mkdir -p "${from}"
-      run gh release download "${LEXICON_V2_TAG}" -R "${LEXICON_V2_REPO}" -D "${from}"
+      run gh release download "${LEXICON_V2_TAG}" -R "${LEXICON_V2_REPO}" -D "${from}" \
+        -p manifest.json -p manifest.json.sig -p lexicon.db -p bigrams.ckb
       run /usr/bin/touch "${from}/.complete"
     fi
   fi
