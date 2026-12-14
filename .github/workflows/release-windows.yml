@@ -173,10 +173,6 @@ jobs:
             --resources build/x64/Release --scratch "$check/scratch"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      # Code signing goes here once SignPath Foundation grants the certificate
-      # (see README, Code signing policy): the DLLs and ChiaKeySettings.exe
-      # before the installer is built, then the installer itself.
-
       - name: Build the installer
         shell: pwsh
         run: |

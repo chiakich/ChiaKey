@@ -10,10 +10,6 @@
 
 ### 尚未簽章
 
-這個版本的檔案**尚未簽章**。執行安裝檔時 SmartScreen 會出現「Windows 已保護您的電腦」，請按「其他資訊 > 仍要執行」。開啟了「智慧型應用程式控制」（Smart App Control）的電腦會直接擋下，暫時無法使用。
-
-### Code signing policy
-
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) — applied for, not yet granted. See the [code signing policy](https://github.com/chiakich/ChiaKey#code-signing-policy).
+這個版本的檔案**尚未簽章**，簽章還在處理中。執行安裝檔時 SmartScreen 會出現「Windows 已保護您的電腦」，請按「其他資訊 > 仍要執行」。開啟了「智慧型應用程式控制」（Smart App Control）的電腦會直接擋下，暫時無法使用。
 
 ### SHA-256
