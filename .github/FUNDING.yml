@@ -12,4 +12,4 @@ lfx_crowdfunding: # Replace with a single LFX Crowdfunding project-name e.g., cl
 polar: # Replace with a single Polar username
 buy_me_a_coffee: # Replace with a single Buy Me a Coffee username
 thanks_dev: # Replace with a single thanks.dev username
-custom: ['https://payment.opay.tw/Broadcaster/Donate/9FBD07EA250D8690439227D01A934C15']
+custom: ['https://p.ecpay.com.tw/2A3B186']
