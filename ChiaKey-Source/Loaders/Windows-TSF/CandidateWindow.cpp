@@ -169,9 +169,9 @@ void CandidateWindow::updateFonts(UINT dpi) {
     dpi_ = dpi;
     fontPoints_ = candidateFontSize_;
     candidateFont_ = MakeFont(L"Microsoft JhengHei", fontPoints_, FW_BOLD, dpi);
-    // the key numbers are as large as the candidates
+    // the key numbers are as large as the candidates; the page indicator follows at two thirds
     keyFont_ = MakeFont(L"Arial", fontPoints_, FW_BOLD, dpi);
-    indicatorFont_ = MakeFont(L"Arial", 7, FW_BOLD, dpi);
+    indicatorFont_ = MakeFont(L"Arial", std::max(9, fontPoints_ * 2 / 3), FW_BOLD, dpi);
     hintFont_ = MakeFont(L"Microsoft JhengHei", 9, FW_NORMAL, dpi);
 
     HDC dc = GetDC(window_);
@@ -243,6 +243,11 @@ SIZE CandidateWindow::measure() {
             for (size_t index = columnStart; index < columnEnd; ++index)
                 width = std::max(width, TextWidth(dc, candidateFont_, allCandidates_[index]) +
                                             textLeft() + scale(6));
+            // the right-aligned page indicator ends under the last column, and when that column
+            // is the current page the down arrow is under it too
+            if (columnStart + candidatesPerPage_ >= last)
+                width = std::max(width, arrowLeft() + scale(kArrowSize + kKeyTextGap) +
+                                            TextWidth(dc, indicatorFont_, pageIndicator()));
             for (size_t index = columnStart; index < columnEnd; ++index) {
                 const int y = top + static_cast<int>(index - columnStart) * rowHeight_;
                 rectIndexes_.push_back(index);
