@@ -156,7 +156,7 @@ format 3 是 format 2 加上兩個情境檔（見「`chars.ckc` 與 `trigrams.ck
 
 ## 發佈位置（草案）
 
-`<F>` 是套件格式版本（目前為 `2`）。每個格式有自己的指標，
+`<F>` 是套件格式版本（目前為 `2` 與 `3`）。每個格式有自己的指標，
 這樣格式升級後，只支援舊格式的引擎仍然找得到它讀得懂的最新套件。
 
 GitHub（manifest 與資料檔的備援）：
@@ -179,8 +179,8 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
 
 | Asset | 內容 |
 |---|---|
-| `manifest.json`、`manifest.json.sig` | 這個版本的 manifest 與簽章 |
-| `lexicon.db`、`bigrams.ckb` | manifest 列出的資料檔 |
+| `manifest.json`、`manifest.json.sig` | 這個版本最新格式的 manifest 與簽章 |
+| `lexicon.db`、`bigrams.ckb`，format 3 另有 `chars.ckc`、`trigrams.ckt` | 各格式 manifest 列出的資料檔，同名檔各格式共用、只放一份 |
 | `manifest-f<F>.json`、`manifest-f<F>.json.sig` | 指標，每個仍在供應的格式各一組 |
 
 1. Release tag 必須等於 manifest 的 `version`（`YYYY.MM.N`，不加前綴）。
@@ -202,8 +202,9 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
    做法是標成 pre-release：`--latest=false` 在 repo 只有這一個 release 時無效，
    GitHub 仍把它當 latest（2026-12-11 在 `stats-2026.12.11` 實測，已改為 pre-release）。
 8. V2 不得寫入 V1 的 CDN 路徑 `/chiakey/lexicon/`，也不得發到舊 repo。
-9. 指標是位元組完全相同的副本：本身格式的 `manifest-f<F>.json` 與 `.sig` 等於同一個
-   release 的 `manifest.json` 與 `.sig`。最新 release 也要帶著每個舊格式的指標，
+9. 指標是位元組完全相同的副本：release 最新格式的 `manifest-f<F>.json` 與 `.sig` 等於同一個
+   release 的 `manifest.json` 與 `.sig`。同一版建出的其他格式各有自己的指標，指向同一個
+   release 的資料檔。最新 release 也要帶著每個舊格式的指標，
    內容是該格式最後一版的 manifest 與簽章；它指向的資料檔留在原本那個 release。
 10. Release 先以草稿建立，所有 asset 上傳完才發佈並標成 latest，
     因此 latest 不會指向缺檔的 release。被任何指標指到的 release 不得刪除。
