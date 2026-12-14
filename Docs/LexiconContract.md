@@ -344,4 +344,4 @@ Release 在以下情境檢查前不算完整：
 
 舊版 app 的 PVPlist 重新輸出時不會 escape dictionary key；`SymbolMetadata` 的 key 含 `&`、`<`、`>` 會讓整份 `canned_messages` 無法解析，符號表與常用語全部消失。因此這些符號不得有 metadata，詞庫產生器會拒絕。
 
-此檢查在 push／PR 的 Symbol metadata compatibility workflow，以及 Release 發佈前執行。Lexicon repo 的 Verify／Release CI 另以獨立 plist parser 驗證產出的新分類保留所有舊欄位、字串與順序。
+此檢查在推上 main／dev 後的 Symbol metadata compatibility workflow，以及 Release 發佈前執行；PR 不跑，因為託管 macOS 機器常排不到。Lexicon repo 的 Verify／Release CI 另以獨立 plist parser 驗證產出的新分類保留所有舊欄位、字串與順序。

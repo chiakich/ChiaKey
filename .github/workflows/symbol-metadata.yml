@@ -1,19 +1,14 @@
 name: Symbol metadata compatibility
 
+# Not on pull requests: the hosted macOS pools often hand out no runner for
+# 15+ minutes, so these run after the merge and again in release.yml before a build.
 on:
-  pull_request:
   push:
     branches: [main, dev]
   workflow_dispatch:
 
 permissions:
   contents: read
-
-# A newer push to the same PR supersedes its run. Other events get a group of
-# their own, since a shared group drops queued runs even without cancelling.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
 
 jobs:
   # GitHub's hosted macOS arm64 pools keep stalling without handing out a runner
