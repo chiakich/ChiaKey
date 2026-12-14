@@ -11,17 +11,7 @@
 #include <string>
 #include <vector>
 
-#if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
+#include "MappedFile.h"
 
 namespace Manjusri {
 
@@ -51,13 +41,7 @@ class BigramStore {
         m_strings(0),
         m_stringsLength(0),
         m_rowOffsets(0),
-        m_rows(0)
-#if defined(_WIN32)
-        ,
-        m_file(INVALID_HANDLE_VALUE),
-        m_mapping(0)
-#endif
-  {
+        m_rows(0) {
     memset(m_pairingID, 0, sizeof(m_pairingID));
   }
 
@@ -67,7 +51,9 @@ class BigramStore {
   // file. lookup() is bounds-safe on its own; verify() is the full check.
   bool open(const std::string& path, std::string* error = 0) {
     close();
-    if (!mapFile(path, error)) return false;
+    if (!m_file.open(path, error)) return false;
+    m_data = m_file.data();
+    m_size = m_file.size();
     if (!parseHeader(error)) {
       close();
       return false;
@@ -76,15 +62,7 @@ class BigramStore {
   }
 
   void close() {
-#if defined(_WIN32)
-    if (m_data) UnmapViewOfFile(m_data);
-    if (m_mapping) CloseHandle(m_mapping);
-    if (m_file != INVALID_HANDLE_VALUE) CloseHandle(m_file);
-    m_mapping = 0;
-    m_file = INVALID_HANDLE_VALUE;
-#else
-    if (m_data) munmap(const_cast<uint8_t*>(m_data), m_size);
-#endif
+    m_file.close();
     m_data = 0;
     m_size = 0;
     m_entryCount = 0;
@@ -309,62 +287,6 @@ class BigramStore {
     end = lo;
   }
 
-#if defined(_WIN32)
-  bool mapFile(const std::string& path, std::string* error) {
-    const int length =
-        MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, 0, 0);
-    if (length <= 0) return fail(error, "bad path");
-    std::vector<wchar_t> wide((size_t)length);
-    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, &wide[0], length);
-
-    // FILE_SHARE_DELETE so an installer can retire the package while a host
-    // still has it mapped.
-    m_file = CreateFileW(&wide[0], GENERIC_READ,
-                         FILE_SHARE_READ | FILE_SHARE_DELETE, 0, OPEN_EXISTING,
-                         FILE_ATTRIBUTE_NORMAL, 0);
-    if (m_file == INVALID_HANDLE_VALUE) return fail(error, "cannot open file");
-
-    LARGE_INTEGER size;
-    if (!GetFileSizeEx(m_file, &size) || size.QuadPart <= 0 ||
-        size.QuadPart > 0xffffffffLL)
-      return closeAfterFailure(error, "bad file size");
-
-    m_mapping = CreateFileMappingW(m_file, 0, PAGE_READONLY, 0, 0, 0);
-    if (!m_mapping) return closeAfterFailure(error, "cannot map file");
-    m_data = static_cast<const uint8_t*>(
-        MapViewOfFile(m_mapping, FILE_MAP_READ, 0, 0, 0));
-    if (!m_data) return closeAfterFailure(error, "cannot map file");
-    m_size = (size_t)size.QuadPart;
-    return true;
-  }
-
-  bool closeAfterFailure(std::string* error, const char* message) {
-    close();
-    return fail(error, message);
-  }
-#else
-  bool mapFile(const std::string& path, std::string* error) {
-    const int fd = ::open(path.c_str(), O_RDONLY);
-    if (fd < 0) return fail(error, "cannot open file");
-
-    struct stat info;
-    if (fstat(fd, &info) || info.st_size <= 0 ||
-        (uint64_t)info.st_size > 0xffffffffULL) {
-      ::close(fd);
-      return fail(error, "bad file size");
-    }
-
-    void* mapped =
-        mmap(0, (size_t)info.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
-    ::close(fd);
-    if (mapped == MAP_FAILED) return fail(error, "cannot map file");
-
-    m_data = static_cast<const uint8_t*>(mapped);
-    m_size = (size_t)info.st_size;
-    return true;
-  }
-#endif
-
   const uint8_t* m_data;
   size_t m_size;
   uint32_t m_entryCount;
@@ -377,10 +299,7 @@ class BigramStore {
   const uint8_t* m_rowOffsets;
   const uint8_t* m_rows;
   uint8_t m_pairingID[c_pairingIDSize];
-#if defined(_WIN32)
-  HANDLE m_file;
-  HANDLE m_mapping;
-#endif
+  MappedFile m_file;
 
  private:
   BigramStore(const BigramStore&);
