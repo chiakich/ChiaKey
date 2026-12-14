@@ -1482,11 +1482,23 @@ static void TestFormat3(const fs::path& base) {
   };
   clean();
   CHECK(fs::exists(store.formatDirectory(2) / "current.json"));
-  store.now += 31 * c_day;
+  // a cleanup in between must not count as a use of format 2
+  store.now += 20 * c_day;
+  clean();
+  CHECK(fs::exists(store.formatDirectory(2) / "current.json"));
+  store.now += 11 * c_day;
   clean();
   CHECK(!fs::exists(store.formatDirectory(2)));
   CHECK(fs::exists(store.formatDirectory(3) / "current.json"));
   CHECK(store.open());
+
+  // the app's format 2 bundle does not bring the old format back
+  const fs::path bundle = base / "format3-bundle";
+  BuildPackage(bundle, Version("2027.02.1"));
+  string log;
+  CHECK(InstallBundledPackage(store.options(), bundle.u8string(), true, &log) ==
+        UpdateResult::UpToDate);
+  CHECK(!fs::exists(store.formatDirectory(2) / "current.json"));
 }
 
 static void TestRandomDamage(const fs::path& base) {
@@ -1599,37 +1611,44 @@ static const char* const c_release = "https://github.test/download/";
 static const char* const c_cdn = "https://cdn.test/lexicon-v2/";
 
 struct Published {
+  int format = 2;
   string manifest;
   string signature;
-  string database;
-  string store;
+  // data files by name
+  std::map<string, string> files;
 };
 
 static Published Publish(const fs::path& directory, const PackageSpec& spec) {
   Published release;
+  release.format = spec.format;
   release.manifest = BuildPackage(directory, spec);
   release.signature = ReadAll(directory / kSignatureName);
-  release.database = ReadAll(directory / "lexicon.db");
-  release.store = ReadAll(directory / "bigrams.ckb");
+  vector<const char*> names = {"lexicon.db", "bigrams.ckb"};
+  if (spec.format >= 3) {
+    names.push_back("chars.ckc");
+    names.push_back("trigrams.ckt");
+  }
+  for (const char* name : names) release.files[name] = ReadAll(directory / name);
   return release;
 }
 
 // Puts a release where the contract says each source keeps it.
 static void Serve(FakeFetcher* fetcher, const string& version,
                   const Published& release, bool github, bool cdn) {
+  const string tag = "f" + std::to_string(release.format);
   if (github) {
-    fetcher->files[string(c_github) + "manifest-f2.json"] = release.manifest;
-    fetcher->files[string(c_github) + "manifest-f2.json.sig"] = release.signature;
-    fetcher->files[c_release + version + "/lexicon.db"] = release.database;
-    fetcher->files[c_release + version + "/bigrams.ckb"] = release.store;
+    const string pointer = string(c_github) + "manifest-" + tag + ".json";
+    fetcher->files[pointer] = release.manifest;
+    fetcher->files[pointer + ".sig"] = release.signature;
+    for (const auto& file : release.files)
+      fetcher->files[c_release + version + "/" + file.first] = file.second;
   }
   if (cdn) {
-    fetcher->files[string(c_cdn) + "f2/manifest.json"] = release.manifest;
-    fetcher->files[string(c_cdn) + "f2/manifest.json.sig"] = release.signature;
-    fetcher->files[c_cdn + string("f2/") + version + "/lexicon.db"] =
-        release.database;
-    fetcher->files[c_cdn + string("f2/") + version + "/bigrams.ckb"] =
-        release.store;
+    const string folder = string(c_cdn) + tag + "/";
+    fetcher->files[folder + "manifest.json"] = release.manifest;
+    fetcher->files[folder + "manifest.json.sig"] = release.signature;
+    for (const auto& file : release.files)
+      fetcher->files[folder + version + "/" + file.first] = file.second;
   }
 }
 
@@ -1739,14 +1758,14 @@ static void TestDownload(const fs::path& base) {
 
   // a short file is refused too
   fetcher.files[string(c_release) + "2027.01.11/bigrams.ckb"] =
-      third.store.substr(0, third.store.size() - 1);
+      third.files.at("bigrams.ckb").substr(0, third.files.at("bigrams.ckb").size() - 1);
   report = RunUpdate(&store, &fetcher);
   CHECK(report.result == UpdateResult::Failed);
   CHECK(Contains(report.log, "bytes"));
   CHECK(StagingIsEmpty(store));
 
   // with the file restored the same round installs
-  fetcher.files[string(c_release) + "2027.01.11/bigrams.ckb"] = third.store;
+  fetcher.files[string(c_release) + "2027.01.11/bigrams.ckb"] = third.files.at("bigrams.ckb");
   report = RunUpdate(&store, &fetcher);
   CHECK(report.result == UpdateResult::Installed);
   CHECK(report.manifestSource == "github");
@@ -1786,7 +1805,7 @@ static void TestDownload(const fs::path& base) {
   CHECK(report.result == UpdateResult::Installed);
   CHECK(report.notModified);
   CHECK(ReadAll(store.formatDirectory() / "packages" / store.packages()[0] /
-                "bigrams.ckb") == third.store);
+                "bigrams.ckb") == third.files.at("bigrams.ckb"));
   report = RunUpdate(&store, &fetcher);
   CHECK(report.result == UpdateResult::UpToDate);
   store.now = c_published + 10 * c_day;
@@ -1915,6 +1934,38 @@ static void TestDownloadFormats(const fs::path& base) {
   CHECK(fetcher.asked(string(c_cdn) + "f3/manifest.json"));
   CHECK(Contains(store.current(), "2027.01.3-"));
   CHECK(RunUpdate(&store, &fetcher, {2, 3}).result == UpdateResult::UpToDate);
+  // until format 3 is published, every round asks both of its sources first
+  CHECK(fetcher.requested ==
+        (vector<string>{string(c_cdn) + "f3/manifest.json",
+                        string(c_github) + "manifest-f3.json",
+                        string(c_cdn) + "f2/manifest.json"}));
+
+  // published: the newer format wins, all four files from the CDN
+  PackageSpec three = Version("2027.01.10");
+  three.format = 3;
+  const Published third =
+      Publish(base / "download-formats-remote3", three);
+  Serve(&fetcher, "2027.01.10", third, true, true);
+  store.formats = {2, 3};
+  store.now = c_published + 10 * c_day;
+  report = RunUpdate(&store, &fetcher, {2, 3});
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(report.version == "2027.01.10");
+  for (const char* name : {"lexicon.db", "bigrams.ckb", "chars.ckc", "trigrams.ckt"})
+    CHECK(fetcher.asked(string(c_cdn) + "f3/2027.01.10/" + name));
+  CHECK(!fetcher.asked(c_release));
+  CHECK(!fetcher.asked(string(c_cdn) + "f2/manifest.json"));
+  std::unique_ptr<ActivePackage> active = store.open();
+  CHECK(active && active->manifest().format == 3);
+  CHECK(fs::exists(store.formatDirectory(3) / "current.json"));
+  // and a build that only reads format 2 keeps its own package
+  store.formats = {2};
+  active = store.open();
+  CHECK(active && active->manifest().version == "2027.01.3");
+  store.formats = {2, 3};
+  CHECK(RunUpdate(&store, &fetcher, {2, 3}).result == UpdateResult::UpToDate);
+  CHECK(fetcher.requested ==
+        vector<string>{string(c_cdn) + "f3/manifest.json"});
 }
 
 // The package the app ships: installed when nothing usable is there or the
