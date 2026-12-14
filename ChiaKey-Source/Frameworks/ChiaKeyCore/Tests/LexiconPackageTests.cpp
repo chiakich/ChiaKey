@@ -1519,10 +1519,17 @@ static void TestFormat3(const fs::path& base) {
   CHECK(!fs::exists(store.formatDirectory(2) / "current.json"));
 
   // an engine loads without a context store; the installer still sees damage
+  fs::path chars;
   {
     std::unique_ptr<ActivePackage> active = store.open(&error);
     CHECK(active);
-    if (active) fs::remove(fs::u8path(active->pathForRole(kRoleCharPairStore)));
+    if (active) chars = fs::u8path(active->pathForRole(kRoleCharPairStore));
+  }
+  {
+    // installed files are read-only, which Windows will not delete
+    std::error_code ec;
+    fs::permissions(chars, fs::perms::owner_write, fs::perm_options::add, ec);
+    CHECK(fs::remove(chars, ec) && !ec);
   }
   {
     std::unique_ptr<ActivePackage> active = store.open(&error);
