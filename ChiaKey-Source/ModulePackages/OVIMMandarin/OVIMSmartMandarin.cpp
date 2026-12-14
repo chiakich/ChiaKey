@@ -172,8 +172,12 @@ void OVIMSmartMandarinContext::updateSentenceLogSink(
 
 bool OVIMSmartMandarinContext::updateTypingRepairSink(
     OVLoaderService* loaderService) {
-  const bool track =
-      m_module->m_cfgTypingRepairLog && !loaderService->secureInputMode();
+  const bool secure = loaderService->secureInputMode();
+  if (m_module->m_cfgTypingRepairLog && secure)
+    m_typingRepairTracker.taint();
+  else if (m_BPMFReading.isEmpty())
+    m_typingRepairTracker.clearTaint();
+  const bool track = m_module->m_cfgTypingRepairLog && !secure;
   m_typingRepairTracker.setSink(track ? &m_module->m_typingRepairCounts : 0);
   return track;
 }
@@ -1085,7 +1089,8 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
 
 #if CHIAKEY_TYPING_LOGS
     // deleted down to nothing: whatever comes next is another sentence
-    if (m_manjusri.cursorRightBound() <= m_manjusri.cursorLeftBound())
+    if (m_manjusri.cursorRightBound() <= m_manjusri.cursorLeftBound() &&
+        m_BPMFReading.isEmpty())
       m_sentenceLogTracker.discarded();
 #endif
   }
@@ -1193,14 +1198,13 @@ bool OVIMSmartMandarinContext::candidateSelected(
 #if CHIAKEY_TYPING_LOGS
     updateSentenceLogSink(loaderService);
     m_sentenceLogTracker.beforePick(m_manjusri.onScreenWords());
+    const size_t pickedAt = m_cursor - m_manjusri.cursorLeftBound();
 #endif
     if (index < m_completions.size() &&
         m_manjusri.acceptPhraseCompletion(m_completions[index], &filter)) {
 #if CHIAKEY_TYPING_LOGS
-      m_sentenceLogTracker.picked(
-          "completion", m_manjusri.cursorRightBound() -
-                            m_manjusri.cursorLeftBound(),
-          index, m_completions[index].phrase.current);
+      m_sentenceLogTracker.picked("completion", pickedAt, index,
+                                  m_completions[index].phrase.current);
 #endif
       m_BPMFReading.clear();
       readingText->clear();
@@ -1276,16 +1280,15 @@ bool OVIMSmartMandarinContext::candidateNonPanelKeyReceived(
 #if CHIAKEY_TYPING_LOGS
     updateSentenceLogSink(loaderService);
     m_sentenceLogTracker.beforePick(m_manjusri.onScreenWords());
+    const size_t pickedAt = m_cursor - m_manjusri.cursorLeftBound();
 #endif
     if (!m_manjusri.acceptPhraseCompletion(completion, &filter)) {
       loaderService->beep();
       return true;
     }
 #if CHIAKEY_TYPING_LOGS
-    m_sentenceLogTracker.picked(
-        "completion",
-        m_manjusri.cursorRightBound() - m_manjusri.cursorLeftBound(), index,
-        completion.phrase.current);
+    m_sentenceLogTracker.picked("completion", pickedAt, index,
+                                completion.phrase.current);
 #endif
     m_BPMFReading.clear();
     readingText->clear();
@@ -1716,16 +1719,25 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
 void OVIMSmartMandarin::finalize() {}
 
 #if CHIAKEY_TYPING_LOGS
+// A failed write waits a minute before the next due attempt, so a locked
+// file never costs a busy timeout on every key.
 void OVIMSmartMandarin::flushSentenceLog(bool onlyIfDue) {
-  if (onlyIfDue && m_sentenceRecords.size() < 10) return;
-  if (m_sentenceLogStore) m_sentenceLogStore->flush(&m_sentenceRecords);
+  if (onlyIfDue && (m_sentenceRecords.size() < 10 ||
+                    time(NULL) < m_sentenceLogRetryAt))
+    return;
+  if (m_sentenceLogStore && !m_sentenceLogStore->flush(&m_sentenceRecords))
+    m_sentenceLogRetryAt = time(NULL) + 60;
 }
 
 void OVIMSmartMandarin::flushTypingRepairs(bool onlyIfDue) {
-  if (onlyIfDue && ++m_typingRepairSyllablesSinceFlush < 200) return;
+  if (onlyIfDue && (++m_typingRepairSyllablesSinceFlush < 200 ||
+                    time(NULL) < m_typingRepairRetryAt))
+    return;
   if (!m_typingRepairStore) return;
   if (m_typingRepairStore->flush(&m_typingRepairCounts))
     m_typingRepairSyllablesSinceFlush = 0;
+  else
+    m_typingRepairRetryAt = time(NULL) + 60;
 }
 #endif
 

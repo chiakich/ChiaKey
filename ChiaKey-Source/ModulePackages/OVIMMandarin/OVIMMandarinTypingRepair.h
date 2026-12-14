@@ -63,6 +63,16 @@ class TypingRepairTracker {
     m_sink = sink;
   }
 
+  // A key handled under secure input: the reading being typed is not
+  // counted, up to the next syllable or until the reading is empty again.
+  void taint() {
+    resetEpisode();
+    m_lastComposedValid = false;
+    m_tainted = true;
+  }
+
+  void clearTaint() { m_tainted = false; }
+
   void setLayout(const BopomofoKeyboardLayout* layout) {
     if (layout == m_layout) return;
     interrupt();
@@ -117,6 +127,13 @@ class TypingRepairTracker {
 
   void syllableComposed(const BPMF& syllable, bool composedBySpace,
                         bool inDictionary) {
+    // a syllable with keys typed under secure input is dropped whole
+    if (m_tainted) {
+      m_tainted = false;
+      resetEpisode();
+      m_lastComposedValid = false;
+      return;
+    }
     if (!active()) return;
     const string reading = m_layout->keySequenceFromSyllable(syllable);
     const string final = reading + (composedBySpace ? " " : "");
@@ -179,7 +196,7 @@ class TypingRepairTracker {
     size_t keyIndex = 0;
   };
 
-  bool active() const { return m_sink && m_layout; }
+  bool active() const { return m_sink && m_layout && !m_tainted; }
 
   static BPMF::Component ComponentOf(const BPMF& syllable,
                                      BPMF::Component mask) {
@@ -347,6 +364,7 @@ class TypingRepairTracker {
 
   TypingRepairCounts* m_sink = 0;
   const BopomofoKeyboardLayout* m_layout = 0;
+  bool m_tainted = false;
 
   string m_keys;  // reading keys typed since the last composed syllable
   string m_attempt;
@@ -414,15 +432,18 @@ class TypingRepairStore {
     m_db = OVSQLiteConnection::Open(m_path);
     if (!m_db) return false;
     m_db->setBusyTimeout(200);
-    ConfigureTypingLogDatabase(m_db);
-    if (!m_db->hasTable("typing_repair_stats")) {
-      m_db->createTable("typing_repair_stats",
-                        "layout, kind, typed, intended, typed_label, "
-                        "intended_label, count, last_seen");
+    // kept only once fully set up, so a busy first open is retried in full
+    if (!ConfigureTypingLogDatabase(m_db) ||
+        m_db->execute("CREATE TABLE IF NOT EXISTS typing_repair_stats (layout, "
+                      "kind, typed, intended, typed_label, intended_label, "
+                      "count, last_seen)") != SQLITE_OK ||
+        m_db->execute("CREATE UNIQUE INDEX IF NOT EXISTS "
+                      "typing_repair_stats_key ON typing_repair_stats "
+                      "(layout, kind, typed, intended)") != SQLITE_OK) {
+      delete m_db;
+      m_db = 0;
+      return false;
     }
-    m_db->execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS typing_repair_stats_key ON "
-        "typing_repair_stats (layout, kind, typed, intended)");
     return true;
   }
 

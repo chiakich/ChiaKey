@@ -373,6 +373,20 @@ static void TestNullSinkRecordsNothing() {
   CHECK(t.counts.empty());
 }
 
+// ㄍ under secure input, ˋ after it ends: the syllable is dropped whole, and
+// the next one counts again.
+static void TestTaintedReadingIsDropped() {
+  Typist t;
+  t.tracker.taint();
+  t.type("g");
+  t.type("4");
+  CHECK(t.counts.empty());
+  t.backspace();
+  t.type("g6");
+  CHECK(t.count("syllable") == 1);
+  CHECK(t.countKind("composed.sub") == 0);
+}
+
 static void TestMultiComponentKeysSkipOverwrites() {
   Typist t(BopomofoKeyboardLayout::HsuLayout());
   t.type("gl");
@@ -466,6 +480,7 @@ int main(int argc, char** argv) {
   TestNoCandidate();
   TestCandidatePick();
   TestNullSinkRecordsNothing();
+  TestTaintedReadingIsDropped();
   TestMultiComponentKeysSkipOverwrites();
   TestPinyinIsNotTracked();
   TestStoreAccumulates();

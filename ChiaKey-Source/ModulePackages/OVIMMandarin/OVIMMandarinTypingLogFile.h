@@ -40,17 +40,22 @@ inline bool PrepareTypingLogFile(const std::string& path) {
       0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
       0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
       0x1c};
-  setxattr(path.c_str(), "com.apple.metadata:com_apple_backup_excludeItem",
-           exclusion, sizeof(exclusion), 0, XATTR_NOFOLLOW);
-  return true;
+  return setxattr(path.c_str(),
+                  "com.apple.metadata:com_apple_backup_excludeItem", exclusion,
+                  sizeof(exclusion), 0, XATTR_NOFOLLOW) == 0;
 }
 
 // No journal or VACUUM copy written beside it or to $TMPDIR, and freed pages
 // zeroed; the sentence log also VACUUMs after expiring rows.
-inline void ConfigureTypingLogDatabase(OVSQLiteConnection* db) {
-  db->execute("PRAGMA journal_mode = MEMORY");
-  db->execute("PRAGMA temp_store = MEMORY");
-  db->execute("PRAGMA secure_delete = ON");
+inline bool ConfigureTypingLogDatabase(OVSQLiteConnection* db) {
+  // journal_mode reports the mode it ended up in rather than failing
+  OVSQLiteStatementRef journal = db->prepare("PRAGMA journal_mode = MEMORY");
+  if (!journal || journal->step() != SQLITE_ROW ||
+      journal->textOfColumn(0) != std::string("memory"))
+    return false;
+  while (journal->step() == SQLITE_ROW);
+  return db->execute("PRAGMA temp_store = MEMORY") == SQLITE_OK &&
+         db->execute("PRAGMA secure_delete = ON") == SQLITE_OK;
 }
 
 }  // namespace OpenVanilla

@@ -236,10 +236,15 @@ class SentenceLogStore {
     m_db = OVSQLiteConnection::Open(m_path);
     if (!m_db) return false;
     m_db->setBusyTimeout(200);
-    ConfigureTypingLogDatabase(m_db);
-    m_db->execute(
-        "CREATE TABLE IF NOT EXISTS sentences (id INTEGER PRIMARY KEY, time, "
-        "build, syllables, pick_count, committed, shown, picks)");
+    // kept only once fully set up, so a busy first open is retried in full
+    if (!ConfigureTypingLogDatabase(m_db) ||
+        m_db->execute("CREATE TABLE IF NOT EXISTS sentences (id INTEGER "
+                      "PRIMARY KEY, time, build, syllables, pick_count, "
+                      "committed, shown, picks)") != SQLITE_OK) {
+      delete m_db;
+      m_db = 0;
+      return false;
+    }
     return true;
   }
 

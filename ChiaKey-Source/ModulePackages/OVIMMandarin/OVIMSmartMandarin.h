@@ -659,6 +659,8 @@ class OVIMSmartMandarin : public OVInputMethod {
   TypingRepairStore* m_typingRepairStore = 0;
   TypingRepairCounts m_typingRepairCounts;
   size_t m_typingRepairSyllablesSinceFlush = 0;
+  time_t m_typingRepairRetryAt = 0;
+  time_t m_sentenceLogRetryAt = 0;
   SentenceLogStore* m_sentenceLogStore = 0;
   vector<SentenceRecord> m_sentenceRecords;
 #endif
