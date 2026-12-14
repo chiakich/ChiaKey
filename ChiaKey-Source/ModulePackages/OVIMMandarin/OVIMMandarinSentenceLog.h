@@ -13,9 +13,7 @@
 #include "OpenVanilla.h"
 #endif
 
-#ifndef WIN32
-#include <sys/stat.h>
-#endif
+#include "OVIMMandarinTypingLogFile.h"
 
 #include <cstdio>
 #include <ctime>
@@ -153,12 +151,21 @@ class SentenceLogStore {
     }
     m_db->execute("DELETE FROM sentences WHERE time < %lld",
                   (long long)time(NULL) - c_keepSeconds);
+    const bool expired = sqlite3_changes(m_db->connection()) > 0;
 
     if (m_db->execute("COMMIT") != SQLITE_OK) {
       m_db->execute("ROLLBACK");
       return false;
     }
     records->clear();
+
+    // Expired text would otherwise linger in free pages; at most daily, since
+    // a flush runs on the input thread.
+    const long long now = (long long)time(NULL);
+    if (expired && now - m_lastVacuum >= 24 * 60 * 60) {
+      m_db->execute("VACUUM");
+      m_lastVacuum = now;
+    }
     return true;
   }
 
@@ -208,15 +215,11 @@ class SentenceLogStore {
  protected:
   bool open() {
     if (m_db) return true;
-#ifndef WIN32
-    // Created owner-only before SQLite opens it; it holds everything typed.
-    FILE* file = fopen(m_path.c_str(), "a");
-    if (file) fclose(file);
-    chmod(m_path.c_str(), S_IRUSR | S_IWUSR);
-#endif
+    PrepareTypingLogFile(m_path);
     m_db = OVSQLiteConnection::Open(m_path);
     if (!m_db) return false;
     m_db->setBusyTimeout(200);
+    ConfigureTypingLogDatabase(m_db);
     m_db->execute(
         "CREATE TABLE IF NOT EXISTS sentences (id INTEGER PRIMARY KEY, time, "
         "build, syllables, pick_count, committed, shown, picks)");
@@ -226,6 +229,7 @@ class SentenceLogStore {
   string m_path;
   string m_build;
   OVSQLiteConnection* m_db = 0;
+  long long m_lastVacuum = 0;
 };
 
 }  // namespace OpenVanilla

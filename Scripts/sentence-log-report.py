@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Summarise the opt-in sentence log per build, or export it as a gold set."""
+"""Summarise the opt-in sentence log per build, or export it as a gold set.
+
+Only dev-install builds (Scripts/dev-install-local.sh) keep this log.
+"""
 import argparse
 import json
 import sqlite3

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Summarise the opt-in typing repair log Smart Mandarin keeps locally."""
+"""Summarise the opt-in typing repair log Smart Mandarin keeps locally.
+
+Only dev-install builds (Scripts/dev-install-local.sh) keep this log.
+"""
 import argparse
 import sqlite3
 import sys

@@ -1,7 +1,11 @@
 // Sentence log: what a composition records, and how it lands on disk.
 #include <sys/stat.h>
+#include <sys/xattr.h>
+#include <unistd.h>
 
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -50,6 +54,13 @@ static string Texts(const SentenceWords& words) {
   string result;
   for (const SentenceWord& word : words) result += word.text;
   return result;
+}
+
+static string FileBytes(const string& path) {
+  ifstream in(path.c_str(), ios::binary);
+  ostringstream bytes;
+  bytes << in.rdbuf();
+  return bytes.str();
 }
 
 static string QueryOne(OVSQLiteConnection* db, const char* sql) {
@@ -156,7 +167,8 @@ int main(int argc, char** argv) {
           "[{\"r\":[\"R1\"],\"t\":\"P\"}]");
     CHECK(QueryOne(db, "SELECT shown FROM sentences") == "(null)");
     CHECK(QueryOne(db, "SELECT picks FROM sentences") == "[]");
-    db->execute("INSERT INTO sentences (time, committed) VALUES(1, '[]')");
+    db->execute(
+        "INSERT INTO sentences (time, committed) VALUES(1, 'EXPIRED-TEXT')");
     delete db;
 
     SentenceRecord record;
@@ -173,9 +185,33 @@ int main(int argc, char** argv) {
     db = OVSQLiteConnection::Open(logPath);
     CHECK(QueryOne(db, "SELECT count(*) FROM sentences") == "2");
     CHECK(QueryOne(db, "SELECT count(*) FROM sentences WHERE time = 1") == "0");
+    // the expired row is vacuumed away, not left in a free page
+    CHECK(FileBytes(logPath).find("EXPIRED-TEXT") == string::npos);
     CHECK(QueryOne(db, "SELECT shown FROM sentences WHERE time = 2000000000") ==
           "[{\"r\":[\"_passthru_\\\"a\\\\ \"],\"t\":\"x\\u0009y\"}]");
     delete db;
+
+    // out of Time Machine, and no journal left beside it
+    CHECK(getxattr(logPath.c_str(),
+                   "com.apple.metadata:com_apple_backup_excludeItem", 0, 0, 0,
+                   0) > 0);
+    CHECK(access((logPath + "-journal").c_str(), F_OK) != 0);
+  }
+
+  // a copy restored with looser permissions is tightened on the next open
+  {
+    chmod(logPath.c_str(), 0644);
+    SentenceLogStore store(logPath, "abc1234");
+    SentenceRecord record;
+    record.time = 2000000001;
+    SentenceWord word;
+    word.readings.push_back("R1");
+    word.text = "P";
+    record.committed.push_back(word);
+    records.push_back(record);
+    CHECK(store.flush(&records));
+    struct stat info;
+    CHECK(stat(logPath.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600);
   }
 
   delete lm;

@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "Mandarin.h"
+#include "OVIMMandarinTypingLogFile.h"
 
 namespace OpenVanilla {
 using namespace std;
@@ -409,9 +410,11 @@ class TypingRepairStore {
  protected:
   bool open() {
     if (m_db) return true;
+    PrepareTypingLogFile(m_path);
     m_db = OVSQLiteConnection::Open(m_path);
     if (!m_db) return false;
     m_db->setBusyTimeout(200);
+    ConfigureTypingLogDatabase(m_db);
     if (!m_db->hasTable("typing_repair_stats")) {
       m_db->createTable("typing_repair_stats",
                         "layout, kind, typed, intended, typed_label, "
