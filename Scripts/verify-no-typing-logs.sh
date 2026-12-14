@@ -17,12 +17,20 @@ trap 'rm -rf "$work"' EXIT
 found=0
 for target in "$@"; do
   scan="$target"
-  if [[ -f "$target" && "$target" == *.pkg ]]; then
+  if [[ "$target" == *.pkg ]]; then
+    # a bundle-style package keeps its payload compressed, where grep sees nothing
+    [[ -f "$target" ]] || { echo "verify-no-typing-logs: not a flat package: $target" >&2; exit 2; }
     scan="$work/$(basename "$target" .pkg)"
     pkgutil --expand-full "$target" "$scan" >/dev/null
   fi
   [[ -e "$scan" ]] || { echo "verify-no-typing-logs: no such path: $target" >&2; exit 2; }
-  hits="$(grep -rlaE "$pattern" "$scan" 2>/dev/null || true)"
+  # grep exits 1 for no match and 2 for a file it could not read: only 1 passes
+  rc=0
+  hits="$(grep -rlaE "$pattern" "$scan")" || rc=$?
+  if [[ "$rc" -gt 1 ]]; then
+    echo "verify-no-typing-logs: could not read everything in $target" >&2
+    exit 2
+  fi
   if [[ -n "$hits" ]]; then
     found=1
     echo "verify-no-typing-logs: typing log code found in $target:" >&2
