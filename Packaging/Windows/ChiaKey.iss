@@ -98,13 +98,15 @@ Name: "{autoprograms}\千秋輸入法\千秋輸入法字典"; Filename: "{app}\{
 
 [Run]
 ; Install the bundled lexicon package, then preserve update preferences and refresh the per-user
-; startup path after an upgrade. The helper must run as the original desktop user, never with the
+; startup path after an upgrade, and put ChiaKey in the user's input list once. The helper must run as the original desktop user, never with the
 ; installer's elevated token. It is waited for: there is no other lexicon until the package is in.
 ; not the version folder: the helper it starts would hold it as its working folder
 Filename: "{app}\{#Version}\ChiaKeySettings.exe"; Parameters: "/update-register"; WorkingDir: "{sys}"; StatusMsg: "{cm:InstallingLexicon}"; Flags: runasoriginaluser waituntilterminated runhidden
 
 [UninstallRun]
 Filename: "{app}\{#Version}\ChiaKeyStateHost.exe"; Parameters: "/stop"; Flags: runhidden waituntilterminated skipifdoesntexist
+; an input list entry left behind shows in Settings as an unavailable input method
+Filename: "{app}\{#Version}\ChiaKeySettings.exe"; Parameters: "/remove-input-list"; WorkingDir: "{sys}"; RunOnceId: "RemoveInputList"; Flags: runhidden waituntilterminated skipifdoesntexist
 
 [Registry]
 ; Registry entries run after [Files]. Publish only complete installations, in
