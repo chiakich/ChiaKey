@@ -915,7 +915,7 @@ bool InitializeRuntime(const ChiaKey::RuntimePaths& paths, std::string* errorMes
     if (holder.runtime) return true;
     holder.explicitPaths = true;
     holder.explicitRuntimePaths = paths;
-    AdoptLocked(holder, CreateRuntime(paths, errorMessage, false), paths.writablePath, false);
+    AdoptLocked(holder, CreateRuntime(paths, errorMessage), paths.writablePath, false);
     return holder.runtime != nullptr;
 }
 
