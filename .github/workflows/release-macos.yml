@@ -75,8 +75,9 @@ jobs:
           fi
           xcodebuild -version
 
-      - name: Verify symbol metadata compatibility
-        run: Scripts/test-symbol-metadata.sh
+      # pull requests skip these, so a release is where they must pass
+      - name: Compatibility checks
+        uses: ./.github/actions/compatibility-checks
 
       # Issue #25: a relocatable component lets PackageKit redirect the payload
       # onto another copy with the same bundle id, and a postinstall that
@@ -85,7 +86,6 @@ jobs:
       - name: Installer regression tests
         run: |
           set -euo pipefail
-          Scripts/test-postinstall-placement.sh
           Scripts/test-pkg-relocation-metadata.sh
 
       - name: Build release package
