@@ -143,6 +143,12 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 
+      # The typing logs record what is typed and are compiled only into macOS
+      # dev-install builds; this proves none of that code reached Windows.
+      - name: Check for typing log code
+        shell: bash
+        run: Scripts/verify-no-typing-logs.sh build/x64/Release build/Win32/Release
+
       # A V2 build ships the pinned package; checked the way the helper will
       # install it (signature, hashes, structure, probes) before it is packaged.
       - name: Bundle the V2 lexicon package
