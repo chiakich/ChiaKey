@@ -19,6 +19,8 @@ clang++ \
   -I"$SOURCE_DIR/Loaders/OSX-IMK" \
   -I"$SOURCE_DIR/Frameworks/Formosa/Headers" \
   -I"$SOURCE_DIR/Frameworks/Manjusri/Headers" \
+  -I"$SOURCE_DIR/Frameworks/ChiaKeyCore/Source" \
+  -I"$SOURCE_DIR/Frameworks/ChiaKeyCore/Tests" \
   "$TESTS_DIR/TestLegacyImport.mm" \
   "$EDITOR_DIR/PEUserPhraseStore.mm" \
   "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp" \

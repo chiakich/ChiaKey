@@ -630,22 +630,10 @@ static std::string PEOrderClause(PEPhraseSortKey sortKey, BOOL ascending) {
 
 #pragma mark Reading derivation
 
-// Split out so a test can confine the search: the bundle lookup below reaches
-// the installed IME regardless of CFFIXED_USER_HOME.
-- (NSMutableArray *)_lexiconCandidatePaths {
-  NSMutableArray *candidates = [NSMutableArray array];
-  // The lexicon auto-updater installs here; prefer it.
-  NSString *activeDir = [[self _userDataDirectory]
-      stringByAppendingPathComponent:@"Lexicons/active"];
-  [candidates
-      addObject:[activeDir stringByAppendingPathComponent:@"ChiaKeySource.db"]];
-  [candidates
-      addObject:[activeDir stringByAppendingPathComponent:@"KeyKeySource.db"]];
-
-  // Fall back to the lexicon bundled inside the IME app, which the IME itself
-  // uses before one is installed. Without this, a fresh or offline install
-  // would derive every reading as the "ㄅ" placeholder.
-  //
+// The package shipped inside the IME app, which the IME itself falls back to.
+// Split out so a test can confine it: the bundle lookup reaches the installed
+// IME regardless of CFFIXED_USER_HOME.
+- (NSString *)_bundledLexiconPath {
   // We ship inside that bundle (…/ChiaKey.app/Contents/SharedSupport/), so
   // walk up from our own path first. A bundle-identifier lookup is the
   // fallback's fallback: with a dev install sitting next to a release one it
@@ -662,21 +650,12 @@ static std::string PEOrderClause(PEPhraseSortKey sortKey, BOOL ascending) {
     imeURL = [[NSWorkspace sharedWorkspace]
         URLForApplicationWithBundleIdentifier:kChiaKeyIMEBundleIdentifier];
   }
-  if (imeURL) {
-    NSString *bundledDir = [[imeURL path]
-        stringByAppendingPathComponent:@"Contents/Resources/Databases"];
-    [candidates
-        addObject:[bundledDir
-                      stringByAppendingPathComponent:@"ChiaKeySource.db"]];
-    [candidates
-        addObject:[bundledDir
-                      stringByAppendingPathComponent:@"KeyKeySource.db"]];
-  }
-
-  return candidates;
+  return imeURL ? [[imeURL path] stringByAppendingPathComponent:
+                                     @"Contents/Resources/LexiconV2/lexicon.db"]
+                : nil;
 }
 
-// Overridable for the same reason as the candidate paths.
+// Overridable for the same reason as the bundled path.
 - (NSString *)_lexiconPackageRoot {
   return
       [[self _userDataDirectory] stringByAppendingPathComponent:@"LexiconV2"];
@@ -685,11 +664,10 @@ static std::string PEOrderClause(PEPhraseSortKey sortKey, BOOL ascending) {
 - (sqlite3 *)_lexiconDB {
   if (!_lexTried) {
     _lexTried = YES;
-    std::vector<std::string> candidates;
-    for (NSString *path in [self _lexiconCandidatePaths])
-      candidates.push_back(PEStdString(path));
+    NSString *bundled = [self _bundledLexiconPath];
     _lexicon = ChiaKey::EditorLexicon::Open(
-                   PEStdString([self _lexiconPackageRoot]), candidates)
+                   PEStdString([self _lexiconPackageRoot]),
+                   bundled ? PEStdString(bundled) : std::string())
                    .release();
   }
   return _lexicon ? _lexicon->connection() : NULL;

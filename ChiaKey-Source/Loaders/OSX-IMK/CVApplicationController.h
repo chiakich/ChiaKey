@@ -82,6 +82,9 @@
 // One small file read when nothing changed, so activation can afford it.
 // A reload that is due waits for the keyboard to go quiet.
 - (void)reloadIfLexiconPackageChanged;
+// After Smart Mandarin commits text: the first Han text typed on a V2 lexicon
+// retires the V1 lexicon an upgrade from 1.x left behind.
+- (void)smartMandarinDidCommitText:(NSString *)text;
 @end
 
 @interface CVApplicationController (AppDelegate)

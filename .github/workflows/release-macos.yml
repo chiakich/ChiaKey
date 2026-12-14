@@ -113,8 +113,6 @@ jobs:
 
           args=(--pkg-name "ChiaKey-${{ inputs.tag }}.pkg")
           args[1]="${args[1]/ChiaKey-v/ChiaKey-}"
-          # ship the pinned V2 package and its updater (Packaging/LexiconV2/bundled-package.env)
-          args+=(--bundle-lexicon-v2)
 
           if [[ -n "${APP_CERT_P12}" ]]; then
             KEYCHAIN="$RUNNER_TEMP/build.keychain-db"

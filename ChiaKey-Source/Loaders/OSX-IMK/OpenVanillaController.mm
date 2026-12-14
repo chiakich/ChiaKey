@@ -1234,9 +1234,14 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
           setString:[NSString stringWithUTF8String:_context->composingText()
                                                        ->composedCommittedText()
                                                        .c_str()]];
+      // commitComposition: empties the buffer
+      NSString *committed = [[_composingBuffer copy] autorelease];
       _commitFromOurselves = YES;
       [self commitComposition:sender];
       _context->composingText()->finishCommit();
+      if ([OpenVanillaLoader sharedLoader]->primaryInputMethod() ==
+          "SmartMandarin")
+        [appDelegate smartMandarinDidCommitText:committed];
     }
 
     PVCombinedUTF16TextBuffer combinedBuffer(

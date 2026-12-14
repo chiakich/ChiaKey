@@ -140,57 +140,78 @@ static inline BOOL ChiaKeyTakeLockBeforeTimeout(NSLock *lock,
 #pragma mark Reload: one at a time, none lost
 
 // A reload runs elsewhere than the thread that asked for it, so requests can
-// arrive while one is in flight (the Preferences app, a lexicon install and
-// the hourly check all ask). At most one may run -- they all take the loader
-// apart -- and none may be dropped, since each one answers for something that
-// changed on disk. `settle` travels with the request because only an install
-// has a lexicon state to judge afterwards.
+// arrive while one is in flight (the Preferences app, a lexicon package switch
+// and a module change all ask). At most one may run -- they all take the
+// loader apart -- and none may be dropped, since each one answers for
+// something that changed on disk.
 typedef struct {
   BOOL running;
   BOOL pending;
-  BOOL pendingSettle;
 } ChiaKeyReloadQueue;
 
-// YES when the caller should start a reload now, with *settleNow. NO when the
-// request was folded into the one already running and will follow it.
-static inline BOOL ChiaKeyReloadQueueRequest(ChiaKeyReloadQueue *queue,
-                                             BOOL settle, BOOL *settleNow) {
+// YES when the caller should start a reload now. NO when the request was
+// folded into the one already running and will follow it.
+static inline BOOL ChiaKeyReloadQueueRequest(ChiaKeyReloadQueue *queue) {
   if (!queue) return NO;
 
   if (queue->running) {
     queue->pending = YES;
-    if (settle) queue->pendingSettle = YES;
     return NO;
   }
 
   queue->running = YES;
-  if (settleNow) *settleNow = settle;
   return YES;
 }
 
 // Remembers a request the caller could not start at all (loader boot still
 // owns the lock); ChiaKeyReloadQueueTakePending hands it back later.
-static inline void ChiaKeyReloadQueueDefer(ChiaKeyReloadQueue *queue,
-                                           BOOL settle) {
-  if (!queue) return;
-  queue->pending = YES;
-  if (settle) queue->pendingSettle = YES;
+static inline void ChiaKeyReloadQueueDefer(ChiaKeyReloadQueue *queue) {
+  if (queue) queue->pending = YES;
 }
 
 static inline void ChiaKeyReloadQueueDidFinish(ChiaKeyReloadQueue *queue) {
   if (queue) queue->running = NO;
 }
 
-// YES when a request is waiting, with *settle; it is cleared, so a caller that
-// does not act on it loses it.
-static inline BOOL ChiaKeyReloadQueueTakePending(ChiaKeyReloadQueue *queue,
-                                                 BOOL *settle) {
+// YES when a request is waiting; it is cleared, so a caller that does not act
+// on it loses it.
+static inline BOOL ChiaKeyReloadQueueTakePending(ChiaKeyReloadQueue *queue) {
   if (!queue || !queue->pending) return NO;
 
   queue->pending = NO;
-  if (settle) *settle = queue->pendingSettle;
-  queue->pendingSettle = NO;
   return YES;
+}
+
+#pragma mark Retiring the V1 lexicon
+
+// A Han ideograph in committed text: the proof that Smart Mandarin typed on
+// its lexicon, not just passed ASCII or punctuation through.
+static inline BOOL ChiaKeyTextHasHanIdeograph(NSString *text) {
+  NSUInteger length = [text length];
+  for (NSUInteger i = 0; i < length; ++i) {
+    unichar c = [text characterAtIndex:i];
+    if ((c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) ||
+        (c >= 0xF900 && c <= 0xFAFF))
+      return YES;
+    // supplementary planes: the CJK extensions all live in plane 2 and 3
+    if (CFStringIsSurrogateHighCharacter(c) && i + 1 < length) {
+      UTF32Char code = CFStringGetLongCharacterForSurrogatePair(
+          c, [text characterAtIndex:i + 1]);
+      if (code >= 0x20000 && code <= 0x323AF) return YES;
+      ++i;
+    }
+  }
+  return NO;
+}
+
+// A ChiaKey bundle older than 2.0 still reads the V1 lexicon; an unparsable
+// version counts as one, so nothing is deleted on a guess.
+static inline BOOL ChiaKeyBundleVersionReadsV1Lexicon(NSString *version) {
+  if (![version isKindOfClass:[NSString class]] || ![version length]) return YES;
+  NSScanner *scanner = [NSScanner scannerWithString:version];
+  NSInteger major = 0;
+  if (![scanner scanInteger:&major]) return YES;
+  return major < 2;
 }
 
 #endif  // CHIAKEY_INPUT_METHOD_PROCESS_LIFECYCLE_H_

@@ -13,8 +13,6 @@ fi
 
 PROJECT="${ROOT_DIR}/ChiaKey-Source/Takao.xcodeproj"
 DATA_TABLES_DIR="${ROOT_DIR}/ChiaKey-Source/DataTables"
-DATABASES_DIR="${ROOT_DIR}/ChiaKey-Source/Distributions/Takao/CookedDatabase"
-SMART_MANDARIN_DB="${DATABASES_DIR}/ChiaKeySource.db"
 LICENSE_FILE="${ROOT_DIR}/LICENSE"
 COPYING_FILE="${ROOT_DIR}/ChiaKey-Source/COPYING"
 ACKNOWLEDGEMENTS_FILE="${ROOT_DIR}/ChiaKey-Source/ACKNOWLEDGEMENTS"
@@ -23,17 +21,11 @@ UNITTEST_COPYING_FILE="${ROOT_DIR}/ChiaKey-Source/ExternalLibraries/UnitTest++/C
 EXPAT_COPYING_FILE="${ROOT_DIR}/ChiaKey-Source/ExternalLibraries/expat/COPYING"
 ZLIB_README_FILE="${ROOT_DIR}/ChiaKey-Source/ExternalLibraries/zlib/README"
 OPENCC_LICENSE_FILE="${ROOT_DIR}/ChiaKey-Source/ModulePackages/OVOFHanConvert/OpenCC/LICENSE"
-LEXICON_INSTALL_SCRIPT="${ROOT_DIR}/Scripts/install-lexicon-release.sh"
 UNINSTALL_SCRIPT="${ROOT_DIR}/Scripts/uninstall.sh"
-LOCAL_LEXICON_BUNDLE_SCRIPT="${ROOT_DIR}/Scripts/bundle-local-lexicon.sh"
 INSTALLER_TEMPLATE_DIR="${ROOT_DIR}/Packaging/Installer"
 INSTALLER_DISTRIBUTION_TEMPLATE="${INSTALLER_TEMPLATE_DIR}/Distribution.xml.in"
 INSTALLER_RESOURCES_DIR="${INSTALLER_TEMPLATE_DIR}/Resources"
 INSTALLER_SCRIPTS_DIR="${INSTALLER_TEMPLATE_DIR}/Scripts"
-ACTIVE_LEXICON_DB="${HOME}/Library/Application Support/ChiaKey/Lexicons/active/ChiaKeySource.db"
-LEXICON_RELEASE_REPO="${LEXICON_RELEASE_REPO:-chiakich/ChiaKey-Lexicon}"
-LEXICON_RELEASE_TAG="${LEXICON_RELEASE_TAG:-}"
-LEXICON_RELEASE_MANIFEST_URL="${LEXICON_RELEASE_MANIFEST_URL:-}"
 
 SCHEME="Takao-All"
 APP_NAME="ChiaKey.app"
@@ -55,12 +47,6 @@ export COPYFILE_DISABLE=1
 
 SKIP_BUILD=0
 VERBOSE="${VERBOSE:-0}"
-BUNDLE_LOCAL_LEXICON=0
-LOCAL_LEXICON_DB="${ACTIVE_LEXICON_DB}"
-BUNDLE_RELEASE_LEXICON=1
-BUNDLE_LEXICON_V2=0
-# set by an explicit V1 lexicon option; a V2 build otherwise ships no V1 lexicon
-V1_LEXICON_EXPLICIT=0
 LEXICON_V2_FROM=""
 NOTARIZE=0
 STAPLE=1
@@ -89,23 +75,10 @@ Options:
   --notarize                         Submit the package with notarytool.
   --notary-profile PROFILE           notarytool keychain profile. Default: NOTARY_PROFILE env.
   --skip-staple                      Do not staple after notarization.
-  --bundle-local-lexicon             Bundle the active local lexicon into the app.
-                                     Overrides the default GitHub release lexicon.
-  --local-lexicon PATH               Bundle this local ChiaKeySource.db into the app.
-                                     Overrides the default GitHub release lexicon.
-  --bundle-release-lexicon           Download a ChiaKey-Lexicon release into the
-                                     package; postinstall installs it into
-                                     Application Support, not the app bundle.
-                                     This is the default release behavior.
-  --lexicon-repo OWNER/REPO          Lexicon repo. Default: ${LEXICON_RELEASE_REPO}
-  --lexicon-tag TAG                  Lexicon release tag. Default: latest release.
-  --lexicon-manifest-url URL         Manifest URL. Overrides --lexicon-repo/tag.
-  --bundle-lexicon-v2                Ship the pinned V2 package and its updater
-                                     (Packaging/LexiconV2/bundled-package.env)
-                                     in the app. V2 builds then leave Lexicons/
-                                     alone and ship no V1 lexicon unless a V1
-                                     lexicon option is also given.
-  --lexicon-v2-from DIR              Take that package from DIR instead of gh.
+  --bundle-lexicon-v2                Accepted for older callers; every build ships
+                                     the pinned V2 package and its updater
+                                     (Packaging/LexiconV2/bundled-package.env).
+  --lexicon-v2-from DIR              Take the pinned package from DIR instead of gh.
   --keep-work-dir                    Keep temporary staging files.
   -h, --help                         Show this help.
 
@@ -149,40 +122,6 @@ filter_build_noise() {
   '
 }
 
-download() {
-  local output="$1"
-  local url="$2"
-
-  run /usr/bin/curl -fL --retry 3 --silent --show-error \
-    --header "User-Agent: ChiaKey Release Packager" \
-    --output "${output}" "${url}"
-}
-
-verify_sha256() {
-  local file="$1"
-  local expected="$2"
-  local actual
-
-  actual="$(/usr/bin/shasum -a 256 "${file}" | /usr/bin/awk '{print $1}')"
-  if [[ "${actual}" != "${expected}" ]]; then
-    echo "SHA-256 mismatch for ${file}" >&2
-    echo "  expected: ${expected}" >&2
-    echo "  actual:   ${actual}" >&2
-    exit 1
-  fi
-}
-
-validate_manifest_path_component() {
-  local label="$1"
-  local value="$2"
-
-  if [[ -z "${value}" || "${value}" == "." || "${value}" == ".." ||
-        ! "${value}" =~ ^[0-9A-Za-z._-]+$ ]]; then
-    echo "Unsafe ${label} in lexicon manifest: ${value}" >&2
-    exit 1
-  fi
-}
-
 copy_legal_notices() {
   local legal_dir="${BUILT_RESOURCES}/Legal"
   local external_dir="${legal_dir}/ExternalLibraries"
@@ -200,120 +139,6 @@ copy_legal_notices() {
   run /bin/cp "${EXPAT_COPYING_FILE}" "${external_dir}/expat/COPYING"
   run /bin/cp "${ZLIB_README_FILE}" "${external_dir}/zlib/README"
   run /bin/cp "${OPENCC_LICENSE_FILE}" "${external_dir}/OpenCC/LICENSE"
-}
-
-# Staged for postinstall rather than bundled: a copy inside the app would sit
-# next to the one in Application Support for as long as the app is installed.
-RELEASE_LEXICON_DIR=""
-
-fetch_release_lexicon() {
-  local lexicon_dir="${WORK_DIR}/release-lexicon"
-  local manifest_file="${lexicon_dir}/lexicon-manifest.json"
-  local manifest_url="${LEXICON_RELEASE_MANIFEST_URL}"
-
-  run /bin/rm -rf "${lexicon_dir}"
-  run /bin/mkdir -p "${lexicon_dir}"
-
-  if [[ -z "${manifest_url}" ]]; then
-    if [[ -n "${LEXICON_RELEASE_TAG}" ]]; then
-      manifest_url="https://github.com/${LEXICON_RELEASE_REPO}/releases/download/${LEXICON_RELEASE_TAG}/lexicon-manifest.json"
-    else
-      manifest_url="https://github.com/${LEXICON_RELEASE_REPO}/releases/latest/download/lexicon-manifest.json"
-    fi
-  fi
-
-  echo "Downloading lexicon release manifest:"
-  echo "  ${manifest_url}"
-  download "${manifest_file}" "${manifest_url}"
-
-  local artifact_info
-  artifact_info="$(
-    /usr/bin/ruby -rjson - "${manifest_file}" <<'RUBY'
-manifest_path = ARGV.fetch(0)
-manifest = JSON.parse(File.read(manifest_path))
-
-db = manifest.fetch("artifacts").find { |artifact| artifact["kind"] == "chiakey-source-db" }
-metadata = manifest.fetch("artifacts").find { |artifact| artifact["kind"] == "metadata" }
-checksums = manifest.fetch("artifacts").find { |artifact| artifact["kind"] == "checksum" }
-abort "manifest does not contain a chiakey-source-db artifact" unless db
-abort "manifest does not contain a checksum artifact" unless checksums
-
-fields = [
-  manifest.fetch("version"),
-  manifest.fetch("database_schema_version"),
-  db.fetch("url"),
-  db.fetch("filename"),
-  db.fetch("sha256"),
-  metadata&.fetch("url", ""),
-  metadata&.fetch("filename", ""),
-  metadata&.fetch("sha256", ""),
-  checksums.fetch("url"),
-  checksums.fetch("filename")
-]
-# Unit separator, not a tab: tab is IFS whitespace, so `read` would collapse
-# the empty fields of an absent metadata artifact and shift every later value.
-puts fields.join("\x1f")
-RUBY
-  )"
-
-  local version db_schema_version db_url db_filename db_sha metadata_url metadata_filename metadata_sha checksum_url checksum_filename
-  IFS=$'\x1f' read -r version db_schema_version db_url db_filename db_sha metadata_url metadata_filename metadata_sha checksum_url checksum_filename <<<"${artifact_info}"
-
-  validate_manifest_path_component "version" "${version}"
-  validate_manifest_path_component "database filename" "${db_filename}"
-  # The asset may be version-stamped (e.g. ChiaKeySource-2026.06.14.db); it is
-  # bundled as ChiaKeySource.db regardless. Only require a .db extension.
-  if [[ "${db_filename}" != *.db ]]; then
-    echo "Lexicon release database filename must end with .db: ${db_filename}" >&2
-    exit 1
-  fi
-  if [[ -n "${metadata_url}" ]]; then
-    validate_manifest_path_component "metadata filename" "${metadata_filename}"
-  fi
-  validate_manifest_path_component "checksum filename" "${checksum_filename}"
-
-  if [[ "${db_schema_version}" != "1" ]]; then
-    echo "Unsupported lexicon database schema version: ${db_schema_version}" >&2
-    exit 1
-  fi
-
-  local db_download="${lexicon_dir}/${db_filename}"
-  local metadata_download=""
-  echo "Downloading lexicon database:"
-  echo "  ${db_url}"
-  download "${db_download}" "${db_url}"
-  verify_sha256 "${db_download}" "${db_sha}"
-
-  if [[ -n "${metadata_url}" ]]; then
-    metadata_download="${lexicon_dir}/${metadata_filename}"
-    echo "Downloading lexicon metadata:"
-    echo "  ${metadata_url}"
-    download "${metadata_download}" "${metadata_url}"
-    verify_sha256 "${metadata_download}" "${metadata_sha}"
-  fi
-
-  # postinstall cross-checks the database against this list, as a download
-  # would, so the staged copy is held to the same bar.
-  echo "Downloading lexicon checksums:"
-  echo "  ${checksum_url}"
-  download "${lexicon_dir}/${checksum_filename}" "${checksum_url}"
-
-  # The exact checks postinstall runs (checksum list included), dry, under an
-  # empty home: the builder's own active lexicon, often a dev build, would make
-  # the installer skip them.
-  run /bin/rm -rf "${WORK_DIR}/lexicon-check-home"
-  run /bin/mkdir -p "${WORK_DIR}/lexicon-check-home"
-  run /usr/bin/env HOME="${WORK_DIR}/lexicon-check-home" \
-    /bin/bash "${LEXICON_INSTALL_SCRIPT}" --from-dir "${lexicon_dir}" --dry-run
-
-  RELEASE_LEXICON_DIR="${lexicon_dir}"
-  echo "Staged ChiaKey lexicon release ${version} for postinstall."
-
-  # Written next to the .pkg (survives WORK_DIR cleanup) so callers - e.g. the
-  # release workflow - can report which lexicon release shipped without
-  # re-parsing the app bundle.
-  run /bin/mkdir -p "${OUTPUT_DIR}"
-  echo "${version}" > "${OUTPUT_DIR}/lexicon-version.txt"
 }
 
 create_product_resources() {
@@ -344,28 +169,6 @@ create_distribution_file() {
     -e "s#__VERSION__#${VERSION}#g" \
     -e "s#__CLEAN_COMPONENT_PKG_NAME__#${CLEAN_COMPONENT_PKG_NAME}#g" \
     "${INSTALLER_DISTRIBUTION_TEMPLATE}" >"${DISTRIBUTION_FILE}"
-}
-
-require_lexicon_database_source() {
-  if [[ "${V2_ONLY}" == "1" ||
-        -f "${SMART_MANDARIN_DB}" ||
-        "${BUNDLE_LOCAL_LEXICON}" == "1" ||
-        "${BUNDLE_RELEASE_LEXICON}" == "1" ]]; then
-    return
-  fi
-
-  cat >&2 <<EOF
-Bundled fallback lexicon database not found:
-  ${SMART_MANDARIN_DB}
-
-Release packaging does not rebuild ChiaKeySource.db from raw DataSource files.
-By default it downloads the latest ChiaKey-Lexicon GitHub release. If you
-explicitly disabled that flow, either:
-  - rerun without the local lexicon override, or
-  - rerun with --bundle-local-lexicon to use the active local lexicon, or
-  - rerun with --local-lexicon /path/to/ChiaKeySource.db
-EOF
-  exit 1
 }
 
 require_value() {
@@ -436,51 +239,11 @@ while [[ $# -gt 0 ]]; do
       STAPLE=0
       shift
       ;;
-    --bundle-local-lexicon)
-      BUNDLE_LOCAL_LEXICON=1
-      BUNDLE_RELEASE_LEXICON=0
-      V1_LEXICON_EXPLICIT=1
-      shift
-      ;;
-    --local-lexicon)
-      require_value "$1" "${2:-}"
-      BUNDLE_LOCAL_LEXICON=1
-      BUNDLE_RELEASE_LEXICON=0
-      V1_LEXICON_EXPLICIT=1
-      LOCAL_LEXICON_DB="$2"
-      shift 2
-      ;;
-    --bundle-release-lexicon)
-      BUNDLE_RELEASE_LEXICON=1
-      BUNDLE_LOCAL_LEXICON=0
-      V1_LEXICON_EXPLICIT=1
-      shift
-      ;;
-    --lexicon-repo)
-      require_value "$1" "${2:-}"
-      LEXICON_RELEASE_REPO="$2"
-      V1_LEXICON_EXPLICIT=1
-      shift 2
-      ;;
-    --lexicon-tag)
-      require_value "$1" "${2:-}"
-      LEXICON_RELEASE_TAG="$2"
-      V1_LEXICON_EXPLICIT=1
-      shift 2
-      ;;
-    --lexicon-manifest-url)
-      require_value "$1" "${2:-}"
-      LEXICON_RELEASE_MANIFEST_URL="$2"
-      V1_LEXICON_EXPLICIT=1
-      shift 2
-      ;;
     --bundle-lexicon-v2)
-      BUNDLE_LEXICON_V2=1
       shift
       ;;
     --lexicon-v2-from)
       require_value "$1" "${2:-}"
-      BUNDLE_LEXICON_V2=1
       LEXICON_V2_FROM="$2"
       shift 2
       ;;
@@ -499,14 +262,6 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
-
-# The bundled V2 package is the lexicon from the first launch (postinstall
-# installs it), so a V2 build carries no V1 lexicon unless asked to.
-V2_ONLY=0
-if [[ "${BUNDLE_LEXICON_V2}" == "1" && "${V1_LEXICON_EXPLICIT}" == "0" ]]; then
-  V2_ONLY=1
-  BUNDLE_RELEASE_LEXICON=0
-fi
 
 case "${CONFIGURATION}" in
   Debug|Release) ;;
@@ -603,26 +358,8 @@ run /bin/mkdir -p "${BUILT_RESOURCES}"
 run /bin/rm -rf "${BUILT_RESOURCES}/DataTables"
 run /usr/bin/ditto --norsrc "${DATA_TABLES_DIR}" "${BUILT_RESOURCES}/DataTables"
 
-require_lexicon_database_source
-
-# A --skip-build product may still carry a database bundled by an older run of
-# this script; a release package must not ship it alongside the staged one.
-if [[ "${BUNDLE_RELEASE_LEXICON}" == "1" || "${V2_ONLY}" == "1" ]]; then
-  run /bin/rm -rf "${BUILT_RESOURCES}/Databases"
-fi
-
-if [[ "${BUNDLE_RELEASE_LEXICON}" != "1" && "${V2_ONLY}" != "1" && -f "${SMART_MANDARIN_DB}" ]]; then
-  run /bin/mkdir -p "${BUILT_RESOURCES}/Databases"
-  run /usr/bin/ditto --norsrc "${DATABASES_DIR}" "${BUILT_RESOURCES}/Databases"
-  if [[ -f "${BUILT_RESOURCES}/Databases/ChiaKeySource.db" ]]; then
-    run /bin/rm -f "${BUILT_RESOURCES}/Databases/KeyKeySource.db"
-  fi
-fi
-
-if [[ -f "${LEXICON_INSTALL_SCRIPT}" ]]; then
-  run /bin/mkdir -p "${BUILT_RESOURCES}/Scripts"
-  run /bin/cp "${LEXICON_INSTALL_SCRIPT}" "${BUILT_RESOURCES}/Scripts/install-lexicon-release.sh"
-fi
+# a --skip-build product may still carry V1 lexicon files from an older run
+run /bin/rm -rf "${BUILT_RESOURCES}/Databases" "${BUILT_RESOURCES}/Scripts/install-lexicon-release.sh"
 
 if [[ -f "${UNINSTALL_SCRIPT}" ]]; then
   run /bin/mkdir -p "${BUILT_RESOURCES}/Scripts"
@@ -631,26 +368,20 @@ fi
 
 copy_legal_notices
 
-if [[ "${BUNDLE_LOCAL_LEXICON}" == "1" ]]; then
-  run "${LOCAL_LEXICON_BUNDLE_SCRIPT}" \
-    --app "${BUILT_APP}" \
-    --source "${LOCAL_LEXICON_DB}" \
-    --suppress-signing-note
-fi
-
-if [[ "${BUNDLE_RELEASE_LEXICON}" == "1" ]]; then
-  fetch_release_lexicon
-fi
-
 # A --skip-build product may still carry these from an earlier V2 run.
 run /bin/rm -rf "${BUILT_RESOURCES}/LexiconV2" "${BUILT_APP}/Contents/MacOS/LexiconPackageTool"
-if [[ "${BUNDLE_LEXICON_V2}" == "1" ]]; then
-  lexicon_v2_args=(--app "${BUILT_APP}")
-  if [[ -n "${LEXICON_V2_FROM}" ]]; then
-    lexicon_v2_args+=(--from "${LEXICON_V2_FROM}")
-  fi
-  run "${ROOT_DIR}/Scripts/bundle-lexicon-v2.sh" "${lexicon_v2_args[@]}"
+lexicon_v2_args=(--app "${BUILT_APP}")
+if [[ -n "${LEXICON_V2_FROM}" ]]; then
+  lexicon_v2_args+=(--from "${LEXICON_V2_FROM}")
 fi
+run "${ROOT_DIR}/Scripts/bundle-lexicon-v2.sh" "${lexicon_v2_args[@]}"
+# next to the .pkg, so the release workflow can say which lexicon shipped
+(
+  # shellcheck source=/dev/null
+  source "${ROOT_DIR}/Packaging/LexiconV2/bundled-package.env"
+  /bin/mkdir -p "${OUTPUT_DIR}"
+  echo "${LEXICON_V2_TAG}" >"${OUTPUT_DIR}/lexicon-version.txt"
+)
 
 run /usr/bin/find "${BUILT_RESOURCES}" -name ".gitignore" -delete
 run /usr/bin/find "${BUILT_APP}" -name "._*" -delete
@@ -739,13 +470,6 @@ if /usr/bin/grep -q '^EXPECTED_VERSION="__COMPONENT_VERSION__"' "${PKG_SCRIPTS_D
   exit 1
 fi
 run /bin/chmod 755 "${PKG_SCRIPTS_DIR}/postinstall"
-
-# PackageKit deletes the scripts directory after postinstall, so the lexicon
-# leaves no second copy behind once it is installed.
-if [[ -n "${RELEASE_LEXICON_DIR}" ]]; then
-  run /usr/bin/ditto --norsrc "${RELEASE_LEXICON_DIR}" "${PKG_SCRIPTS_DIR}/Lexicon"
-  run /usr/bin/xattr -cr "${PKG_SCRIPTS_DIR}/Lexicon"
-fi
 
 # pkgbuild emits <relocate> bundle rules for every bundle in the payload. With
 # those rules present PackageKit may redirect the payload onto any existing

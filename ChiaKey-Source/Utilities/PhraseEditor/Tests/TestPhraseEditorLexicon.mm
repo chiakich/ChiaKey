@@ -1,7 +1,8 @@
 // Checks which lexicon PEUserPhraseStore reads -- the store behind the Phrase
 // Editor and the phrase features of Preferences. It has to agree with the
-// input method: an installed V2 package when that is usable, the V1 lexicon
-// otherwise, and nothing written into the package either way.
+// input method: an installed V2 package when that is usable, the package
+// bundled with the app otherwise, never a V1 lexicon, and nothing written into
+// a package either way.
 //
 // Runs against a temporary home (CFFIXED_USER_HOME); main() refuses to run if
 // the store resolves anywhere else.
@@ -28,6 +29,7 @@ namespace fs = std::filesystem;
 
 static int failures = 0;
 static NSString *g_home = nil;
+static NSString *g_bundled = nil;
 
 #define CHECK(cond)                                         \
   do {                                                      \
@@ -47,21 +49,17 @@ static string UserDataPath(const string &name) {
 }
 
 @interface PEUserPhraseStore (TestingSeam)
-- (NSMutableArray *)_lexiconCandidatePaths;
+- (NSString *)_bundledLexiconPath;
 @end
 
 // CFFIXED_USER_HOME cannot move the store's bundle lookup, which would hand
-// back an installed ChiaKey's lexicon when the fixture is not picked.
+// back an installed ChiaKey's package instead of the fixture.
 @interface PEConfinedStore : PEUserPhraseStore
 @end
 
 @implementation PEConfinedStore
-- (NSMutableArray *)_lexiconCandidatePaths {
-  NSMutableArray *confined = [NSMutableArray array];
-  for (NSString *path in [super _lexiconCandidatePaths]) {
-    if ([path hasPrefix:g_home]) [confined addObject:path];
-  }
-  return confined;
+- (NSString *)_bundledLexiconPath {
+  return g_bundled;
 }
 @end
 
@@ -125,25 +123,35 @@ int main(int argc, const char **argv) {
       return 2;
     }
 
-    // V1 reads 重 as ㄓㄨㄥˋ, the package as ㄔㄨㄥˊ.
+    // V1 reads 重 as ㄊ, the bundled package as ㄓㄨㄥˋ, the installed one as
+    // ㄔㄨㄥˊ.
     fs::create_directories(UserDataPath("Lexicons/active"));
     sqlite3 *v1 = NULL;
     sqlite3_open(UserDataPath("Lexicons/active/ChiaKeySource.db").c_str(), &v1);
     const string v1SQL =
         "CREATE TABLE unigrams (qstring, current, probability, backoff);" +
-        UnigramSQL("ㄓㄨㄥˋ", -2.5);
+        UnigramSQL("ㄊ", -2.5);
     CHECK(sqlite3_exec(v1, v1SQL.c_str(), NULL, NULL, NULL) == SQLITE_OK);
     sqlite3_close(v1);
+
+    string error;
+    const string bundled = LexiconPackageFixture::Install(
+        string([g_home UTF8String]) + "/Bundled", UnigramSQL("ㄓㄨㄥˋ", -2.5),
+        &error);
+    if (bundled.empty()) {
+      cerr << "FAIL: bundled fixture package: " << error << endl;
+      return 1;
+    }
+    g_bundled = [NSString stringWithUTF8String:bundled.c_str()];
 
     PEUserPhraseStore *store = [[PEConfinedStore alloc] init];
     CHECK([store isAvailable]);
 
-    // No package yet: the V1 lexicon, and its own prior.
+    // No package installed: the bundled one, never the V1 lexicon.
     CHECK([ReadingOfZhong(store) isEqualToString:@"ㄓㄨㄥˋ"]);
     CHECK([store addPhrase:@"重"] != nil);
-    CHECK(ProbabilityOf("\xe9\x87\x8d") == -2.5);
+    CHECK(ProbabilityOf("\xe9\x87\x8d") == -1.0);
 
-    string error;
     const string root = UserDataPath("LexiconV2");
     const string packaged =
         LexiconPackageFixture::Install(root, UnigramSQL("ㄔㄨㄥˊ", -4.0), &error);
@@ -154,7 +162,8 @@ int main(int argc, const char **argv) {
     const fs::path package = fs::path(packaged).parent_path();
     const map<string, string> before = Snapshot(root);
 
-    // The store is still holding V1; a session's end makes it look again.
+    // The store is still holding the bundled one; a session's end makes it
+    // look again.
     CHECK([ReadingOfZhong(store) isEqualToString:@"ㄓㄨㄥˋ"]);
     [store beginEditingSession];
     [store endEditingSession];
@@ -171,7 +180,7 @@ int main(int argc, const char **argv) {
     CHECK(Snapshot(root) == before);
 
     // A store whose bigrams no longer pair with the lexicon is what the input
-    // method refuses, so the editor is back on V1 with it.
+    // method refuses, so the editor is back on the bundled package with it.
     const string storePath = (package / "bigrams.ckb").string();
     string damaged = ReadAll(storePath);
     damaged[8] ^= 0x01;

@@ -140,59 +140,9 @@ for home in "${users_dir}"/*; do
   done
 done
 
-# The release lexicon rides in this scripts directory instead of the app, so
-# it exists once on disk. Installed before registration so the IME's first
-# launch finds it. A failure here must not fail the install: the IME
-# downloads a lexicon on its own when it finds none.
-lexicon_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/Lexicon"
-lexicon_installer="${keep_app}/Contents/Resources/Scripts/install-lexicon-release.sh"
-if [ -d "${lexicon_dir}" ]; then
-  # A system-wide install belongs to whoever is at the console; a per-user
-  # install was given that user's home as its target.
-  if [ "${target_root}" = "${system_domain}" ]; then
-    lexicon_home="${console_home}"
-  else
-    lexicon_home="${target_root}"
-  fi
-
-  lexicon_status=""
-  if [ ! -f "${lexicon_installer}" ]; then
-    echo "ChiaKey postinstall: lexicon installer missing at ${lexicon_installer}" >&2
-  elif [ -z "${lexicon_home}" ] || [ ! -d "${lexicon_home}" ]; then
-    echo "ChiaKey postinstall: no user home to install the lexicon into; the IME will download one" >&2
-  elif [ "$(/usr/bin/id -u)" = "0" ]; then
-    # As root, files written into the home would be root-owned and the IME
-    # could never prune them, so only install for the console user, as them.
-    if [ -n "${console_uid}" ] && [ "${lexicon_home}" = "${console_home}" ]; then
-      # PackageKit runs scripts from a root-only sandbox directory, so hand the
-      # console user a copy it can read.
-      lexicon_copy="$(/usr/bin/mktemp -d /private/tmp/chiakey-lexicon.XXXXXX 2>/dev/null || true)"
-      if [ -n "${lexicon_copy}" ] &&
-         /usr/bin/ditto "${lexicon_dir}" "${lexicon_copy}" &&
-         /usr/sbin/chown -R "${console_user}" "${lexicon_copy}"; then
-        /usr/bin/sudo -u "${console_user}" /usr/bin/env HOME="${lexicon_home}" \
-          /bin/bash "${lexicon_installer}" --from-dir "${lexicon_copy}" --skip-current >&2
-        lexicon_status=$?
-      else
-        echo "ChiaKey postinstall: could not stage the lexicon for ${console_user}; the IME will download one" >&2
-      fi
-      [ -n "${lexicon_copy}" ] && /bin/rm -rf "${lexicon_copy}"
-    else
-      echo "ChiaKey postinstall: not installing the lexicon into ${lexicon_home} as root; the IME will download one" >&2
-    fi
-  else
-    HOME="${lexicon_home}" /bin/bash "${lexicon_installer}" \
-      --from-dir "${lexicon_dir}" --skip-current >&2
-    lexicon_status=$?
-  fi
-  if [ -n "${lexicon_status}" ] && [ "${lexicon_status}" != "0" ]; then
-    echo "ChiaKey postinstall: lexicon install exited with ${lexicon_status}; the IME will download one" >&2
-  fi
-fi
-
-# A V2 build carries its lexicon as a package inside the app and no V1 lexicon,
-# so install the package now: the IME's own install runs after it has booted,
-# and until then it would have no candidates. A failure leaves that to the IME.
+# Install the app's lexicon package now, so the IME's first launch already has
+# it installed and updatable. A failure leaves that to the IME, which runs on
+# the bundled copy meanwhile.
 package_tool="${keep_app}/Contents/MacOS/LexiconPackageTool"
 package_from="${keep_app}/Contents/Resources/LexiconV2"
 package_resources="${keep_app}/Contents/Resources"

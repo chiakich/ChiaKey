@@ -5,6 +5,7 @@
 最後更新：2026-06-23
 
 這份文件定義千秋輸入法 app repo 與 `ChiaKey-Lexicon` release repo 之間的 contract。
+它只適用於 1.x：2.0 只載入 V2 套件（`Docs/LexiconV2Contract.md`），並在 V2 確實能打字後刪掉 1.x 留下的 V1 詞庫。
 
 App 必須能下載、驗證、安裝、拒絕與 fallback 詞庫 release，且不能破壞 user data。詞庫 repo 必須發佈符合這份 contract 的 release assets。
 

@@ -25,30 +25,17 @@ static NSString *const ChiaKeyLatestApplicationDefaultsKey =
 static NSString *const ChiaKeyLatestApplicationCheckDefaultsKey =
     @"ChiaKeyLatestApplicationCheck";
 
-static NSString *const ChiaKeyLexiconLatestURL =
-    @"https://github.com/chiakich/ChiaKey-Lexicon/releases/latest";
-static NSString *const ChiaKeyLexiconManifestR2URL =
-    @"https://cdn.chiaki.ch/chiakey/lexicon/lexicon-manifest.json";
-static NSString *const ChiaKeyLatestLexiconDefaultsKey =
-    @"ChiaKeyLatestLexiconVersion";
 static NSString *const ChiaKeyLatestLexiconCheckDefaultsKey =
     @"ChiaKeyLatestLexiconCheck";
 static NSString *const ChiaKeyLexiconAutoUpdateEnabledPreferenceKey =
     @"ShouldAutoUpdateLexicon";
 static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
     @"ShouldAutoUpdateApplication";
-static NSString *const ChiaKeySourceDatabaseArtifactKind =
-    @"chiakey-source-db";
-static NSString *const ChiaKeySourceDatabaseArtifactFilename =
-    @"ChiaKeySource.db";
 
 @implementation TakaoUpdate
 
 - (void)dealloc {
-  if (_task) [_task terminate];
-  [_task release];
   [_availableApplicationRelease release];
-  [_availableLexiconTag release];
   [_updateService release];
   [super dealloc];
 }
@@ -62,68 +49,12 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
   return (ChiaKeyUpdateRelease *)_availableApplicationRelease;
 }
 
-- (NSDictionary *)_jsonDictionaryFromData:(NSData *)data
-                                    error:(NSError **)error {
-  if (!data) return nil;
-
-  id object = [NSJSONSerialization JSONObjectWithData:data options:0 error:error];
-  if (![object isKindOfClass:[NSDictionary class]]) return nil;
-
-  return object;
-}
-
-- (NSDictionary *)_jsonDictionaryAtPath:(NSString *)path {
-  NSData *data = [NSData dataWithContentsOfFile:path];
-  return [self _jsonDictionaryFromData:data error:nil];
-}
-
-- (NSDictionary *)_databaseArtifactFromManifest:(NSDictionary *)manifest {
-  NSArray *artifacts = [manifest objectForKey:@"artifacts"];
-  if (![artifacts isKindOfClass:[NSArray class]]) return nil;
-
-  for (id artifact in artifacts) {
-    if (![artifact isKindOfClass:[NSDictionary class]]) continue;
-    if (![[artifact objectForKey:@"kind"]
-            isEqualToString:ChiaKeySourceDatabaseArtifactKind])
-      continue;
-    if (![[artifact objectForKey:@"filename"]
-            isEqualToString:ChiaKeySourceDatabaseArtifactFilename])
-      continue;
-    return artifact;
-  }
-
-  return nil;
-}
-
-- (NSString *)_formattedLexiconVersionFromManifest:(NSDictionary *)manifest {
-  NSString *version = [manifest objectForKey:@"version"];
-  if (![version isKindOfClass:[NSString class]] || ![version length])
-    return nil;
-
-  NSDictionary *databaseArtifact = [self _databaseArtifactFromManifest:manifest];
-  NSString *sha256 = [databaseArtifact objectForKey:@"sha256"];
-  if (![sha256 isKindOfClass:[NSString class]] || [sha256 length] < 8)
-    return version;
-
-  return [NSString stringWithFormat:@"%@ (%@)", version,
-                                    [sha256 substringToIndex:8]];
-}
-
-- (NSString *)_lexiconInstallRoot {
+- (NSString *)_lexiconPackageRoot {
   NSArray *paths = NSSearchPathForDirectoriesInDomains(
       NSApplicationSupportDirectory, NSUserDomainMask, YES);
   NSString *basePath =
       ([paths count] > 0) ? [paths objectAtIndex:0] : NSTemporaryDirectory();
-  return [basePath stringByAppendingPathComponent:
-                       @"ChiaKey/Lexicons"];
-}
-
-- (NSDictionary *)_activeLexiconManifest {
-  NSString *activePath =
-      [[self _lexiconInstallRoot] stringByAppendingPathComponent:@"active"];
-
-  return [self _jsonDictionaryAtPath:[activePath stringByAppendingPathComponent:
-                                                     @"lexicon-manifest.json"]];
+  return [basePath stringByAppendingPathComponent:@"ChiaKey/LexiconV2"];
 }
 
 - (NSString *)_runningDatabaseVersion {
@@ -137,26 +68,7 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
 }
 
 - (NSString *)_currentLexiconDisplayVersion {
-  NSString *runningVersion = [self _runningDatabaseVersion];
-  if ([runningVersion length]) return runningVersion;
-
-  return [self _formattedLexiconVersionFromManifest:
-                   [self _activeLexiconManifest]];
-}
-
-- (NSString *)_currentLexiconComparableVersion {
-  NSDictionary *manifest = [self _activeLexiconManifest];
-  NSString *version = [manifest objectForKey:@"version"];
-  if ([version isKindOfClass:[NSString class]] && [version length])
-    return version;
-
-  NSString *runningVersion = [self _runningDatabaseVersion];
-  if (![runningVersion length]) return nil;
-
-  NSRange spaceRange = [runningVersion rangeOfString:@" "];
-  if (spaceRange.location != NSNotFound)
-    runningVersion = [runningVersion substringToIndex:spaceRange.location];
-  return runningVersion;
+  return [self _runningDatabaseVersion];
 }
 
 - (NSString *)_currentApplicationVersion {
@@ -183,12 +95,6 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
   return [ChiaKeyUpdateService compareVersion:lhs toVersion:rhs];
 }
 
-- (BOOL)_isDevelopmentLexiconVersion:(NSString *)version {
-  if (![version length]) return NO;
-  return [[version lowercaseString] rangeOfString:@"dev"].location !=
-         NSNotFound;
-}
-
 - (BOOL)_isApplicationBusy {
   return ![_applicationProgressIndicator isHidden];
 }
@@ -212,21 +118,6 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
     _availableApplicationRelease = [release retain];
   }
   [self _refreshApplicationInstallButton];
-}
-
-- (void)_refreshLexiconInstallButton {
-  BOOL hasAvailableLexicon = [_availableLexiconTag length] > 0;
-  [_lexiconInstallButton setHidden:!hasAvailableLexicon];
-  [_lexiconInstallButton setEnabled:hasAvailableLexicon &&
-                                    ![self _isLexiconBusy]];
-}
-
-- (void)_setAvailableLexiconTag:(NSString *)tag {
-  if (_availableLexiconTag != tag) {
-    [_availableLexiconTag release];
-    _availableLexiconTag = [tag copy];
-  }
-  [self _refreshLexiconInstallButton];
 }
 
 - (void)_setApplicationBusy:(BOOL)busy {
@@ -255,7 +146,6 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
 
   [_lexiconCheckButton setEnabled:!busy];
   [_lexiconAutoUpdateCheckBox setEnabled:!busy];
-  [self _refreshLexiconInstallButton];
 }
 
 // These live in the shared ChiaKey plist rather than NSUserDefaults because
@@ -312,10 +202,10 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
 - (void)_getLexiconVersionInfo {
   NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
   NSString *currentVersion = [self _currentLexiconDisplayVersion];
-  NSString *latestVersion =
-      [defaults stringForKey:ChiaKeyLatestLexiconDefaultsKey];
   NSString *latestCheck =
       [defaults stringForKey:ChiaKeyLatestLexiconCheckDefaultsKey];
+  // a package check installs whatever is newer, so once checked, current is latest
+  NSString *latestVersion = [latestCheck length] ? currentVersion : nil;
 
   [_lexiconCurrentVersionTextField
       setStringValue:[self _displayString:currentVersion
@@ -343,112 +233,9 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
   [_lexiconAutoUpdateCheckBox
       setIntValue:[self _isAutomaticLexiconUpdateEnabled]];
   [self _setAvailableRelease:nil];
-  [self _setAvailableLexiconTag:nil];
   [self _getVersionInfo];
   [self _setApplicationBusy:NO];
   [self _setLexiconBusy:NO];
-}
-
-- (NSError *)_updateErrorWithDescription:(NSString *)description
-                                    code:(NSInteger)code {
-  NSDictionary *userInfo =
-      [NSDictionary dictionaryWithObject:description
-                                  forKey:NSLocalizedDescriptionKey];
-  return [NSError errorWithDomain:@"ChiaKeyUpdate"
-                             code:code
-                         userInfo:userInfo];
-}
-
-// R2 mirror first: the GitHub API's unauthenticated 60/hour limit is per IP,
-// shared by everyone behind one NAT. GitHub stays as the fallback so a CDN
-// outage or regional block cannot strand anyone on stale lexicon info.
-- (void)_latestLexiconReleaseTagWithCompletion:
-    (void (^)(NSString *tag, NSError *error))completion {
-  [self _latestLexiconTagFromR2ManifestWithCompletion:^(NSString *tag,
-                                                        NSError *error) {
-    if ([tag length]) {
-      if (completion) completion(tag, nil);
-      return;
-    }
-    [self _latestLexiconTagFromGitHubWithCompletion:completion];
-  }];
-}
-
-- (void)_latestLexiconTagFromR2ManifestWithCompletion:
-    (void (^)(NSString *tag, NSError *error))completion {
-  NSURL *url = [NSURL URLWithString:ChiaKeyLexiconManifestR2URL];
-  NSMutableURLRequest *request =
-      [NSMutableURLRequest requestWithURL:url
-                              cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
-                          timeoutInterval:15.0];
-  [request setValue:@"ChiaKey Preferences" forHTTPHeaderField:@"User-Agent"];
-
-  NSURLSessionDataTask *task = [[NSURLSession sharedSession]
-      dataTaskWithRequest:request
-        completionHandler:^(NSData *data, NSURLResponse *response,
-                            NSError *requestError) {
-          NSInteger statusCode = 0;
-          if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
-            statusCode = [(NSHTTPURLResponse *)response statusCode];
-          }
-
-          NSString *tag = nil;
-          if (!requestError && statusCode < 400 && [data length]) {
-            id manifest = [NSJSONSerialization JSONObjectWithData:data
-                                                            options:0
-                                                              error:NULL];
-            if ([manifest isKindOfClass:[NSDictionary class]]) {
-              id version = [(NSDictionary *)manifest objectForKey:@"version"];
-              if ([version isKindOfClass:[NSString class]]) tag = version;
-            }
-          }
-
-          if (completion) completion(tag, requestError);
-        }];
-  [task resume];
-}
-
-- (void)_latestLexiconTagFromGitHubWithCompletion:
-    (void (^)(NSString *tag, NSError *error))completion {
-  NSURL *url = [NSURL URLWithString:ChiaKeyLexiconLatestURL];
-  NSMutableURLRequest *request =
-      [NSMutableURLRequest requestWithURL:url
-                              cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
-                          timeoutInterval:20.0];
-  [request setValue:@"ChiaKey Preferences"
-      forHTTPHeaderField:@"User-Agent"];
-  [request setHTTPMethod:@"HEAD"];
-
-  NSURLSessionDataTask *task = [[NSURLSession sharedSession]
-      dataTaskWithRequest:request
-        completionHandler:^(NSData *data, NSURLResponse *response,
-                            NSError *requestError) {
-          NSString *tag = nil;
-          NSError *completionError = requestError;
-          NSInteger statusCode = 0;
-
-          if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
-            statusCode = [(NSHTTPURLResponse *)response statusCode];
-          }
-
-          if (!completionError && statusCode >= 400) {
-            completionError =
-                [self _updateErrorWithDescription:LFLSTR(@"GitHub returned an error.")
-                                             code:statusCode];
-          }
-
-          if (!completionError && response) {
-            NSArray *pathComponents = [[[response URL] path] pathComponents];
-            NSUInteger tagIndex = [pathComponents indexOfObject:@"tag"];
-            if (tagIndex != NSNotFound &&
-                tagIndex + 1 < [pathComponents count]) {
-              tag = [pathComponents objectAtIndex:tagIndex + 1];
-            }
-          }
-
-          if (completion) completion(tag, completionError);
-        }];
-  [task resume];
 }
 
 - (NSString *)_bundledScriptNamed:(NSString *)name {
@@ -472,12 +259,7 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
   return nil;
 }
 
-- (NSString *)_bundledLexiconInstallerPath {
-  return [self _bundledScriptNamed:@"install-lexicon-release.sh"];
-}
-
-// Present only in builds that ship a V2 package; those never run the V1
-// installer, which writes Lexicons/.
+// Missing only from a broken or hand-assembled app bundle.
 - (NSString *)_lexiconPackageToolPath {
   NSString *contentsPath = [[[[NSBundle mainBundle] bundlePath]
       stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];
@@ -497,9 +279,7 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
   NSString *resources =
       [contentsPath stringByAppendingPathComponent:@"Resources"];
   NSString *bundled = [resources stringByAppendingPathComponent:@"LexiconV2"];
-  NSString *root = [[[self _lexiconInstallRoot]
-      stringByDeletingLastPathComponent]
-      stringByAppendingPathComponent:@"LexiconV2"];
+  NSString *root = [self _lexiconPackageRoot];
   NSString *scratch = [NSTemporaryDirectory()
       stringByAppendingPathComponent:@"ChiaKeyLexiconProbes"];
   [[NSFileManager defaultManager] createDirectoryAtPath:scratch
@@ -571,38 +351,6 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
       [message release];
     });
   });
-}
-
-- (BOOL)_installLexiconRelease:(NSString *)tag output:(NSString **)output {
-  if ([self _lexiconPackageToolPath]) return NO;
-  NSString *scriptPath = [self _bundledLexiconInstallerPath];
-  if (![scriptPath length]) {
-    if (output) *output = LFLSTR(@"Lexicon installer was not found.");
-    return NO;
-  }
-
-  if (_task) {
-    if ([_task isRunning]) return NO;
-    [_task release];
-    _task = nil;
-  }
-
-  NSPipe *pipe = [NSPipe pipe];
-  _task = [[NSTask alloc] init];
-  [_task setLaunchPath:@"/bin/bash"];
-  [_task setArguments:[NSArray arrayWithObjects:scriptPath, @"--tag", tag, nil]];
-  [_task setStandardOutput:pipe];
-  [_task setStandardError:pipe];
-  [_task launch];
-  [_task waitUntilExit];
-
-  NSData *data = [[pipe fileHandleForReading] readDataToEndOfFile];
-  NSString *taskOutput =
-      [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]
-          autorelease];
-  if (output) *output = taskOutput;
-
-  return [_task terminationStatus] == 0;
 }
 
 - (BOOL)_reloadOpenVanillaServer {
@@ -703,56 +451,6 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
   [self _getVersionInfo];
 }
 
-- (void)_handleLatestLexiconTag:(NSString *)latestTag
-                           error:(NSError *)error
-                      showAlerts:(BOOL)showAlerts {
-  NSString *checkTime = [self _formatDate:[NSDate date]];
-
-  if ([latestTag length]) {
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    [defaults setObject:latestTag forKey:ChiaKeyLatestLexiconDefaultsKey];
-    [defaults setObject:checkTime forKey:ChiaKeyLatestLexiconCheckDefaultsKey];
-    [defaults synchronize];
-  }
-
-  [self _setLexiconBusy:NO];
-
-  if (![latestTag length]) {
-    [self _setAvailableLexiconTag:nil];
-    if (showAlerts) {
-      [self _showAlertWithTitle:LFLSTR(@"Unable to check for update via the Internet.")
-                        message:LFLSTR(@"Please check your Internet connection and try again.")];
-    }
-    [self _getVersionInfo];
-    return;
-  }
-
-  NSString *currentTag = [self _currentLexiconComparableVersion];
-  if ([self _isDevelopmentLexiconVersion:currentTag] ||
-      ([currentTag length] &&
-      [self _compareVersion:currentTag toVersion:latestTag] !=
-          NSOrderedAscending)) {
-    [self _setAvailableLexiconTag:nil];
-    if (showAlerts) {
-      [self _showAlertWithTitle:LFLSTR(@"You are now using the newest version.")
-                        message:LFLSTR(@"You need not to update your lexicon")];
-    }
-    [self _getVersionInfo];
-    return;
-  }
-
-  [self _setAvailableLexiconTag:latestTag];
-  [_lexiconLatestVersionTextField setStringValue:latestTag];
-  [_lexiconLatestCheckTextField setStringValue:checkTime];
-  if (!showAlerts) return;
-
-  [self _showAlertWithTitle:LFLSTR(@"A newer lexicon is available.")
-                    message:[NSString
-                                stringWithFormat:
-                                    LFLSTR(@"Latest lexicon version: %@"),
-                                    latestTag]];
-}
-
 - (void)_checkApplicationUpdateShowingAlerts:(BOOL)showAlerts {
   if ([self _isApplicationBusy]) return;
 
@@ -773,23 +471,8 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
 }
 
 - (void)_checkLexiconUpdateShowingAlerts:(BOOL)showAlerts {
-  if ([self _isLexiconBusy]) return;
-  if ([self _lexiconPackageToolPath]) {
-    [self _runLexiconPackageToolShowingAlerts:showAlerts];
-    return;
-  }
-
-  [self _setAvailableLexiconTag:nil];
-  [self _setLexiconBusy:YES];
-
-  [self _latestLexiconReleaseTagWithCompletion:^(NSString *latestTag,
-                                                 NSError *error) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-      [self _handleLatestLexiconTag:latestTag
-                               error:error
-                          showAlerts:showAlerts];
-    });
-  }];
+  if ([self _isLexiconBusy] || ![self _lexiconPackageToolPath]) return;
+  [self _runLexiconPackageToolShowingAlerts:showAlerts];
 }
 
 - (void)_launchUninstallerPurging:(BOOL)purge {
@@ -928,55 +611,6 @@ static NSString *const ChiaKeySourceDatabaseArtifactFilename =
               });
             });
       }];
-}
-
-- (IBAction)installLexiconUpdate:(id)sender {
-  if ([self _isLexiconBusy]) return;
-
-  NSString *tag = [[_availableLexiconTag copy] autorelease];
-  if (![tag length]) {
-    [self _showAlertWithTitle:LFLSTR(@"No lexicon update selected")
-                      message:LFLSTR(@"Please check for lexicon updates first.")];
-    return;
-  }
-
-  [self _setLexiconBusy:YES];
-
-  dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-    NSString *output = nil;
-    BOOL installed = [self _installLexiconRelease:tag output:&output];
-    NSString *installOutput = [output copy];
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-      [self _setLexiconBusy:NO];
-
-      if (installed) {
-        [self _setAvailableLexiconTag:nil];
-        BOOL reloaded = [self _reloadOpenVanillaServer];
-        NSString *message = nil;
-        if (reloaded) {
-          message = [NSString
-              stringWithFormat:
-                  LFLSTR(@"Installed lexicon %@. ChiaKey has reloaded it."),
-                  tag];
-        } else {
-          message = [NSString
-              stringWithFormat:
-                  LFLSTR(@"Installed lexicon %@. Switch away from and back to ChiaKey to reload it."),
-                  tag];
-        }
-        [self _showAlertWithTitle:LFLSTR(@"Lexicon updated")
-                          message:message];
-      } else {
-        [self _showAlertWithTitle:LFLSTR(@"Lexicon update failed")
-                          message:[self _displayString:installOutput
-                                              fallback:LFLSTR(@"Unknown errors happened, please try again.")]];
-      }
-
-      [self _getVersionInfo];
-      [installOutput release];
-    });
-  });
 }
 
 - (IBAction)toggleAutomaticApplicationUpdates:(id)sender {
