@@ -61,6 +61,11 @@ struct GoldRow {
   size_t guessedReadings;
 };
 
+#define CONTEXT_STORE_USAGE                                         \
+  "        [--char-store CKC] [--trigram-store CKT]\n"               \
+  "        [--char-pair-weight X] [--char-pair-unseen X]\n"          \
+  "        [--trigram-weight X]\n"
+
 void Usage() {
   cerr << "Usage:\n"
        << "  WalkerGoldSet build --lexicon DB --corpus FILE --out TSV\n"
@@ -76,6 +81,7 @@ void Usage() {
        << "         rejected outright rather than guessed.)\n"
        << "  WalkerGoldSet eval --lexicon DB --gold TSV [--length-prior X]\n"
        << "        [--bigram-store CKB]\n"
+       << CONTEXT_STORE_USAGE
        << "        [--unigram-promotion X]\n"
        << "        [--user-db PATH] [--mismatches FILE]\n"
        << "        [--explain FILE [--explain-all]]\n"
@@ -86,6 +92,7 @@ void Usage() {
        << "  WalkerGoldSet replay --lexicon DB --gold TSV [--passes N]\n"
        << "        [--length-prior X] [--user-db PATH] [--reset-user-db]\n"
        << "        [--keep-user-db] [--learned-score X]\n"
+       << CONTEXT_STORE_USAGE
        << "        [--unigram-promotion X]\n"
        << "        (replay WRITES learning. Without --user-db it uses a scratch\n"
        << "         database under TMPDIR and starts it empty unless\n"
@@ -103,6 +110,35 @@ const string ArgValue(const vector<string>& args, const string& name,
 
 bool HasArg(const vector<string>& args, const string& name) {
   return find(args.begin(), args.end(), name) != args.end();
+}
+
+// Explicit stores are taken as they are, like --bigram-store; otherwise a V2
+// lexicon's own chars.ckc and trigrams.ckt are used when they pair with it.
+// The weight flags override the lexicon's parameters, 0 turning a store off.
+bool OpenContextStores(LanguageModel& lm, const vector<string>& args) {
+  string error;
+  if (HasArg(args, "--char-store") &&
+      !lm.openCharPairStore(ArgValue(args, "--char-store"), &error)) {
+    cerr << "cannot open char store: " << error << endl;
+    return false;
+  }
+  if (HasArg(args, "--trigram-store") &&
+      !lm.openTrigramStore(ArgValue(args, "--trigram-store"), &error)) {
+    cerr << "cannot open trigram store: " << error << endl;
+    return false;
+  }
+  if (!HasArg(args, "--char-store") && !HasArg(args, "--trigram-store")) {
+    const string report = lm.openPairedContextStores();
+    if (!report.empty()) cerr << "context stores: " << report << endl;
+  }
+  const char* const keys[] = {"char_pair_weight", "char_pair_unseen",
+                              "trigram_weight"};
+  const char* const flags[] = {"--char-pair-weight", "--char-pair-unseen",
+                               "--trigram-weight"};
+  for (size_t i = 0; i < 3; ++i)
+    if (HasArg(args, flags[i]))
+      lm.applyLexiconParameter(keys[i], atof(ArgValue(args, flags[i]).c_str()));
+  return true;
 }
 
 // Honour TMPDIR rather than hardcoding /tmp: on macOS that keeps the scratch
@@ -672,20 +708,23 @@ class ExplainedGraph : public Graph {
   explicit ExplainedGraph(LanguageModel* lm) : Graph(lm) {}
 
   const NodeSet& nodes() const { return m_nodes; }
+  const ContextScoring& scoring() const { return m_scoring; }
 
   // The texts the walk itself would try for this node after previous.
   StringScorePairVector walkTexts(const Node& node, const string& previous) {
     const size_t end = node.location().first + node.location().second;
     return node.scoredCandidates(
-        previous, m_correctedStarts.count(end) ? 0 : c_walkCandidateLimit);
+        previous, m_correctedStarts.count(end) ? 0 : c_walkCandidateLimit,
+        &m_scoring);
   }
 
   // Same recursion as fastWalkMemoized(), keeping only texts that match the
   // gold characters over the node's span. pruned marks a text the walk's
   // candidate limit kept it from trying.
   FastPath goldWalk(const vector<string>& gold, set<const Node*>* pruned) {
+    m_scoring = m_LM ? m_LM->contextScoring() : ContextScoring();
     GoldMemo memo;
-    return goldWalkMemoized(gold, "", Location(0, 0), memo, pruned);
+    return goldWalkMemoized(gold, "", string(), Location(0, 0), memo, pruned);
   }
 
   // The first position the gold text cannot be continued from, or 0.
@@ -738,9 +777,12 @@ class ExplainedGraph : public Graph {
   }
 
   FastPath goldWalkMemoized(const vector<string>& gold, const string& previous,
+                            const string& beforePrevious,
                             const Location& location, GoldMemo& memo,
                             set<const Node*>* pruned) {
-    pair<size_t, string> key(location.first + location.second, previous);
+    pair<size_t, string> key(
+        location.first + location.second,
+        beforePrevious.empty() ? previous : beforePrevious + '\x1f' + previous);
     GoldMemo::const_iterator cached = memo.find(key);
     if (cached != memo.end()) return cached->second;
 
@@ -754,6 +796,7 @@ class ExplainedGraph : public Graph {
     }
 
     const size_t last = gold.size() + 1;
+    const TrigramContext trigrams = trigramContext(previous, beforePrevious);
     vector<FastPath> nextPaths;
     for (size_t c = 0; c < currentNodes.size(); ++c) {
       const Node& node = *currentNodes[c];
@@ -771,7 +814,8 @@ class ExplainedGraph : public Graph {
         if (kept.empty()) {
           // scored as the walk would have, had the limit let it try
           const StringScorePairVector all =
-              node.scoredCandidates(previous, numeric_limits<size_t>::max());
+              node.scoredCandidates(previous, numeric_limits<size_t>::max(),
+                                    &m_scoring);
           for (size_t t = 0; t < all.size(); ++t)
             if (all[t].first == wanted) kept.push_back(all[t]);
           if (kept.size()) pruned->insert(&node);
@@ -781,14 +825,16 @@ class ExplainedGraph : public Graph {
 
       for (size_t t = 0; t < texts.size(); ++t) {
         FastPath nextPath;
+        bool keepPrevious;
+        const double bonus = trigramBonus(trigrams, texts[t].first, keepPrevious);
         if (node.location().second)
           nextPath = goldWalkMemoized(
-              gold, texts[t].first,
+              gold, texts[t].first, keepPrevious ? previous : string(),
               Location(start + node.location().second, 0), memo, pruned);
         if (nextPath.empty()) continue;
         nextPath.insert(nextPath.begin(),
                         PathNode(texts[t].first,
-                                 texts[t].second + node.lengthPrior() +
+                                 texts[t].second + node.lengthPrior() + bonus +
                                      nextPath[0].score,
                                  currentNodes[c]));
         nextPaths.push_back(nextPath);
@@ -831,10 +877,11 @@ string JSONNumber(double value) {
 
 // One object per node: the rows its score came from and what it added.
 string ExplainPath(const FastPath& path, const NodeSet& nodes,
+                   const ContextScoring& scoring,
                    const set<const Node*>& pruned, double* total,
                    bool* consistent) {
   string out = "[";
-  string previous;
+  string previous, beforePrevious;
   *total = path.empty() ? 0.0 : path[0].score;
   *consistent = true;
   for (size_t i = 0; i + 1 < path.size(); ++i) {
@@ -854,7 +901,20 @@ string ExplainPath(const FastPath& path, const NodeSet& nodes,
       base = bigram;
       source = "bigram";
     }
-    const double recomputed = base + node.lengthPrior();
+    // as Node::scoredCandidates and Graph::trigramBonus add them
+    double charPair = 0, trigram = 0;
+    if (scoring.charsOn() && !node.isOverridden() &&
+        !(hasBigram && bigram >= base - 1e-9))
+      charPair = scoring.charScore(previous, step.text);
+    if (scoring.trigramsOn() && !beforePrevious.empty()) {
+      const TrigramStore& store = *scoring.trigrams;
+      double bonus;
+      if (store.lookup(store.prefix(store.wordID(beforePrevious),
+                                    store.wordID(previous)),
+                       store.wordID(step.text), bonus))
+        trigram = scoring.trigramWeight * bonus;
+    }
+    const double recomputed = base + node.lengthPrior() + charPair + trigram;
     if (node.isOverridden()) {
       *consistent = false;
       source += "+override";
@@ -880,9 +940,12 @@ string ExplainPath(const FastPath& path, const NodeSet& nodes,
            (hasBigram ? JSONNumber(bigram) : "null") +
            ",\"source\":" + JSONString(source) +
            ",\"length_bonus\":" + JSONNumber(node.lengthPrior()) +
+           (scoring.charsOn() ? ",\"char_pair\":" + JSONNumber(charPair) : "") +
+           (scoring.trigramsOn() ? ",\"trigram\":" + JSONNumber(trigram) : "") +
            ",\"added\":" + JSONNumber(added) +
            (pruned.count(&node) ? ",\"pruned_by_candidate_limit\":true" : "") +
            "}";
+    beforePrevious = previous;
     previous = step.text;
   }
   return out + "]";
@@ -903,7 +966,7 @@ string ExplainRow(ExplainedGraph& graph, const GoldRow& row,
   bool bestConsistent = true;
   const set<const Node*> none;
   out += ",\"best\":{\"nodes\":" +
-         ExplainPath(best, graph.nodes(), none, &bestTotal, &bestConsistent);
+         ExplainPath(best, graph.nodes(), graph.scoring(), none, &bestTotal, &bestConsistent);
   out += ",\"total\":" + JSONNumber(bestTotal) + "}";
 
   const vector<string> gold = OVUTF8Helper::SplitStringByCodePoint(row.expected);
@@ -932,7 +995,7 @@ string ExplainRow(ExplainedGraph& graph, const GoldRow& row,
   } else {
     double goldTotal = 0;
     out += ",\"gold\":{\"nodes\":" +
-           ExplainPath(goldPath, graph.nodes(), pruned, &goldTotal,
+           ExplainPath(goldPath, graph.nodes(), graph.scoring(), pruned, &goldTotal,
                        &goldConsistent);
     out += ",\"total\":" + JSONNumber(goldTotal) + "}";
     out += ",\"delta\":" + JSONNumber(bestTotal - goldTotal);
@@ -1003,6 +1066,7 @@ int Eval(const vector<string>& args) {
       return 1;
     }
   }
+  if (!OpenContextStores(lm, args)) return 1;
   Node::ApplyLexiconParameters(lm.lexiconParameters());
 
   Node::SetUNK(lm.UNKUnigram().probability, lm.UNKUnigram().backoff);
@@ -1199,6 +1263,7 @@ int Replay(const vector<string>& args) {
       return 1;
     }
   }
+  if (!OpenContextStores(lm, args)) return 1;
   Node::ApplyLexiconParameters(lm.lexiconParameters());
 
   Node::SetUNK(lm.UNKUnigram().probability, lm.UNKUnigram().backoff);

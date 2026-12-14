@@ -92,8 +92,9 @@ class Node {
       const string& previous) const;
   const StringScorePair findHighestScorePair(const string& previous = "") const;
   // the walk tries these so a later bigram can revise this node's text
-  const StringScorePairVector scoredCandidates(const string& previous,
-                                               size_t limit) const;
+  const StringScorePairVector scoredCandidates(
+      const string& previous, size_t limit,
+      const ContextScoring* scoring = 0) const;
 
   // Length prior credit per extra syllable (0 for single-syllable/overridden); lets a phrase outscore a char-split.
   Score lengthPrior() const;
@@ -499,7 +500,7 @@ inline const StringScorePair Node::findHighestScorePair(
 }
 
 inline const StringScorePairVector Node::scoredCandidates(
-    const string& previous, size_t limit) const {
+    const string& previous, size_t limit, const ContextScoring* scoring) const {
   StringScorePairVector results;
   results.push_back(findHighestScorePair(previous));
 
@@ -534,6 +535,22 @@ inline const StringScorePairVector Node::scoredCandidates(
     results.push_back(entry);
   }
 
+  // The character pair stands in for a word pair the bigram store lacks, so a
+  // score a stored bigram set is left alone.
+  if (scoring && scoring->charsOn()) {
+    for (StringScorePairVector::iterator r = results.begin();
+         r != results.end(); ++r) {
+      bool fromBigram = false;
+      if (miter != m_bigramMap.end())
+        for (StringScorePairVector::const_iterator b = (*miter).second.begin();
+             b != (*miter).second.end(); ++b)
+          if ((*b).first == (*r).first) {
+            fromBigram = (*b).second >= (*r).second - 1e-9;
+            break;
+          }
+      if (!fromBigram) (*r).second += scoring->charScore(previous, (*r).first);
+    }
+  }
   return results;
 }
 

@@ -33,6 +33,11 @@ build "$MANJUSRI_DIR/Tests/TestBigramStore.cpp" "$TMP_BASE/TestBigramStore" \
   -fsanitize=address,undefined "$MANJUSRI_DIR/Source/Node.cpp"
 "$TMP_BASE/TestBigramStore" "$TMP_BASE"
 
+mkdir -p "$TMP_BASE/context"
+build "$MANJUSRI_DIR/Tests/TestContextStores.cpp" "$TMP_BASE/TestContextStores" \
+  -fsanitize=address,undefined "$MANJUSRI_DIR/Source/Node.cpp"
+"$TMP_BASE/TestContextStores" "$TMP_BASE/context"
+
 mkdir -p "$TMP_BASE/v2"
 build "$MANJUSRI_DIR/Tests/TestLexiconV2.cpp" "$TMP_BASE/TestLexiconV2" \
   -fsanitize=address,undefined "$MANJUSRI_DIR/Source/Node.cpp"

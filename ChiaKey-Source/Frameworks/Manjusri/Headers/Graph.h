@@ -237,14 +237,30 @@ class Graph {
                     const Location& location = Location(0, 0));
 
  protected:
-  // memoized core of fastWalk, keyed by (start position, previous text)
+  // memoized core of fastWalk, keyed by (start position, previous text), with
+  // the text before it in front when a trigram can still use it
   typedef map<pair<size_t, string>, FastPath> FastWalkMemo;
   // top-64 measured the same as top-16 on the gold sets
   static const size_t c_walkCandidateLimit = 16;
   // where a node carrying a user correction starts; see fastWalkMemoized()
   set<size_t> m_correctedStarts;
+  // the lexicon's context stores and weights, fixed for one fastWalk
+  ContextScoring m_scoring;
+  // What a walk step knows of the two texts before it, for trigram lookups.
+  struct TrigramContext {
+    uint32_t previousID;
+    // the (beforePrevious, previous) prefix the next text would complete
+    uint32_t prefix;
+  };
+  TrigramContext trigramContext(const string& previous,
+                                const string& beforePrevious) const;
+  // The weighted bonus for text; keepPrevious says whether a trigram starts
+  // with (previous, text), so the step after text still needs previous.
+  double trigramBonus(const TrigramContext& context, const string& text,
+                      bool& keepPrevious) const;
   FastPath fastWalkMemoized(const string& previous, const Location& location,
-                            FastWalkMemo& memo);
+                            FastWalkMemo& memo,
+                            const string& beforePrevious = string());
 
   // memoized core of walk; aggressive is constant per top-level call, so the
   // per-call memo needs only (start position, previous text) as its key
@@ -574,6 +590,8 @@ inline FastPath Graph::fastWalk(const string& previous,
     if ((*niter).carriesCorrection())
       m_correctedStarts.insert((*niter).location().first);
 
+  m_scoring = m_LM ? m_LM->contextScoring() : ContextScoring();
+
   FastWalkMemo memo;
   FastPath result = fastWalkMemoized(previous, location, memo);
 
@@ -583,8 +601,13 @@ inline FastPath Graph::fastWalk(const string& previous,
 
 inline FastPath Graph::fastWalkMemoized(const string& previous,
                                         const Location& location,
-                                        FastWalkMemo& memo) {
-  pair<size_t, string> key(location.first + location.second, previous);
+                                        FastWalkMemo& memo,
+                                        const string& beforePrevious) {
+  // beforePrevious is only passed down when some trigram starts with it and
+  // previous, which keeps the memo close to its bigram size
+  pair<size_t, string> key(
+      location.first + location.second,
+      beforePrevious.empty() ? previous : beforePrevious + '\x1f' + previous);
   FastWalkMemo::const_iterator cached = memo.find(key);
   if (cached != memo.end()) return cached->second;
 
@@ -619,6 +642,8 @@ inline FastPath Graph::fastWalkMemoized(const string& previous,
     currentNodes.push_back(override);
   }
 
+  const TrigramContext trigrams = trigramContext(previous, beforePrevious);
+
   vector<FastPath> nextPaths;
   for (vector<NodeSet::const_iterator>::const_iterator cniter =
            currentNodes.begin();
@@ -629,22 +654,26 @@ inline FastPath Graph::fastWalkMemoized(const string& previous,
     const size_t end = node.location().first + node.location().second;
     // a correction next door still scores with its rejected text's bigram
     const StringScorePairVector texts = node.scoredCandidates(
-        previous, m_correctedStarts.count(end) ? 0 : c_walkCandidateLimit);
+        previous, m_correctedStarts.count(end) ? 0 : c_walkCandidateLimit,
+        &m_scoring);
 
     for (StringScorePairVector::const_iterator titer = texts.begin();
          titer != texts.end(); ++titer) {
       const StringScorePair& ssp = *titer;
       FastPath nextPath;
 
+      bool keepPrevious;
+      const double bonus = trigramBonus(trigrams, ssp.first, keepPrevious);
+
       if (node.location().second)
         nextPath = fastWalkMemoized(
             ssp.first,
             Location(node.location().first + node.location().second, 0),
-            memo);
+            memo, keepPrevious ? previous : string());
 
       nextPath.insert(nextPath.begin(),
                       PathNode(ssp.first,
-                               ssp.second + node.lengthPrior() +
+                               ssp.second + node.lengthPrior() + bonus +
                                    nextPath[0].score,
                                *cniter));
       nextPaths.push_back(nextPath);
@@ -675,6 +704,32 @@ inline FastPath Graph::fastWalkMemoized(const string& previous,
   FastPath empty;
   memo[key] = empty;
   return empty;
+}
+
+inline Graph::TrigramContext Graph::trigramContext(
+    const string& previous, const string& beforePrevious) const {
+  TrigramContext context = {TrigramStore::c_none, TrigramStore::c_none};
+  if (!m_scoring.trigramsOn()) return context;
+  const TrigramStore& store = *m_scoring.trigrams;
+  context.previousID = store.wordID(previous);
+  if (!beforePrevious.empty() && context.previousID != TrigramStore::c_none)
+    context.prefix = store.prefix(store.wordID(beforePrevious),
+                                  context.previousID);
+  return context;
+}
+
+inline double Graph::trigramBonus(const TrigramContext& context,
+                                  const string& text, bool& keepPrevious) const {
+  keepPrevious = false;
+  if (context.previousID == TrigramStore::c_none) return 0;
+  const TrigramStore& store = *m_scoring.trigrams;
+  const uint32_t textID = store.wordID(text);
+  keepPrevious = store.prefix(context.previousID, textID) != TrigramStore::c_none;
+  double bonus;
+  if (context.prefix == TrigramStore::c_none ||
+      !store.lookup(context.prefix, textID, bonus))
+    return 0;
+  return m_scoring.trigramWeight * bonus;
 }
 
 inline vector<Path> Graph::walk(const string& previous,
