@@ -354,6 +354,9 @@ int RunPhraseCompletionSmoke(const std::string& repoRoot,
 
 // Traditional Mandarin follows the lexicon's single_char_order; without the
 // table it keeps the Mandarin-bpmf-cin order.
+std::string CopyBigramStoreBeside(const std::string& lexicon,
+                                  const std::string& directory);
+
 int RunTraditionalOrderSmoke(const std::string& repoRoot,
                              const std::string& writableDir,
                              const std::string& lexiconDatabasePath) {
@@ -388,7 +391,8 @@ int RunTraditionalOrderSmoke(const std::string& repoRoot,
   if (first == "意")
     return Fail("意 already leads ㄧˋ, so the order check proves nothing");
 
-  const std::string ordered = writableDir + "/order-lexicon.db";
+  const std::string ordered =
+      CopyBigramStoreBeside(lexiconDatabasePath, writableDir + "/order-package");
   {
     std::ifstream in(lexiconDatabasePath.c_str(), std::ios::binary);
     std::ofstream out(ordered.c_str(), std::ios::binary | std::ios::trunc);
@@ -1289,6 +1293,19 @@ double UserUnigramProbability(const std::string& database, const std::string& ph
   return probability;
 }
 
+// The lexicon.db path in a fresh directory that already holds the paired
+// bigrams.ckb, for a test that copies the lexicon there to change it.
+std::string CopyBigramStoreBeside(const std::string& lexicon,
+                                  const std::string& directory) {
+  namespace fs = std::filesystem;
+  std::error_code ignored;
+  fs::remove_all(directory, ignored);
+  fs::create_directories(directory);
+  fs::copy_file(fs::path(lexicon).parent_path() / "bigrams.ckb",
+                fs::path(directory) / "bigrams.ckb");
+  return directory + "/lexicon.db";
+}
+
 double LexiconUserPhrasePrior(const std::string& lexicon) {
   sqlite3* handle = nullptr;
   double prior = Manjusri::kFallbackUserPhrasePrior;
@@ -1535,11 +1552,11 @@ int RunRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir,
         added.reading != "ㄘㄜˋ,ㄘˊ") {
       return Fail("could not add a phrase with its own reading");
     }
-    // the editor writes what the engine writes, not a fixed -1.0
-    const double expectedPrior = LexiconUserPhrasePrior(lexiconDatabasePath);
-    if (expectedPrior == Manjusri::kFallbackUserPhrasePrior ||
-        UserUnigramProbability(writableDir + "/SmartMandarinUserData.db", "測詞") != expectedPrior) {
-      return Fail("an added phrase did not get the lexicon's p99 prior");
+    // the editor writes what the engine writes: on a V2 lexicon, the stored
+    // marker the engine reads at its own prior
+    if (UserUnigramProbability(writableDir + "/SmartMandarinUserData.db", "測詞") !=
+        LexiconUserPhrasePrior(lexiconDatabasePath)) {
+      return Fail("an added phrase did not get the engine's prior");
     }
     if (store->add("三字詞", "ㄙㄢ", nullptr)) {
       return Fail("a reading shorter than the phrase was accepted");
@@ -1941,7 +1958,8 @@ int RunRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir,
 int RunTeardownLearningSmoke(const std::string& repoRoot,
                              const std::string& writableDir,
                              const std::string& lexiconDatabasePath) {
-  const std::string lexiconCopy = writableDir + "/readonly-lexicon.db";
+  const std::string lexiconCopy =
+      CopyBigramStoreBeside(lexiconDatabasePath, writableDir + "/readonly-package");
   const std::string learningDir = writableDir + "/teardown";
   std::string errorMessage;
 
@@ -2545,7 +2563,26 @@ int main(int argc, char* argv[]) {
 
   const std::string repoRoot = argv[1];
   const std::string writableDir = argv[2];
-  const std::string lexiconDatabasePath = argv[3];
+  const std::string sourceLexicon = argv[3];
+  // The engine only loads V2 packages: a source lexicon becomes the bundled
+  // package every run below falls back to.
+  const std::string bundledPackage =
+      std::filesystem::exists(std::filesystem::path(sourceLexicon).parent_path() /
+                              "bigrams.ckb")
+          ? std::filesystem::path(sourceLexicon).parent_path().string()
+          : MakeDevPackage(sourceLexicon, writableDir + "/bundled-package");
+  if (bundledPackage.empty()) return Fail("cannot make the bundled package");
+  const std::string lexiconDatabasePath = bundledPackage + "/lexicon.db";
+
+  if (sourceLexicon != lexiconDatabasePath) {
+    ChiaKey::RuntimePaths v1;
+    v1.resourcePath = repoRoot + "/ChiaKey-Source";
+    v1.writablePath = writableDir;
+    v1.lexiconDatabasePath = sourceLexicon;
+    std::string refused;
+    if (ChiaKey::Runtime::Create(v1, ChiaKey::EngineConfig(), &refused))
+      return Fail("the runtime loaded a V1 lexicon");
+  }
 
   if (int result = RunPhraseCompletionSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
@@ -2575,7 +2612,7 @@ int main(int argc, char* argv[]) {
   // a dev package from Scripts/make-dev-lexicon-v2.sh, or one made here
   const std::string package =
       argc > 4 ? std::string(argv[4])
-               : MakeDevPackage(lexiconDatabasePath, writableDir + "/dev-package");
+               : MakeDevPackage(sourceLexicon, writableDir + "/dev-package");
   if (package.empty()) return Fail("cannot make a dev V2 package");
   if (int result = RunLexiconPackageSmoke(repoRoot, writableDir,
                                           lexiconDatabasePath, package))

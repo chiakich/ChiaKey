@@ -372,9 +372,7 @@ class UserPhraseStore::Impl {
     sqlite3_exec(user, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
     createSchema();
 
-    std::vector<std::string> candidates;
-    if (!lexiconPath.empty()) candidates.push_back(lexiconPath);
-    lexiconOwner = EditorLexicon::Open(lexiconPackageRoot, candidates);
+    lexiconOwner = EditorLexicon::Open(lexiconPackageRoot, lexiconPath);
     if (lexiconOwner) lexicon = lexiconOwner->connection();
     return true;
   }

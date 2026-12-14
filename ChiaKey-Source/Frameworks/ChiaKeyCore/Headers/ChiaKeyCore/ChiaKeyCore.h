@@ -39,9 +39,12 @@ struct RuntimePaths {
   std::string resourcePath;
   // user data: learning DB, user phrases, and the core's own preference plists
   std::string writablePath;
+  // The lexicon.db of the V2 package shipped with the app, its bigrams.ckb
+  // beside it: used when nothing usable is installed under lexiconPackageRoot.
+  // V1 lexicons are refused.
   std::string lexiconDatabasePath;
   // Optional: the LexiconV2 directory. A usable package installed there is
-  // loaded instead of lexiconDatabasePath, which stays the fallback.
+  // loaded instead of lexiconDatabasePath.
   std::string lexiconPackageRoot;
   // For an installer's probes only: the lexicon.db of a package that is not
   // installed yet. Loaded as a package with no fallback and no in-use lock;
