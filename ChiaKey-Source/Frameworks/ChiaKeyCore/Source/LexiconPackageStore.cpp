@@ -33,6 +33,7 @@
 #include <sstream>
 
 #include "BigramStore.h"
+#include "ContextStores.h"
 #include "LexiconPackageInternal.h"
 
 namespace ChiaKey {
@@ -627,6 +628,25 @@ bool VerifyPackageFiles(const fs::path& directory, const Manifest& manifest,
   return FilesMatchManifest(directory, manifest, error);
 }
 
+// A format 3 store in full, built with the same pairing as bigrams.ckb.
+template <typename Store>
+bool VerifyContextStore(const fs::path& directory, const Manifest& manifest,
+                        const char* role, Store& store,
+                        const std::string& pairingHex, std::string* error) {
+  const ManifestFile* file = manifest.fileForRole(role);
+  if (!file) return Fail(error, "manifest lacks a required role");
+  std::string detail;
+  if (!store.open(ToUTF8(directory / ToPath(file->name)), &detail) ||
+      !store.verify(&detail))
+    return Fail(error, file->name + ": " + detail);
+  const bool paired = ToHex(store.pairingID()) == pairingHex;
+  store.close();
+  if (!paired)
+    return Fail(error, "pairing_id differs between bigrams.ckb and " +
+                           file->name);
+  return true;
+}
+
 // bigrams.ckb in full, the SQLite sanity checks, and the pairing between them.
 bool VerifyPackageStructure(const fs::path& directory, const Manifest& manifest,
                             std::string* error) {
@@ -643,6 +663,15 @@ bool VerifyPackageStructure(const fs::path& directory, const Manifest& manifest,
       return Fail(error, "bigrams.ckb: " + detail);
     if (!bigrams.verify(&detail)) return Fail(error, "bigrams.ckb: " + detail);
     pairingHex = ToHex(bigrams.pairingID());
+  }
+  if (manifest.format >= 3) {
+    Manjusri::CharPairStore chars;
+    Manjusri::TrigramStore trigrams;
+    if (!VerifyContextStore(directory, manifest, kRoleCharPairStore, chars,
+                            pairingHex, error) ||
+        !VerifyContextStore(directory, manifest, kRoleTrigramStore, trigrams,
+                            pairingHex, error))
+      return false;
   }
 
   return VerifyLexiconDatabase(directory / ToPath(database->name), pairingHex,
@@ -920,8 +949,19 @@ class Installer::Impl {
   }
 
   void cleanup(CleanupReport* report) {
-    for (std::size_t i = 0; i < options.supportedFormats.size(); ++i)
-      cleanFormat(options.supportedFormats[i], report);
+    // Formats are in descending order. Below the newest one that has a live
+    // package, a format is outgrown like one this build does not read.
+    bool newerIsLive = false;
+    for (std::size_t i = 0; i < options.supportedFormats.size(); ++i) {
+      const int format = options.supportedFormats[i];
+      if (newerIsLive) {
+        if (IsDirectory(formatDirectory(format)))
+          cleanForeignFormat(format, report);
+        continue;
+      }
+      cleanFormat(format, report);
+      newerIsLive = currentPackage(format, nullptr);
+    }
 
     const std::vector<std::string> entries = ListDirectory(root);
     for (std::size_t i = 0; i < entries.size(); ++i) {

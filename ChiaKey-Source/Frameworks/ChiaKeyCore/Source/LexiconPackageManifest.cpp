@@ -15,6 +15,8 @@ const char* const kSignatureName = "manifest.json.sig";
 const char* const kInUseLockName = "in-use.lock";
 const char* const kRoleLexiconDatabase = "lexicon-db";
 const char* const kRoleBigramStore = "bigram-store";
+const char* const kRoleCharPairStore = "char-pair-store";
+const char* const kRoleTrigramStore = "trigram-store";
 
 bool Fail(std::string* error, const std::string& message) {
   if (error) *error = message;
@@ -404,7 +406,7 @@ const ManifestFile* Manifest::fileForRole(const std::string& role) const {
   return nullptr;
 }
 
-std::vector<int> SupportedFormats() { return std::vector<int>(1, 2); }
+std::vector<int> SupportedFormats() { return std::vector<int>{2, 3}; }
 
 namespace {
 
@@ -474,8 +476,12 @@ bool ParseManifest(const std::string& bytes, ManifestOrigin origin,
   const JSONValue* files = root.member("files");
   if (!files || files->type != JSONValue::Array)
     return Fail(error, "manifest: missing or bad \"files\"");
-  static const char* const roles[] = {kRoleLexiconDatabase, kRoleBigramStore};
-  const std::size_t roleCount = sizeof(roles) / sizeof(roles[0]);
+  // Format 3 adds the context stores; each format has exactly its own roles.
+  static const char* const roles[] = {kRoleLexiconDatabase, kRoleBigramStore,
+                                      kRoleCharPairStore, kRoleTrigramStore};
+  static const char* const fixedNames[] = {nullptr, "bigrams.ckb", "chars.ckc",
+                                           "trigrams.ckt"};
+  const std::size_t roleCount = result.format >= 3 ? 4 : 2;
   for (std::size_t i = 0; i < files->items.size(); ++i) {
     const JSONValue& item = files->items[i];
     if (item.type != JSONValue::Object)
@@ -493,9 +499,11 @@ bool ParseManifest(const std::string& bytes, ManifestOrigin origin,
     if (!known) return Fail(error, "manifest: unknown role " + file.role);
     if (result.fileForRole(file.role))
       return Fail(error, "manifest: duplicate role " + file.role);
-    // the engine looks for the store by this name beside the lexicon
-    if (file.role == kRoleBigramStore && file.name != "bigrams.ckb")
-      return Fail(error, "manifest: the bigram store must be named bigrams.ckb");
+    // the engine looks for each store by its name beside the lexicon
+    for (std::size_t r = 0; r < roleCount; ++r)
+      if (file.role == roles[r] && fixedNames[r] && file.name != fixedNames[r])
+        return Fail(error, "manifest: the " + file.role + " must be named " +
+                               fixedNames[r]);
 
     const std::string lowered = LowerASCII(file.name);
     if (!IsSafeToken(file.name, 64) || lowered == kManifestName ||

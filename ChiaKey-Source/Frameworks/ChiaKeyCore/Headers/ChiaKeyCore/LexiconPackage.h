@@ -20,6 +20,9 @@ namespace LexiconV2 {
 
 extern const char* const kRoleLexiconDatabase;  // lexicon-db
 extern const char* const kRoleBigramStore;      // bigram-store
+// format 3 only
+extern const char* const kRoleCharPairStore;    // char-pair-store
+extern const char* const kRoleTrigramStore;     // trigram-store
 
 struct ManifestFile {
   std::string role;
