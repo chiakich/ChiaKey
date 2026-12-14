@@ -43,6 +43,18 @@
 #include "Manjusri.h"
 #include "OVAFAssociatedPhrase.h"
 
+// The typing logs keep what is typed, so only macOS dev-install builds
+// (CHIAKEY_DEV_LOGGING) compile them; release binaries carry none of the code.
+#if CHIAKEY_DEV_LOGGING && defined(__APPLE__)
+#define CHIAKEY_TYPING_LOGS 1
+#include "OVIMMandarinSentenceLog.h"
+#include "OVIMMandarinTypingRepair.h"
+#define CHIAKEY_TYPING_LOG(...) __VA_ARGS__
+#else
+#define CHIAKEY_TYPING_LOGS 0
+#define CHIAKEY_TYPING_LOG(...)
+#endif
+
 namespace OpenVanilla {
 using namespace std;
 using namespace Formosa::Mandarin;
@@ -220,6 +232,25 @@ class ManjusriComposer {
     }
     return false;
   }
+
+#if CHIAKEY_TYPING_LOGS
+  const SentenceWords onScreenWords() {
+    SentenceWords results;
+    if (m_latestFastPath.size() < 3) return results;
+    const StringVector blocks = m_graph.queryBlocks();
+    for (FastPath::const_iterator iter = m_latestFastPath.begin() + 1;
+         iter != (m_latestFastPath.end() - 2); ++iter) {
+      const Location loc = (*(*iter).nodePointer).location();
+      SentenceWord word;
+      for (size_t i = loc.first; i < loc.first + loc.second && i < blocks.size();
+           ++i)
+        word.readings.push_back(blocks[i]);
+      word.text = (*iter).text;
+      results.push_back(word);
+    }
+    return results;
+  }
+#endif
 
   const vector<string> composedStringAsTextSegments() {
     return FastPathAsTextSegments(m_latestFastPath);
@@ -564,8 +595,16 @@ class OVIMSmartMandarinContext : public OVEventHandlingContext {
   void refreshPhraseCompletion(OVTextBuffer* composingText,
                                OVCandidateService* candidateService,
                                OVLoaderService* loaderService);
+#if CHIAKEY_TYPING_LOGS
+  bool updateTypingRepairSink(OVLoaderService* loaderService);
+  void updateSentenceLogSink(OVLoaderService* loaderService);
+#endif
 
   OVIMSmartMandarin* m_module;
+#if CHIAKEY_TYPING_LOGS
+  TypingRepairTracker m_typingRepairTracker;
+  SentenceLogTracker m_sentenceLogTracker;
+#endif
 
   BopomofoReadingBuffer m_BPMFReading;
   ManjusriComposer m_manjusri;
@@ -608,8 +647,23 @@ class OVIMSmartMandarin : public OVInputMethod {
  protected:
   friend class OVIMSmartMandarinContext;
 
+#if CHIAKEY_TYPING_LOGS
+  void flushTypingRepairs(bool onlyIfDue);
+  void flushSentenceLog(bool onlyIfDue);
+#endif
+
  protected:
   LanguageModel* m_LM;
+
+#if CHIAKEY_TYPING_LOGS
+  TypingRepairStore* m_typingRepairStore = 0;
+  TypingRepairCounts m_typingRepairCounts;
+  size_t m_typingRepairSyllablesSinceFlush = 0;
+  time_t m_typingRepairRetryAt = 0;
+  time_t m_sentenceLogRetryAt = 0;
+  SentenceLogStore* m_sentenceLogStore = 0;
+  vector<SentenceRecord> m_sentenceRecords;
+#endif
   // OVSQLiteConnection* m_BPMFDB;
 
   size_t m_cacheFlushKeyCounter;
@@ -624,6 +678,10 @@ class OVIMSmartMandarin : public OVInputMethod {
   bool m_cfgShiftKeyAlwaysCommitUppercaseCharacters;
   bool m_cfgBacktickPunctuationPrefix = false;
   bool m_cfgLearningPaused = false;
+#if CHIAKEY_TYPING_LOGS
+  bool m_cfgTypingRepairLog = false;
+  bool m_cfgTypingSentenceLog = false;
+#endif
 
   size_t m_cfgComposingTextBufferSize;
 };

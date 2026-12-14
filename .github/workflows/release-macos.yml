@@ -183,6 +183,9 @@ jobs:
           # relocation metadata. Unsigned dry-run packages can still be gated.
           Scripts/verify-pkg-no-relocation.sh "$pkg"
 
+          # The typing logs record what is typed: only dev-install builds have them.
+          Scripts/verify-no-typing-logs.sh "$pkg"
+
           lexicon_version="$(cat artifacts/release/lexicon-version.txt 2>/dev/null || true)"
           echo "Bundled lexicon: ${lexicon_version:-<unknown>}"
 
