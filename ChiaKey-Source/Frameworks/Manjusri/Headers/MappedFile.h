@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -108,8 +109,10 @@ class MappedFile {
   // keystrokes after a cold start do not each wait on the disk. A piece at a
   // time: a keystroke's own read then waits behind one piece, not the whole
   // file, and a 32-bit host needs no large free stretch of address space.
-  // The pause between pieces lets those reads in while typing starts.
+  // The pause between pieces lets those reads in while typing starts. It
+  // stops between pieces once stop is set.
   static void Prefetch(const std::string& path,
+                       const std::atomic<bool>* stop = 0,
                        size_t piece = c_prefetchPiece,
                        unsigned pauseMs = c_prefetchPauseMs) {
 #if defined(_WIN32)
@@ -129,14 +132,15 @@ class MappedFile {
       // a view starts on the allocation granularity, 64 KB
       piece = piece < 0x10000 ? 0x10000 : piece & ~(size_t)0xffff;
       const uint64_t total = (uint64_t)size.QuadPart;
-      for (uint64_t offset = 0; offset < total; offset += piece) {
+      for (uint64_t offset = 0; offset < total && !Stopped(stop);
+           offset += piece) {
         const size_t count = (size_t)(total - offset < piece ? total - offset : piece);
         void* view = MapViewOfFile(mapping, FILE_MAP_READ, (DWORD)(offset >> 32),
                                    (DWORD)offset, count);
         if (!view) break;
         PrefetchView(view, count);
         UnmapViewOfFile(view);
-        if (pauseMs) Sleep(pauseMs);
+        if (pauseMs && !Stopped(stop)) Sleep(pauseMs);
       }
       CloseHandle(mapping);
     }
@@ -148,10 +152,11 @@ class MappedFile {
     if (!fstat(fd, &info) && info.st_size > 0) {
       if (piece == 0) piece = c_prefetchPiece;
       const uint64_t total = (uint64_t)info.st_size;
-      for (uint64_t offset = 0; offset < total; offset += piece) {
+      for (uint64_t offset = 0; offset < total && !Stopped(stop);
+           offset += piece) {
         ReadAhead(fd, offset,
                   (size_t)(total - offset < piece ? total - offset : piece));
-        if (pauseMs) usleep(pauseMs * 1000);
+        if (pauseMs && !Stopped(stop)) usleep(pauseMs * 1000);
       }
     }
     ::close(fd);
@@ -165,6 +170,10 @@ class MappedFile {
   size_t size() const { return m_size; }
 
  private:
+  static bool Stopped(const std::atomic<bool>* stop) {
+    return stop && stop->load(std::memory_order_relaxed);
+  }
+
 #if defined(_WIN32)
   // PrefetchVirtualMemory is Windows 8 and later, so it is looked up rather
   // than linked; the pages go to the standby list, not the working set.

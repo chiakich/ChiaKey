@@ -27,6 +27,7 @@
 #include <unistd.h>
 #endif
 
+#include <atomic>
 #include <cstdio>
 #include <fstream>
 #include <memory>
@@ -362,7 +363,11 @@ class CoreContext : public PVLoaderContext {
 
 class Runtime::Impl {
  public:
-  ~Impl() {
+  ~Impl() { stopPrefetching(); }
+
+  // the prefetch only speeds up typing, so nothing waits for the rest of it
+  void stopPrefetching() {
+    stopPrefetch = true;
     if (prefetcher.joinable()) prefetcher.join();
   }
 
@@ -564,12 +569,15 @@ class Runtime::Impl {
         if (!path.empty()) files.push_back(path);
       }
     }
-    if (prefetcher.joinable()) prefetcher.join();
+    stopPrefetching();
+    stopPrefetch = false;
     // only a speed-up, so a process out of threads goes on without it
     try {
-      prefetcher = std::thread([files] {
-        for (const std::string& file : files)
-          Manjusri::MappedFile::Prefetch(file);
+      prefetcher = std::thread([this, files] {
+        for (const std::string& file : files) {
+          if (stopPrefetch) break;
+          Manjusri::MappedFile::Prefetch(file, &stopPrefetch);
+        }
       });
     } catch (const std::system_error&) {
     }
@@ -628,6 +636,8 @@ class Runtime::Impl {
   }
 
   mutable std::recursive_mutex mutex;
+  // set to end the prefetch early
+  std::atomic<bool> stopPrefetch{false};
   // joined before the runtime goes: on Windows its code lives in a DLL
   std::thread prefetcher;
   RuntimePaths paths;
