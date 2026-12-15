@@ -545,6 +545,16 @@ inline void Graph::build(StringFilter* filter) {
 
     string& subblock = (*sbiter).second;
 
+    // A node already built for this reading would only be dropped by the
+    // insert below, so skip its queries -- unless its alias comes next and is
+    // not built yet, since this subblock decides whether the alias is ignored.
+    if (m_nodes.find(Node(location, subblock)) != m_nodes.end()) {
+      vector<LocationStringPair>::const_iterator next = sbiter + 1;
+      if (next == subblocks.end() || (*next).first != location ||
+          m_nodes.find(Node(location, (*next).second)) != m_nodes.end())
+        continue;
+    }
+
     // cerr << "building " << subblock << endl;
 
     // query the current subblock's unigrams once and reuse below; a non-empty
@@ -1260,7 +1270,6 @@ inline bool Graph::insertQueryBlockAndBuild(const string& newBlock,
   // the range of (atIndex - 3, atIndex + 3), then we relocate every node whose
   // location.first >= atIndex by +1
 
-  NodeSet newNodes;
   // size_t removeLength = m_queryGenerationSpan <= 1 ? 1 :
   // m_queryGenerationSpan - 1;
   size_t removeLength = 0;
@@ -1274,8 +1283,9 @@ inline bool Graph::insertQueryBlockAndBuild(const string& newBlock,
   // cerr << "Removed nodes within the range (" << from << ", " << (to - from)
   // << ")" << endl;
 
-  for (NodeSet::iterator iter = m_nodes.begin(); iter != m_nodes.end();
-       ++iter) {
+  // Edited in place rather than copied: shifting every node from atIndex on
+  // by one keeps the set's order.
+  for (NodeSet::iterator iter = m_nodes.begin(); iter != m_nodes.end();) {
     Location location = (*iter).location();
     size_t x1 = location.first;
     size_t x2 = location.first + location.second;
@@ -1289,22 +1299,21 @@ inline bool Graph::insertQueryBlockAndBuild(const string& newBlock,
         (!(*iter).isOverridden() || split)) {
       // cerr << "removed node at (" << location.first << ", " <<
       // location.second << ")" << endl;
+      iter = m_nodes.erase(iter);
       continue;
     }
 
-    Node newNode(*iter);
     if (location.first >= atIndex) {
       // cerr << "relocating old node at (" << location.first << ", " <<
       // location.second << ")";
       ++location.first;
       // cerr << " to (" << location.first << ", " << location.second << ")" <<
       // endl;
-      newNode.relocate(location);
+      const_cast<Node&>(*iter).relocate(location);
     }
-    newNodes.insert(newNode);
+    ++iter;
   }
 
-  m_nodes = newNodes;
   m_source.insert(m_source.begin() + atIndex, newBlock);
   set<size_t> relocatedBreaks;
   for (set<size_t>::const_iterator iter = m_forcedBreaks.begin();
@@ -1510,7 +1519,6 @@ inline bool Graph::removeQueryBlockAndBuild(size_t atIndex,
   // the range of (atIndex - 3, atIndex + 3), then we relocate every node whose
   // location.first >= atIndex by -1
 
-  NodeSet newNodes;
   // size_t removeLength = m_queryGenerationSpan <= 1 ? 1 :
   // m_queryGenerationSpan - 1;
   size_t removeLength = 1;
@@ -1522,8 +1530,8 @@ inline bool Graph::removeQueryBlockAndBuild(size_t atIndex,
   // cerr << "Removed nodes within the range (" << from << ", " << to << ")" <<
   // endl;
 
-  for (NodeSet::iterator iter = m_nodes.begin(); iter != m_nodes.end();
-       ++iter) {
+  // edited in place, as in insertQueryBlockAndBuild()
+  for (NodeSet::iterator iter = m_nodes.begin(); iter != m_nodes.end();) {
     Location location = (*iter).location();
     size_t x1 = location.first;
     size_t x2 = location.first + location.second;
@@ -1534,12 +1542,15 @@ inline bool Graph::removeQueryBlockAndBuild(size_t atIndex,
         !(*iter).isBypassableOverridden()) {
       // cerr << "removed node at (" << location.first << ", " <<
       // location.second << ")" << endl;
+      iter = m_nodes.erase(iter);
       continue;
     }
 
-    if (location.first == atIndex) continue;
+    if (location.first == atIndex) {
+      iter = m_nodes.erase(iter);
+      continue;
+    }
 
-    Node newNode(*iter);
     if (location.first > atIndex) {
       // cerr << "relocating old node at (" << location.first << ", " <<
       // location.second << ")";
@@ -1547,12 +1558,11 @@ inline bool Graph::removeQueryBlockAndBuild(size_t atIndex,
       if (location.first) --location.first;
       // cerr << " to (" << location.first << ", " << location.second << ")" <<
       // endl;
-      newNode.relocate(location);
+      const_cast<Node&>(*iter).relocate(location);
     }
-    newNodes.insert(newNode);
+    ++iter;
   }
 
-  m_nodes = newNodes;
   m_source.erase(m_source.begin() + atIndex);
   set<size_t> relocatedBreaks;
   for (set<size_t>::const_iterator iter = m_forcedBreaks.begin();
