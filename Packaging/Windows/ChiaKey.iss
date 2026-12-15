@@ -105,7 +105,8 @@ Filename: "{app}\{#Version}\ChiaKeySettings.exe"; Parameters: "/update-register"
 
 [UninstallRun]
 Filename: "{app}\{#Version}\ChiaKeyStateHost.exe"; Parameters: "/stop"; Flags: runhidden waituntilterminated skipifdoesntexist
-; an input list entry left behind shows in Settings as an unavailable input method
+; an input list entry left behind shows in Settings as an unavailable input method; it stays
+; only where ChiaKey is its language's last input method, whose removal takes the language too
 Filename: "{app}\{#Version}\ChiaKeySettings.exe"; Parameters: "/remove-input-list"; WorkingDir: "{sys}"; RunOnceId: "RemoveInputList"; Flags: runhidden waituntilterminated skipifdoesntexist
 
 [Registry]

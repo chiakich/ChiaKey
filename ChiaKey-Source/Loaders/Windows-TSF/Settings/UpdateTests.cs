@@ -435,9 +435,30 @@ namespace ChiaKey.Settings
             service.RemoveFromInputList();
             Check(calls.Count == 1 && calls[0] == remove, "other languages' input methods do not matter");
 
+            // listed in two languages, alone in one of them: removal would take that one out
+            list.Remove("ja");
+            taiwan.Add(UpdateService.InputProfile);
+            list["zh-Hant-HK"] = new List<string> { UpdateService.InputProfile };
+            calls.Clear();
+            service.RemoveFromInputList();
+            Check(calls.Count == 0, "a language where ChiaKey is alone keeps it, wherever else it is listed");
+            list.Remove("zh-Hant-HK");
+
+            // the add fails (marker gone) but ChiaKey is listed and switched off: it is still switched on
+            succeed = false;
+            enabled = false;
+            enables = 0;
+            service.AddToInputListOnce();
+            Check(enables == 1 && enabled, "a failed add still switches on a listed profile");
+
+            service.ProfileEnabled = delegate { throw new COMException("fixture", unchecked((int)0x80004005)); };
+            service.AddToInputListOnce();
+            service.ProfileEnabled = delegate { return false; };
+            service.EnableProfile = delegate { throw new COMException("fixture", unchecked((int)0x80004005)); };
+            service.AddToInputListOnce();
+
             service.ChangeInputList = delegate(string profile, bool removing) { throw new EntryPointNotFoundException(); };
             service.ReadInputList = delegate { throw new UnauthorizedAccessException(); };
-            service.ProfileEnabled = delegate { throw new COMException("fixture", unchecked((int)0x80004005)); };
             service.RemoveFromInputList();
             service.AddToInputListOnce();
         }

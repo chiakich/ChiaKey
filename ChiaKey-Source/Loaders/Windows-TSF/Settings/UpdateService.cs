@@ -845,8 +845,9 @@ namespace ChiaKey.Settings
         }
 
         // Removing ChiaKey in Settings leaves the account's own TSF switch off, and putting it
-        // back in the list (Settings or InstallLayoutOrTip) does not turn that on again: the
-        // list then shows ChiaKey while Win+Space and the input indicator leave it out.
+        // back in the list does not turn that on again (seen with InstallLayoutOrTip): the list
+        // then shows ChiaKey while Win+Space and the input indicator leave it out. The list
+        // decides, so one switched off only in the old Text Services dialog comes back on.
         private void EnableListedProfile()
         {
             try
@@ -860,7 +861,8 @@ namespace ChiaKey.Settings
         // Uninstalling: an entry left behind shows in Settings as an unavailable input method.
         // A reinstall adds it again. Taking out a language's last input method takes the
         // language out too, and Windows then may switch its display language, so ChiaKey stays
-        // where it is the only one.
+        // where it is the only one. Removal covers every language at once, so it also stays
+        // when it is alone in one language and shares another.
         internal void RemoveFromInputList()
         {
             try
@@ -876,7 +878,7 @@ namespace ChiaKey.Settings
             catch (UnauthorizedAccessException) { }
         }
 
-        // the languages whose inputs include ChiaKey; without any, only those where
+        // the languages whose inputs include ChiaKey; when any is false, only those where
         // another input method is there besides it
         private static List<string> InputListLanguages(Dictionary<string, List<string>> list, bool any)
         {
@@ -895,15 +897,18 @@ namespace ChiaKey.Settings
         }
 
         // HKCU\Control Panel\International\User Profile\<language> names each input method as a
-        // value "<langid>:<keyboard layout>" or "<langid>:{text service}{profile}"
+        // value "<langid>:<keyboard layout>" or "<langid>:{text service}{profile}"; its Languages
+        // value lists the languages in use, which a key left from a removed one is not part of
         private static Dictionary<string, List<string>> ReadUserInputList()
         {
             var list = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             using (RegistryKey profile = Registry.CurrentUser.OpenSubKey(@"Control Panel\International\User Profile"))
             {
                 if (profile == null) return list;
-                foreach (string name in profile.GetSubKeyNames())
+                var languages = profile.GetValue("Languages") as string[];
+                foreach (string name in languages ?? profile.GetSubKeyNames())
                 {
+                    if (string.IsNullOrEmpty(name)) continue;
                     using (RegistryKey language = profile.OpenSubKey(name))
                     {
                         if (language == null) continue;
@@ -940,7 +945,8 @@ namespace ChiaKey.Settings
             finally { Marshal.ReleaseComObject(profiles); }
         }
 
-        // the account's own switch (HKCU ...\CTF\TIP\{clsid}\LanguageProfile\0x404\{profile})
+        // the account's own switch: value Enable under HKCU\Software\Microsoft\CTF\TIP\
+        // {clsid}\LanguageProfile\0x00000404\{profile}
         private static void EnableUserProfile()
         {
             ITfInputProcessorProfiles profiles = InputProcessorProfiles();
