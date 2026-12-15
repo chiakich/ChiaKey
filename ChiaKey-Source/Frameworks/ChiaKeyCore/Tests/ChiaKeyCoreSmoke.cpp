@@ -2488,6 +2488,32 @@ int RunRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir,
     }
   }
 
+  {
+    // The installed package is the first choice; when it is not used and no
+    // bundled lexicon is left, the message has to say why the package was not.
+    const std::string brokenRoot = writableDir + "/broken-package-root";
+    std::filesystem::create_directories(std::filesystem::u8path(brokenRoot + "/f2"));
+    std::ofstream(brokenRoot + "/f2/current.json", std::ios::trunc) << "not json";
+    ChiaKey::RuntimePaths badPaths = paths;
+    badPaths.lexiconDatabasePath.clear();
+    badPaths.lexiconPackageRoot = brokenRoot;
+    std::string badError;
+    if (ChiaKey::Runtime::Create(badPaths, ChiaKey::EngineConfig(), &badError)) {
+      return Fail("runtime was created with no usable lexicon");
+    }
+    if (badError.find("f2/current.json cannot be read") == std::string::npos) {
+      return Fail("expected why the package was not used, got: " + badError);
+    }
+    badPaths.lexiconDatabasePath = writableDir + "/missing-lexicon.db";
+    if (ChiaKey::Runtime::Create(badPaths, ChiaKey::EngineConfig(), &badError)) {
+      return Fail("runtime was created with a missing bundled lexicon");
+    }
+    if (badError.find("package not used: f2/current.json cannot be read") ==
+        std::string::npos) {
+      return Fail("expected why the package was not used, got: " + badError);
+    }
+  }
+
   std::shared_ptr<ChiaKey::Runtime> runtime =
       ChiaKey::Runtime::Create(paths, ChiaKey::EngineConfig(), &errorMessage);
   if (!runtime) return Fail("failed to create runtime: " + errorMessage);
@@ -3616,6 +3642,18 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     if (!engine || engine->runtime()->lexiconPackageName().empty())
       return Fail("the second package was not loaded: " + error);
   }
+  {
+    // the package passes its checks, but no engine starts without a writablePath
+    ChiaKey::RuntimePaths unwritable = paths;
+    unwritable.lexiconDatabasePath.clear();
+    unwritable.writablePath.clear();
+    std::string error;
+    if (ChiaKey::Runtime::Create(unwritable, ChiaKey::EngineConfig(), &error))
+      return Fail("a runtime was created without a writablePath");
+    if (error.find("did not start on it: writablePath is required") ==
+        std::string::npos)
+      return Fail("expected why no engine started on the package, got: " + error);
+  }
   if (ReadBytes(lexicon) != lexiconBefore)
     return Fail("the engine wrote into the package's lexicon.db");
   if (std::ifstream((lexicon + "-journal").c_str()).good())
@@ -3656,6 +3694,16 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     if (engine->snapshot().composingText != "你好")
       return Fail("fallback lexicon composed: " +
                   engine->snapshot().composingText);
+  }
+  {
+    ChiaKey::RuntimePaths noBundled = paths;
+    noBundled.lexiconDatabasePath.clear();
+    std::string error;
+    if (ChiaKey::Runtime::Create(noBundled, ChiaKey::EngineConfig(), &error))
+      return Fail("a runtime was created on an unpaired package alone");
+    if (error.find("package not used: package lexicon ") == std::string::npos ||
+        error.find("bigrams.ckb") == std::string::npos)
+      return Fail("expected why the unpaired package was not used, got: " + error);
   }
   if (editorAdds("策詞") != LexiconUserPhrasePrior(lexiconDatabasePath))
     return Fail("the editor did not fall back with the engine");

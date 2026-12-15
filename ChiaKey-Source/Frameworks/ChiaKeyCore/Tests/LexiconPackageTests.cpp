@@ -1141,6 +1141,52 @@ static void TestInterruptedInstalls(const fs::path& base) {
   CHECK(Contains(error, "does not match"));
 }
 
+// An engine falls back when the package does not open; the reason it gives has
+// to tell an unreadable pointer, a package being removed and an incomplete one apart.
+static void TestOpenFailureReasons(const fs::path& base) {
+  Store store(base / "open-failures");
+  CHECK(store.install(Version("2027.01.1")) == InstallStatus::Installed);
+  const string name = store.packages()[0];
+  const fs::path lock = store.formatDirectory() / "packages" / name / kInUseLockName;
+  string error;
+  {
+    // an installer removing it holds the lock alone
+#if defined(_WIN32)
+    HANDLE held = CreateFileW(lock.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(held != INVALID_HANDLE_VALUE);
+    CHECK(!store.open(&error));
+    CloseHandle(held);
+#else
+    const int held = ::open(lock.c_str(), O_RDWR);
+    CHECK(held >= 0 && flock(held, LOCK_EX | LOCK_NB) == 0);
+    CHECK(!store.open(&error));
+    ::close(held);
+#endif
+    CHECK(Contains(error, "is being removed"));
+    CHECK(Contains(error, name));
+  }
+  CHECK(store.open());
+#if !defined(_WIN32)
+  // root searches any directory
+  if (geteuid() != 0) {
+    const fs::path package = lock.parent_path();
+    const fs::perms before = fs::status(package).permissions();
+    fs::permissions(package, fs::perms::none);
+    const bool opened = store.open(&error) != nullptr;
+    fs::permissions(package, before);
+    CHECK(!opened);
+    CHECK(Contains(error, "in-use lock cannot be read"));
+  }
+#endif
+  fs::remove(lock);
+  CHECK(!store.open(&error));
+  CHECK(Contains(error, "is incomplete: it has no in-use lock"));
+  WriteAll(store.formatDirectory() / "current.json", "not json");
+  CHECK(!store.open(&error));
+  CHECK(Contains(error, "f2/current.json cannot be read"));
+}
+
 static void TestCleanupWhileInUse(const fs::path& base) {
   Store store(base / "in-use");
   CHECK(store.install(Version("2027.01.1")) == InstallStatus::Installed);
@@ -2216,6 +2262,7 @@ int main(int argc, char** argv) {
   TestDamagedPackages(base);
   TestInterruptedInstalls(base);
   TestCleanupWhileInUse(base);
+  TestOpenFailureReasons(base);
   TestCleanupWhileMapped(base, true);
   TestCleanupWhileMapped(base, false);
   TestDevPackages(base);
