@@ -187,8 +187,10 @@ private:
                 SUCCEEDED(backend_.As(&control)) &&
                 SUCCEEDED(control->RestoreReloadState(recoveryState_))) recovering_ = false;
             switching_ = false;
-            if (deactivateRequested_) { deactivateRequested_ = false; Deactivate(); }
-            return;
+            if (deactivateRequested_) { deactivateRequested_ = false; Deactivate(); return; }
+            // A backend that cannot get its state back (one whose folder an upgrade removed
+            // has no lexicon left) would otherwise keep every later version out.
+            if (!recovering_) return;
         }
         const auto published = published_();
         if (published.empty() || _wcsicmp(published.c_str(), revision_.c_str()) == 0 ||
@@ -207,8 +209,10 @@ private:
             SUCCEEDED(next.As(&control)) && !deactivateRequested_ &&
             current->GetReloadState(&state) == S_OK && SUCCEEDED(backend_->Deactivate()) &&
             !deactivateRequested_) {
+            // while recovering, the old backend lost the mode it had; restore the one it was asked for
+            const DWORD wanted = recovering_ ? recoveryState_ : state;
             HRESULT hr = next->ActivateEx(manager_.Get(), clientId_, flags_);
-            if (SUCCEEDED(hr) && !deactivateRequested_) hr = control->RestoreReloadState(state);
+            if (SUCCEEDED(hr) && !deactivateRequested_) hr = control->RestoreReloadState(wanted);
             if (deactivateRequested_) {
                 next->Deactivate();
             } else if (SUCCEEDED(hr)) {
@@ -216,12 +220,13 @@ private:
                 revision_ = revision;
                 failedRevision_.clear();
                 retryAfter_ = 0;
+                recovering_ = false;
             } else {
                 failedRevision_ = revision;
                 next->Deactivate();
                 const HRESULT restored = backend_->ActivateEx(manager_.Get(), clientId_, flags_);
-                recovering_ = FAILED(restored) || FAILED(current->RestoreReloadState(state));
-                recoveryState_ = state;
+                recovering_ = FAILED(restored) || FAILED(current->RestoreReloadState(wanted));
+                recoveryState_ = wanted;
                 // Even if reactivation failed, retain the old backend and timer
                 // so a subsequent update attempt can recover on the same STA.
             }
