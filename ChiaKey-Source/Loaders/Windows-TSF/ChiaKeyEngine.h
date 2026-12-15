@@ -111,6 +111,8 @@ struct FrontendSettings {
 };
 
 FrontendSettings CurrentFrontendSettings();
+// the Bopomofo keyboard the engine uses, e.g. "Standard"
+std::string CurrentKeyboardLayout();
 bool SetSimplifiedOutput(bool enabled);
 bool SetFrontendBool(const std::string& key, bool enabled);
 struct StatusWindowState { bool hasPosition = false; LONG left = 0; LONG top = 0; };

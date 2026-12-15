@@ -195,6 +195,46 @@ constexpr DisplayAttributeSpec kDisplayAttributes[] = {
     {&kFocusedDisplayAttributeGuid, TF_LS_SOLID, L"千秋輸入法目前詞段"},
 };
 
+// The touch keyboard asks for this when ChiaKey becomes active: the phonetic layout labels
+// the keys of the standard Bopomofo keyboard, so other keyboards get the plain one.
+class TouchKeyboardLayout final : public ITfFnGetPreferredTouchKeyboardLayout {
+public:
+    TouchKeyboardLayout() { ++g_objectCount; }
+    STDMETHODIMP QueryInterface(REFIID iid, void** object) override {
+        if (!object) return E_INVALIDARG;
+        *object = nullptr;
+        if (iid == IID_IUnknown || iid == IID_ITfFunction ||
+            iid == IID_ITfFnGetPreferredTouchKeyboardLayout) {
+            *object = static_cast<ITfFnGetPreferredTouchKeyboardLayout*>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return ++references_; }
+    STDMETHODIMP_(ULONG) Release() override {
+        const ULONG remaining = --references_;
+        if (!remaining) delete this;
+        return remaining;
+    }
+    STDMETHODIMP GetDisplayName(BSTR* name) override {
+        if (!name) return E_INVALIDARG;
+        *name = SysAllocString(L"千秋輸入法觸控鍵盤");
+        return *name ? S_OK : E_OUTOFMEMORY;
+    }
+    STDMETHODIMP GetLayout(TKBLayoutType* type, WORD* layout) override {
+        if (!type || !layout) return E_INVALIDARG;
+        const bool standard = CurrentKeyboardLayout() == "Standard";
+        *type = standard ? TKBLT_OPTIMIZED : TKBLT_CLASSIC;
+        *layout = standard ? TKBL_OPT_TRADITIONAL_CHINESE_PHONETIC : TKBL_UNDEFINED;
+        return S_OK;
+    }
+
+private:
+    ~TouchKeyboardLayout() { --g_objectCount; }
+    std::atomic<ULONG> references_{1};
+};
+
 class DisplayAttributeInfo final : public ITfDisplayAttributeInfo {
 public:
     explicit DisplayAttributeInfo(const DisplayAttributeSpec& spec) : spec_(spec) {
@@ -502,6 +542,18 @@ STDMETHODIMP TextService::Activate(ITfThreadMgr* threadManager, TfClientId clien
     return ActivateEx(threadManager, clientId, 0);
 }
 
+// The TIP is registered COM-less, so it may run on a thread that never initialized COM;
+// msctf, already loaded by then, hands out the category manager without CoCreateInstance.
+static ComPtr<ITfCategoryMgr> CreateCategoryManager() {
+    using Create = HRESULT(WINAPI*)(ITfCategoryMgr**);
+    ComPtr<ITfCategoryMgr> manager;
+    if (const HMODULE msctf = GetModuleHandleW(L"msctf.dll")) {
+        if (const auto create = reinterpret_cast<Create>(GetProcAddress(msctf, "TF_CreateCategoryMgr")))
+            create(&manager);
+    }
+    return manager;
+}
+
 STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadManager, TfClientId clientId,
                                      DWORD flags) {
     ReloadActivity activity(reloadActivity_);
@@ -514,9 +566,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadManager, TfClientId cli
     Trace("Activate flags=0x%08lX uiLess=%d uiManager=%d", flags, uiLessMode_, uiElementManager_ != nullptr);
     threadManager_ = threadManager;
     clientId_ = clientId;
-    ComPtr<ITfCategoryMgr> categoryManager;
-    if (SUCCEEDED(CoCreateInstance(CLSID_TF_CategoryMgr, nullptr, CLSCTX_INPROC_SERVER,
-                                   IID_PPV_ARGS(&categoryManager)))) {
+    if (const ComPtr<ITfCategoryMgr> categoryManager = CreateCategoryManager()) {
         categoryManager->RegisterGUID(kInputDisplayAttributeGuid, &inputAttributeAtom_);
         categoryManager->RegisterGUID(kFocusedDisplayAttributeGuid, &focusedAttributeAtom_);
     }
@@ -784,7 +834,14 @@ STDMETHODIMP TextService::GetFunction(REFGUID guid, REFIID iid, IUnknown** objec
     ReloadActivity activity(reloadActivity_);
     if (!object) return E_INVALIDARG;
     *object = nullptr;
-    if (guid != GUID_NULL || iid != IID_ITfFnConfigure) return E_NOINTERFACE;
+    if (guid != GUID_NULL) return E_NOINTERFACE;
+    if (iid == IID_ITfFnGetPreferredTouchKeyboardLayout) {
+        auto* layout = new (std::nothrow) TouchKeyboardLayout();
+        if (!layout) return E_OUTOFMEMORY;
+        *object = static_cast<ITfFnGetPreferredTouchKeyboardLayout*>(layout);
+        return S_OK;
+    }
+    if (iid != IID_ITfFnConfigure) return E_NOINTERFACE;
     return QueryInterface(iid, reinterpret_cast<void**>(object));
 }
 

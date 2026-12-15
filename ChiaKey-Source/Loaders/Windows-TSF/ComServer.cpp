@@ -184,7 +184,8 @@ void UnregisterProfile() {
     }
 }
 
-// immersive support is what lets Start/Search and Store apps load the TIP
+// immersive support is what lets Start/Search and Store apps load the TIP; COM-less lets
+// it run in applications that never initialize COM (the TIP itself calls no CoCreateInstance)
 const GUID kCategories[] = {
     GUID_TFCAT_TIP_KEYBOARD,
     GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
@@ -192,6 +193,7 @@ const GUID kCategories[] = {
     GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,
     GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT,
     GUID_TFCAT_TIPCAP_UIELEMENTENABLED,
+    GUID_TFCAT_TIPCAP_COMLESS,
 };
 
 HRESULT RegisterCategories() {

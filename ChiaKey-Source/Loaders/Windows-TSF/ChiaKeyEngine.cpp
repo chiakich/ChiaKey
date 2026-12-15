@@ -866,6 +866,12 @@ FrontendSettings CurrentFrontendSettings() {
     return holder.frontend;
 }
 
+std::string CurrentKeyboardLayout() {
+    RuntimeHolder& holder = Holder();
+    std::lock_guard<std::mutex> lock(holder.mutex);
+    return holder.runtime ? holder.runtime->config().keyboardLayout : ChiaKey::EngineConfig().keyboardLayout;
+}
+
 bool SetSimplifiedOutput(bool enabled) { return SetFrontendBool("SimplifiedOutput", enabled); }
 
 bool SetFrontendBool(const std::string& key, bool enabled) {
