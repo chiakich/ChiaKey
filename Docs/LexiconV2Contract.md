@@ -60,9 +60,12 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
 | `chars.ckc` | `char-pair-store` | 字對分數（只有 format 3） |
 | `trigrams.ckt` | `trigram-store` | 詞 trigram 加分（只有 format 3） |
 
-format 3 是 format 2 加上兩個情境檔（見「`chars.ckc` 與 `trigrams.ckt`」）。
-兩種 format 的 `lexicon.db` 與 `bigrams.ckb` 完全相同，所以同一個 release 可以同時
-帶兩份 manifest，共用這兩個檔案。
+format 3 是 format 2 加上兩個情境檔（見「`chars.ckc` 與 `trigrams.ckt`」），
+而且它的 `bigrams.ckb` 是 12 位元分數（檔頭 format 2）；format 2 套件的 `bigrams.ckb`
+維持 8 位元（檔頭 format 1），因為已發布的 beta 只讀得懂這種。
+兩者的 `bigrams.ckb` 不同，同一個 release 不能同時供應兩種格式，所以 format 3 開始發布後
+不再發布 format 2：已發布的 beta 停在最後一個 format 2 版本，更新 app 後改收 format 3。
+建置端在 `bigrams.ckb` 為 12 位元時必須拒絕寫出 format 2 的 manifest。
 
 `lexicon.db` 不含 `bigrams` 表。兩個資料檔必須來自同一次建置，以 `pairing_id` 配對：
 同一個 16 位元組的值寫在 `bigrams.ckb` 檔頭與 `lexicon.db` 的 metadata
@@ -180,7 +183,7 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
 | Asset | 內容 |
 |---|---|
 | `manifest.json`、`manifest.json.sig` | 這個版本最新格式的 manifest 與簽章 |
-| `lexicon.db`、`bigrams.ckb`，format 3 另有 `chars.ckc`、`trigrams.ckt` | 各格式 manifest 列出的資料檔，同名檔各格式共用、只放一份 |
+| `lexicon.db`、`bigrams.ckb`，format 3 另有 `chars.ckc`、`trigrams.ckt` | manifest 列出的資料檔，每個檔名只放一份 |
 | `manifest-f<F>.json`、`manifest-f<F>.json.sig` | 指標，每個仍在供應的格式各一組 |
 
 1. Release tag 必須等於 manifest 的 `version`（`YYYY.MM.N`，不加前綴）。
@@ -577,7 +580,7 @@ Windows 在 `{app}\<版本>\LexiconV2\`，內容只有 manifest、簽章與 mani
 ```text
 檔頭（64 bytes）
    0  magic              4 bytes   "CKB2"
-   4  format             u32       1
+   4  format             u32       2（format 3 套件）；1（format 2 套件），引擎兩種都讀
    8  pairing_id         16 bytes
   24  entry_count        u32       N
   28  row_count          u32       R
@@ -593,16 +596,19 @@ Windows 在 `{app}\<版本>\LexiconV2\`，內容只有 manifest、簽章與 mani
 詞條字串區        每個詞條為 qstring、0x00、文字、0x00
 （補 0 對齊到 4 位元組）
 列位移            u32 × (N+1)   前詞條 i 的列是 [列位移[i], 列位移[i+1])
-列                u32 × R       高 24 位元為後詞條編號，低 8 位元為量化分數
+列                u32 × R       format 2：高 20 位元為後詞條編號，低 12 位元為量化分數
+                                format 1：高 24 位元為後詞條編號，低 8 位元為量化分數
 ```
 
 各區段依上列順序緊接排列，只有字串區之後有對齊填補，
 所以給定 N、R 與字串區長度時只有一種合法排列。檔案最大 4 GB。
 
 1. 每個前詞條的列依後詞條編號遞增排列。
-2. 分數還原為 `score_min + q × (score_max − score_min) / 255`。
-   建置端先把分數截到 `[score_min, score_max]` 再量化。
-3. 詞條數上限為 2^24，列數上限為 2^32 − 1。
+2. 分數還原為 `score_min + q × (score_max − score_min) / L`，format 2 的 L 為 4095，
+   format 1 為 255。建置端先把分數截到 `[score_min, score_max]` 再量化。
+   format 1 的一格約 0.047，兩條路徑只要真實分數差不到約 0.05 就可能變成同分，
+   由浮點捨入決定勝者；同一份詞庫在 6 組 gold 上，format 2 比 format 1 多對 32 句。
+3. 詞條數上限為 2^20（format 1 為 2^24），列數上限為 2^32 − 1。
 4. 每個區段的起點對齊到 4 位元組，區段之間以 0 填補。
 5. 排序一律是位元組順序，與 SQLite 的 collation 無關；編號由建置端決定並寫入本檔，
    引擎不自行從資料庫推算。
@@ -645,7 +651,7 @@ V1 的 `findBigrams` 收到的是已經接成「前讀音 空白 後讀音」的
 | 項目 | 結果 |
 |---|---|
 | 檔案大小 | 69.6 MB（同樣資料在 SQLite 為 973 MB） |
-| 8 位元量化 | 正確率與未量化相同 |
+| 8 位元量化 | 正確率與未量化相同（後來 2,594 萬列的詞庫在 6 組 gold 上少 32 句，改為 12 位元） |
 | 6 位元量化 | LINE d1 下降 0.24 點，不採用 |
 | 查詢 | 每次約 0.26 微秒，與 SQLite 比對 4,004 個鍵 0 筆不一致 |
 
