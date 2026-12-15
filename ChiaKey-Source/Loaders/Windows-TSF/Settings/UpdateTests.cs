@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Web.Script.Serialization;
 
@@ -371,31 +372,72 @@ namespace ChiaKey.Settings
         {
             var service = new UpdateService(Path.Combine(root, "input-list", "ChiaKeyUpdates"),
                 Path.Combine(root, "ChiaKeySettings.exe"), new Version("2.0.0"));
+            const string bopomofo = "0404:{B115690A-EA02-48D5-A231-E3578D2FDF80}{B2F9C502-1742-11D4-9790-0080C882687E}";
+            // the account: its input list, and its own TSF switch for ChiaKey
+            var taiwan = new List<string> { bopomofo };
+            var list = new Dictionary<string, List<string>> { { "zh-Hant-TW", taiwan } };
+            bool enabled = true;
+            int enables = 0;
             var calls = new List<string>();
             bool succeed = false;
             service.ChangeInputList = delegate(string profile, bool removing)
             {
                 calls.Add((removing ? "-" : "+") + profile);
+                if (succeed && removing) taiwan.Remove(profile);
+                if (succeed && !removing && !taiwan.Contains(profile)) taiwan.Add(profile);
                 return succeed;
             };
+            service.ReadInputList = delegate { return list; };
+            service.ProfileEnabled = delegate { return enabled; };
+            service.EnableProfile = delegate { ++enables; enabled = true; };
             string add = "+" + UpdateService.InputProfile, remove = "-" + UpdateService.InputProfile;
 
+            enabled = false;
             service.AddToInputListOnce();
             service.AddToInputListOnce();
             Check(calls.Count == 2 && calls[0] == add && calls[1] == add, "a failed add is tried again");
+            Check(enables == 0, "a profile outside the input list is left switched off");
 
             succeed = true;
             calls.Clear();
             service.AddToInputListOnce();
             service.AddToInputListOnce();
             Check(calls.Count == 1 && calls[0] == add, "the input list is changed once per account");
+            Check(enables == 1 && enabled, "an add switches on a profile an earlier removal turned off");
+
+            // Settings removed it (switching it off), then the user put it back in the list
+            taiwan.Remove(UpdateService.InputProfile);
+            enabled = false;
+            service.AddToInputListOnce();
+            Check(enables == 1 && calls.Count == 1, "a removal in Settings stays removed");
+            taiwan.Add(UpdateService.InputProfile.ToLowerInvariant());
+            service.AddToInputListOnce();
+            Check(enables == 2 && enabled, "a profile listed but switched off is switched on at the next sign-in");
+            taiwan.Remove(UpdateService.InputProfile.ToLowerInvariant());
+            taiwan.Add(UpdateService.InputProfile);
 
             calls.Clear();
             service.RemoveFromInputList();
             service.AddToInputListOnce();
             Check(calls.Count == 2 && calls[0] == remove && calls[1] == add, "uninstall removes it and a reinstall adds it again");
 
+            // the only input method of its language: removing it would take Chinese (Taiwan) out too
+            taiwan.Remove(bopomofo);
+            calls.Clear();
+            service.RemoveFromInputList();
+            Check(calls.Count == 0 && taiwan.Contains(UpdateService.InputProfile), "the language's last input method stays");
+            service.AddToInputListOnce();
+            Check(calls.Count == 1 && calls[0] == add, "the marker still goes, so a reinstall adds again");
+
+            taiwan.Add(bopomofo);
+            list["ja"] = new List<string> { "0411:{03B5835F-F03C-411B-9CE2-AA23E1171E36}{A76C93D9-5523-4E90-AAFA-4DB112F9AC76}" };
+            calls.Clear();
+            service.RemoveFromInputList();
+            Check(calls.Count == 1 && calls[0] == remove, "other languages' input methods do not matter");
+
             service.ChangeInputList = delegate(string profile, bool removing) { throw new EntryPointNotFoundException(); };
+            service.ReadInputList = delegate { throw new UnauthorizedAccessException(); };
+            service.ProfileEnabled = delegate { throw new COMException("fixture", unchecked((int)0x80004005)); };
             service.RemoveFromInputList();
             service.AddToInputListOnce();
         }
