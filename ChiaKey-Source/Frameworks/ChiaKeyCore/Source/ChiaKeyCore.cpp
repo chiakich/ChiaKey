@@ -553,12 +553,13 @@ class Runtime::Impl {
 
   // After loading, and off this thread: read-ahead queued earlier competes
   // with the reads the load waits on, and asking for it blocks for a while.
+  // The small stores first: the large bigram store would hold them back.
   void prefetchLexicon() {
     std::vector<std::string> files{paths.lexiconDatabasePath};
     if (package) {
-      for (const char* role : {LexiconV2::kRoleBigramStore,
-                               LexiconV2::kRoleCharPairStore,
-                               LexiconV2::kRoleTrigramStore}) {
+      for (const char* role : {LexiconV2::kRoleCharPairStore,
+                               LexiconV2::kRoleTrigramStore,
+                               LexiconV2::kRoleBigramStore}) {
         const std::string path = package->pathForRole(role);
         if (!path.empty()) files.push_back(path);
       }

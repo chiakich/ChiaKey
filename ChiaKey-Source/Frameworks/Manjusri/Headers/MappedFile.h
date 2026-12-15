@@ -105,20 +105,61 @@ class MappedFile {
   }
 
   // Asks the system to read a whole file into its cache, so the first
-  // keystrokes after a cold start do not each wait on the disk.
-  static void Prefetch(const std::string& path) {
+  // keystrokes after a cold start do not each wait on the disk. A piece at a
+  // time: a keystroke's own read then waits behind one piece, not the whole
+  // file, and a 32-bit host needs no large free stretch of address space.
+  // The pause between pieces lets those reads in while typing starts.
+  static void Prefetch(const std::string& path,
+                       size_t piece = c_prefetchPiece,
+                       unsigned pauseMs = c_prefetchPauseMs) {
 #if defined(_WIN32)
-    MappedFile file;
-    if (file.open(path)) PrefetchView(file.data(), file.size());
+    const int length = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, 0, 0);
+    if (length <= 0) return;
+    std::vector<wchar_t> wide((size_t)length);
+    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, &wide[0], length);
+    HANDLE file = CreateFileW(&wide[0], GENERIC_READ,
+                              FILE_SHARE_READ | FILE_SHARE_DELETE, 0,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+    if (file == INVALID_HANDLE_VALUE) return;
+    LARGE_INTEGER size;
+    HANDLE mapping = 0;
+    if (GetFileSizeEx(file, &size) && size.QuadPart > 0)
+      mapping = CreateFileMappingW(file, 0, PAGE_READONLY, 0, 0, 0);
+    if (mapping) {
+      // a view starts on the allocation granularity, 64 KB
+      piece = piece < 0x10000 ? 0x10000 : piece & ~(size_t)0xffff;
+      const uint64_t total = (uint64_t)size.QuadPart;
+      for (uint64_t offset = 0; offset < total; offset += piece) {
+        const size_t count = (size_t)(total - offset < piece ? total - offset : piece);
+        void* view = MapViewOfFile(mapping, FILE_MAP_READ, (DWORD)(offset >> 32),
+                                   (DWORD)offset, count);
+        if (!view) break;
+        PrefetchView(view, count);
+        UnmapViewOfFile(view);
+        if (pauseMs) Sleep(pauseMs);
+      }
+      CloseHandle(mapping);
+    }
+    CloseHandle(file);
 #else
     const int fd = ::open(path.c_str(), O_RDONLY);
     if (fd < 0) return;
     struct stat info;
-    if (!fstat(fd, &info) && info.st_size > 0)
-      ReadAhead(fd, (size_t)info.st_size);
+    if (!fstat(fd, &info) && info.st_size > 0) {
+      if (piece == 0) piece = c_prefetchPiece;
+      const uint64_t total = (uint64_t)info.st_size;
+      for (uint64_t offset = 0; offset < total; offset += piece) {
+        ReadAhead(fd, offset,
+                  (size_t)(total - offset < piece ? total - offset : piece));
+        if (pauseMs) usleep(pauseMs * 1000);
+      }
+    }
     ::close(fd);
 #endif
   }
+
+  static constexpr size_t c_prefetchPiece = 16 * 1024 * 1024;
+  static constexpr unsigned c_prefetchPauseMs = 2;
 
   const uint8_t* data() const { return m_data; }
   size_t size() const { return m_size; }
@@ -141,17 +182,18 @@ class MappedFile {
     prefetch(GetCurrentProcess(), 1, &range, 0);
   }
 #else
-  static void ReadAhead(int fd, size_t size) {
+  static void ReadAhead(int fd, uint64_t offset, size_t size) {
 #if defined(__APPLE__)
-    // queues the reads without waiting for them, though queueing a large file still takes a while
+    // queues the reads without waiting for them
     struct radvisory advice;
-    advice.ra_offset = 0;
+    advice.ra_offset = (off_t)offset;
     advice.ra_count = size > 0x7fffffff ? 0x7fffffff : (int)size;
     fcntl(fd, F_RDADVISE, &advice);
 #elif defined(POSIX_FADV_WILLNEED)
-    posix_fadvise(fd, 0, (off_t)size, POSIX_FADV_WILLNEED);
+    posix_fadvise(fd, (off_t)offset, (off_t)size, POSIX_FADV_WILLNEED);
 #else
     (void)fd;
+    (void)offset;
     (void)size;
 #endif
   }
