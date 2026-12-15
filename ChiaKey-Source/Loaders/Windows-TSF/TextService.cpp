@@ -229,7 +229,7 @@ public:
         if (method == "Generic-cj-cin" || method == "Generic-simplex-cin") {
             *type = TKBLT_CLASSIC;
             *layout = TKBL_CLASSIC_TRADITIONAL_CHINESE_CHANGJIE;
-        } else if (BopomofoKeyboardLayout(method) == "Standard") {
+        } else if (TypesStandardBopomofo(method)) {
             *type = TKBLT_OPTIMIZED;
             *layout = TKBL_OPT_TRADITIONAL_CHINESE_PHONETIC;
         } else {
@@ -556,10 +556,14 @@ STDMETHODIMP TextService::Activate(ITfThreadMgr* threadManager, TfClientId clien
 static ComPtr<ITfCategoryMgr> CreateCategoryManager() {
     using Create = HRESULT(WINAPI*)(ITfCategoryMgr**);
     ComPtr<ITfCategoryMgr> manager;
-    if (const HMODULE msctf = GetModuleHandleW(L"msctf.dll")) {
+    HMODULE msctf = GetModuleHandleW(L"msctf.dll");
+    // a test host may not have it loaded yet; a TIP always has
+    if (!msctf) msctf = LoadLibraryExW(L"msctf.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (msctf) {
         if (const auto create = reinterpret_cast<Create>(GetProcAddress(msctf, "TF_CreateCategoryMgr")))
             create(&manager);
     }
+    if (!manager) Trace("TF_CreateCategoryMgr unavailable");
     return manager;
 }
 

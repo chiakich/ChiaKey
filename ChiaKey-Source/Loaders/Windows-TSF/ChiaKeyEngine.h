@@ -111,9 +111,9 @@ struct FrontendSettings {
 };
 
 FrontendSettings CurrentFrontendSettings();
-// the Bopomofo keyboard of SmartMandarin or TraditionalMandarin, e.g. "Standard"; empty for
-// an input method that is not Bopomofo
-std::string BopomofoKeyboardLayout(const std::string& method);
+// whether SmartMandarin or TraditionalMandarin types the standard Bopomofo keyboard; false
+// for any other input method
+bool TypesStandardBopomofo(const std::string& method);
 bool SetSimplifiedOutput(bool enabled);
 bool SetFrontendBool(const std::string& key, bool enabled);
 struct StatusWindowState { bool hasPosition = false; LONG left = 0; LONG top = 0; };

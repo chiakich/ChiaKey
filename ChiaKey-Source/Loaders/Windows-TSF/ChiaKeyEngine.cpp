@@ -15,6 +15,7 @@
 #include "ChiaKeyCore/LexiconPackage.h"
 #include "OpenVanilla.h"
 #include "PlainVanilla.h"
+#include "Mandarin.h"
 
 namespace ChiaKey::WindowsTsf {
 namespace {
@@ -866,18 +867,28 @@ FrontendSettings CurrentFrontendSettings() {
     return holder.frontend;
 }
 
-std::string BopomofoKeyboardLayout(const std::string& method) {
-    if (method != "SmartMandarin" && method != "TraditionalMandarin") return std::string();
-    RuntimeHolder& holder = Holder();
-    std::lock_guard<std::mutex> lock(holder.mutex);
-    if (method == "SmartMandarin")
-        return holder.runtime ? holder.runtime->config().keyboardLayout : ChiaKey::EngineConfig().keyboardLayout;
-    // Traditional Mandarin keeps its own keyboard, which EngineConfig does not carry
-    const std::string path = OVPathHelper::PathCat(holder.preferencesPath, "TraditionalMandarin.plist");
-    if (holder.preferencesPath.empty() || !OVPathHelper::PathExists(path)) return "Standard";
-    PVPropertyList plist(path);
-    OVKeyValueMap map = plist.rootDictionary()->keyValueMap();
-    return StringValue(map, "KeyboardLayout", "Standard");
+bool TypesStandardBopomofo(const std::string& method) {
+    if (method != "SmartMandarin" && method != "TraditionalMandarin") return false;
+    std::string name;
+    std::string path;
+    {
+        RuntimeHolder& holder = Holder();
+        std::lock_guard<std::mutex> lock(holder.mutex);
+        if (method == "SmartMandarin")
+            name = holder.runtime ? holder.runtime->config().keyboardLayout : ChiaKey::EngineConfig().keyboardLayout;
+        // Traditional Mandarin keeps its own keyboard, which EngineConfig does not carry
+        else if (!holder.preferencesPath.empty())
+            path = OVPathHelper::PathCat(holder.preferencesPath, "TraditionalMandarin.plist");
+    }
+    if (!path.empty() && OVPathHelper::PathExists(path)) {
+        PVPropertyList plist(path);
+        OVKeyValueMap map = plist.rootDictionary()->keyValueMap();
+        name = StringValue(map, "KeyboardLayout", name);
+    }
+    // the modules type the standard keyboard for a name they do not know, as for an empty one
+    using Formosa::Mandarin::BopomofoKeyboardLayout;
+    const BopomofoKeyboardLayout* layout = BopomofoKeyboardLayout::LayoutForName(name);
+    return !layout || layout == BopomofoKeyboardLayout::StandardLayout();
 }
 
 bool SetSimplifiedOutput(bool enabled) { return SetFrontendBool("SimplifiedOutput", enabled); }

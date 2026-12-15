@@ -485,13 +485,17 @@ void TestGenericInputMethods() {
     Check(SelectInputMethod("SmartMandarin"), "Smart Mandarin can be selected back");
 
     // what the touch keyboard layout follows
-    Check(BopomofoKeyboardLayout("SmartMandarin") == "Standard", "Smart Mandarin reports its keyboard");
-    Check(BopomofoKeyboardLayout("Generic-cj-cin").empty(), "a table is not a Bopomofo keyboard");
+    Check(TypesStandardBopomofo("SmartMandarin"), "Smart Mandarin types the standard keyboard");
+    Check(!TypesStandardBopomofo("Generic-cj-cin"), "a table is not a Bopomofo keyboard");
     const std::string traditional = CurrentWritablePath() + "\\Preferences\\TraditionalMandarin.plist";
     const std::string saved = traditional + ".saved";
     const bool hadTraditional = CopyFileA(traditional.c_str(), saved.c_str(), FALSE) != 0;
     WritePlist(traditional, Entry("KeyboardLayout", "ETen"));
-    Check(BopomofoKeyboardLayout("TraditionalMandarin") == "ETen", "Traditional Mandarin reports its own keyboard");
+    Check(!TypesStandardBopomofo("TraditionalMandarin"), "Traditional Mandarin follows its own keyboard");
+    WritePlist(traditional, Entry("KeyboardLayout", "standard"));
+    Check(TypesStandardBopomofo("TraditionalMandarin"), "keyboard names are matched the way the modules match them");
+    WritePlist(traditional, Entry("KeyboardLayout", "IBM"));
+    Check(TypesStandardBopomofo("TraditionalMandarin"), "an unknown keyboard types the standard one");
     if (hadTraditional) MoveFileExA(saved.c_str(), traditional.c_str(), MOVEFILE_REPLACE_EXISTING);
     else DeleteFileA(traditional.c_str());
 }
