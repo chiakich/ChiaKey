@@ -195,8 +195,9 @@ constexpr DisplayAttributeSpec kDisplayAttributes[] = {
     {&kFocusedDisplayAttributeGuid, TF_LS_SOLID, L"千秋輸入法目前詞段"},
 };
 
-// The touch keyboard asks for this when ChiaKey becomes active: the phonetic layout labels
-// the keys of the standard Bopomofo keyboard, so other keyboards get the plain one.
+// The touch keyboard asks for this when ChiaKey becomes active. Its phonetic layout labels
+// the keys of the standard Bopomofo keyboard and its Changjie layout the radicals Cangjie and
+// Simplex share; other Bopomofo keyboards and user tables get the plain layout.
 class TouchKeyboardLayout final : public ITfFnGetPreferredTouchKeyboardLayout {
 public:
     TouchKeyboardLayout() { ++g_objectCount; }
@@ -224,9 +225,17 @@ public:
     }
     STDMETHODIMP GetLayout(TKBLayoutType* type, WORD* layout) override {
         if (!type || !layout) return E_INVALIDARG;
-        const bool standard = CurrentKeyboardLayout() == "Standard";
-        *type = standard ? TKBLT_OPTIMIZED : TKBLT_CLASSIC;
-        *layout = standard ? TKBL_OPT_TRADITIONAL_CHINESE_PHONETIC : TKBL_UNDEFINED;
+        const std::string method = CurrentInputMethod();
+        if (method == "Generic-cj-cin" || method == "Generic-simplex-cin") {
+            *type = TKBLT_CLASSIC;
+            *layout = TKBL_CLASSIC_TRADITIONAL_CHINESE_CHANGJIE;
+        } else if (BopomofoKeyboardLayout(method) == "Standard") {
+            *type = TKBLT_OPTIMIZED;
+            *layout = TKBL_OPT_TRADITIONAL_CHINESE_PHONETIC;
+        } else {
+            *type = TKBLT_CLASSIC;
+            *layout = TKBL_UNDEFINED;
+        }
         return S_OK;
     }
 
