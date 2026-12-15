@@ -280,7 +280,12 @@ class Graph {
     uint32_t nodeQuery;
   };
   struct WalkCache {
-    WalkCache() : reusable(false), reusableThrough(0), start(0), model(0) {
+    WalkCache()
+        : reusable(false),
+          reusableThrough(0),
+          start(0),
+          model(0),
+          nodeScoring(0) {
       intern(string());
     }
     // id 0 is the empty text
@@ -303,6 +308,7 @@ class Graph {
     size_t start;
     const LanguageModel* model;
     ContextScoring scoring;
+    unsigned nodeScoring;
     // per position: c_walkCorrected | c_walkOverridden | c_walkStarts
     vector<uint8_t> flags;
     // per position: how many nodes end there
@@ -679,8 +685,20 @@ inline FastPath Graph::fastWalk(const string& previous,
   OVBenchmark benchmark;
   benchmark.start();
 
+  // past the last reading nothing follows, so the path is only its end
+  if (location.first > m_source.size() ||
+      location.second > m_source.size() - location.first) {
+    m_correctedStarts.clear();
+    for (NodeSet::const_iterator niter = m_nodes.begin();
+         niter != m_nodes.end(); ++niter)
+      if ((*niter).carriesCorrection())
+        m_correctedStarts.insert((*niter).location().first);
+    FastPath ended(1, PathNode("", 0.0, m_nodes.end()));
+    m_walkTime += benchmark.elapsedSeconds();
+    return ended;
+  }
   const size_t start = location.first + location.second;
-  const size_t positions = max(m_source.size(), start) + 1;
+  const size_t positions = m_source.size() + 1;
 
   // One pass over the nodes for what decides whether old columns still hold.
   m_correctedStarts.clear();
@@ -710,7 +728,8 @@ inline FastPath Graph::fastWalk(const string& previous,
       cache.scoring.charWeight == m_scoring.charWeight &&
       cache.scoring.charUnseen == m_scoring.charUnseen &&
       cache.scoring.trigrams == m_scoring.trigrams &&
-      cache.scoring.trigramWeight == m_scoring.trigramWeight;
+      cache.scoring.trigramWeight == m_scoring.trigramWeight &&
+      cache.nodeScoring == Node::ScoringGeneration();
   if (!sameScoring) cache.clearAll();
 
   // keep: the last position whose column is reused; none when keep < start
@@ -833,6 +852,7 @@ inline FastPath Graph::fastWalk(const string& previous,
   cache.start = start;
   cache.model = m_LM;
   cache.scoring = m_scoring;
+  cache.nodeScoring = Node::ScoringGeneration();
   cache.flags.swap(flags);
   cache.ending.swap(ending);
 
@@ -954,7 +974,7 @@ inline void Graph::walkRelax(int32_t from, uint32_t rank, size_t end,
   int32_t target;
   if (found == cache.index.end()) {
     target = (int32_t)cache.steps.size();
-    WalkStep step;
+    WalkStep step = WalkStep();
     step.key = key;
     cache.steps.push_back(step);
     cache.index[key] = target;
