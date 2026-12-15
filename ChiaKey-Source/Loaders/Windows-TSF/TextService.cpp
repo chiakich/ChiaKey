@@ -758,10 +758,29 @@ void TextService::unadviseFunctionProvider() {
     }
 }
 
+static bool InAppContainer() {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    DWORD isAppContainer = 0, size = 0;
+    const BOOL read = GetTokenInformation(token, TokenIsAppContainer, &isAppContainer,
+                                          sizeof(isAppContainer), &size);
+    CloseHandle(token);
+    return read && isAppContainer;
+}
+
 HRESULT TextService::openSettings(HWND parent, const wchar_t* arguments) const {
     ReloadActivity activity(reloadActivity_);
-    const HINSTANCE launched = ShellExecuteW(parent, L"open", SettingsAppPath().c_str(), arguments,
-                                             nullptr, SW_SHOWNORMAL);
+    // A sandboxed app (Start search, Store apps) cannot start the settings program, so ask
+    // the shell to open the chiakey-settings: link the installer registers; it starts the
+    // program outside the sandbox. The link names the page by the argument without its slash.
+    std::wstring link;
+    if (InAppContainer())
+        link = std::wstring(L"chiakey-settings:") + (arguments && *arguments == L'/' ? arguments + 1 : L"");
+    const HINSTANCE launched = link.empty()
+        ? ShellExecuteW(parent, L"open", SettingsAppPath().c_str(), arguments, nullptr, SW_SHOWNORMAL)
+        : ShellExecuteW(nullptr, L"open", link.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    Trace("openSettings sandboxed=%d result=%d", link.empty() ? 0 : 1,
+          static_cast<int>(reinterpret_cast<INT_PTR>(launched)));
     const INT_PTR code = reinterpret_cast<INT_PTR>(launched);
     return code > 32 ? S_OK : HRESULT_FROM_WIN32(static_cast<DWORD>(code));
 }

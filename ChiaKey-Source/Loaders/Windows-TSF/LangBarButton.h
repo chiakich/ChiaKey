@@ -23,6 +23,11 @@ inline constexpr GUID kLangBarSwitchLanguageGuid = {
 inline constexpr GUID kLangBarFullHalfGuid = {
     0x07486078, 0x6a01, 0x47cd, {0xbc, 0x66, 0xec, 0x5a, 0xd2, 0x48, 0x91, 0xfd}};
 
+// Where the right-click menu opens for a click on the taskbar: at the edge of the monitor's
+// work area next to the click, so the taskbar, drawn above every other window, covers none of
+// it. Sets the TrackPopupMenu alignment flags for that point.
+POINT MenuAnchor(POINT click, const RECT& work, UINT* alignment);
+
 class LangBarButton final : public ITfLangBarItemButton, public ITfSource {
 public:
     enum class Kind { InputMode, SwitchLanguage, FullHalf };

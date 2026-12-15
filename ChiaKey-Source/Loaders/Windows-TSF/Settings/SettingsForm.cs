@@ -1188,6 +1188,9 @@ namespace ChiaKey.Settings
             // the working folder. As long as one runs, the next upgrade cannot remove the folder.
             try { Environment.CurrentDirectory = Environment.SystemDirectory; }
             catch (Exception) { }
+            // chiakey-settings: links name only a page; nothing else on that command line counts
+            if (args.Length > 0 && args[0] == UpdateService.LinkArgument)
+                args = UpdateService.LinkArguments(args.Length > 1 ? args[1] : "");
             if (args.Length > 0 && args[0] == "/update-background")
             {
                 UpdateService.RunBackground(args.Length > 1 && args[1] == UpdateService.FromShellArgument);
