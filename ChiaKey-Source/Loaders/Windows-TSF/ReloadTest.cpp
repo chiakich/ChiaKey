@@ -61,7 +61,54 @@ private:
     std::wstring root_;
 };
 
+// On ARM64 a running build is ChiaKeyTsfX64.dll or ChiaKeyTsfArm64.dll behind the
+// ChiaKeyTsf.dll forwarder, and the new forwarder would only reach the build of that name
+// already loaded. Stand in for the new forwarder with v1, for the new build with v2: an
+// update must reach v2.
+void TestForwardedUpdate(const wchar_t* production, const wchar_t* v1, const wchar_t* v2) {
+    wchar_t temp[MAX_PATH]{};
+    Check(GetTempPathW(MAX_PATH, temp) != 0, "temporary directory");
+    const std::wstring root = std::wstring(temp) + L"ChiaKeyReloadForward-" +
+                              std::to_wstring(GetCurrentProcessId());
+    const std::wstring running = root + L"\\running", update = root + L"\\update";
+    CreateDirectoryW(root.c_str(), nullptr);
+    CreateDirectoryW(running.c_str(), nullptr);
+    CreateDirectoryW(update.c_str(), nullptr);
+    const std::wstring build = running + L"\\ChiaKeyTsfX64.dll";
+    Check(CopyFileW(production, build.c_str(), FALSE) &&
+          CopyFileW(v1, (update + L"\\ChiaKeyTsf.dll").c_str(), FALSE) &&
+          CopyFileW(v2, (update + L"\\ChiaKeyTsfX64.dll").c_str(), FALSE), "forwarded layout");
+    {
+        RegistrySandbox registry;
+        const HMODULE loader = LoadLibraryW(build.c_str());
+        Check(loader != nullptr, "load forwarded build");
+        using GetClass = HRESULT (WINAPI*)(REFCLSID, REFIID, void**);
+        const auto getClass = reinterpret_cast<GetClass>(GetProcAddress(loader, "DllGetClassObject"));
+        Check(getClass != nullptr, "forwarded COM factory export");
+        ComPtr<IClassFactory> factory;
+        Ok(getClass(kTextServiceClsid, IID_PPV_ARGS(&factory)), "forwarded get class");
+        registry.publish((update + L"\\ChiaKeyTsf.dll").c_str());
+        ComPtr<ITfFunctionProvider> provider;
+        Ok(factory->CreateInstance(nullptr, IID_PPV_ARGS(&provider)), "forwarded create proxy");
+        GUID value{}; Ok(provider->GetType(&value), "forwarded backend marker");
+        Check(value.Data1 == 2, "an update reaches the new build behind a forwarder");
+    }
+    // the loaded modules stay pinned, so their files stay until the next temp cleanup
+    DeleteFileW((update + L"\\ChiaKeyTsf.dll").c_str());
+    std::cout << "Forwarded update passed\n";
+}
+
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 5 && std::wstring(argv[1]) == L"--forwarded") {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        try {
+            TestForwardedUpdate(argv[2], argv[3], argv[4]);
+        } catch (const std::exception& error) {
+            std::cerr << error.what() << '\n'; CoUninitialize(); return 1;
+        }
+        CoUninitialize();
+        return 0;
+    }
     if (argc != 4) return 2;
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

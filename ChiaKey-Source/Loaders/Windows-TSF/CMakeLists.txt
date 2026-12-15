@@ -118,8 +118,11 @@ set_target_properties(ChiaKeyTsf PROPERTIES PREFIX "")
 # build is ChiaKeyTsfArm64.dll, the x64 build ships beside it as ChiaKeyTsfX64.dll, and
 # ChiaKeyTsf.dll is an ARM64X forwarder that sends each to its own (ComServer.cpp,
 # ComServerPath). Building it needs the ARM64EC tools as well as the ARM64 ones.
-if(CMAKE_VS_PLATFORM_NAME STREQUAL "ARM64")
+string(TOUPPER "${CMAKE_VS_PLATFORM_NAME}" chiakey_vs_platform)
+if(chiakey_vs_platform STREQUAL "ARM64")
     set_target_properties(ChiaKeyTsf PROPERTIES OUTPUT_NAME ChiaKeyTsfArm64)
+    # the forwarder .def files below are written at configure time
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ChiaKeyTsf.def)
     file(STRINGS ChiaKeyTsf.def definitions)
     set(arm64_exports "EXPORTS\n")
     set(x64_exports "EXPORTS\n")
@@ -336,6 +339,10 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:ChiaKeyTsf>" "$<TARGET_FILE:chiakey_reload_backend_1>"
         "$<TARGET_FILE:chiakey_reload_backend_2>")
     set_tests_properties(chiakey_windows_reload PROPERTIES TIMEOUT 60)
+    add_test(NAME chiakey_windows_reload_forwarded COMMAND chiakey_reload_test --forwarded
+        "$<TARGET_FILE:ChiaKeyTsf>" "$<TARGET_FILE:chiakey_reload_backend_1>"
+        "$<TARGET_FILE:chiakey_reload_backend_2>")
+    set_tests_properties(chiakey_windows_reload_forwarded PROPERTIES TIMEOUT 60)
     add_executable(chiakey_phrase_completion_test
         "${CHIAKEY_SOURCE}/Frameworks/Manjusri/Tests/TestPhraseCompletion.cpp")
     target_include_directories(chiakey_phrase_completion_test PRIVATE

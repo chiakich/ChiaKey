@@ -29,7 +29,7 @@ $processes = @()
 foreach ($process in Get-Process | Where-Object ProcessName -match $ProcessPattern) {
     $modules = @(); $moduleStatus = 'Read'; $moduleError = $null
     try {
-        $modules = @($process.Modules | Where-Object ModuleName -eq 'ChiaKeyTsf.dll' |
+        $modules = @($process.Modules | Where-Object ModuleName -like 'ChiaKeyTsf*.dll' |
             ForEach-Object { [pscustomobject]@{ Path = $_.FileName; Version = $_.FileVersionInfo.FileVersion } })
     } catch {
         $moduleStatus = 'Unavailable'; $moduleError = $_.Exception.Message
