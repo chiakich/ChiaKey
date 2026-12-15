@@ -7,7 +7,10 @@ file for terms.
 #ifndef Graph_h
 #define Graph_h
 
+#include <stdint.h>
+
 #include <tuple>
+#include <unordered_map>
 
 #include "Node.h"
 
@@ -239,9 +242,50 @@ class Graph {
                     const Location& location = Location(0, 0));
 
  protected:
-  // memoized core of fastWalk, keyed by (start position, text before previous,
-  // previous text); the first text is empty unless a trigram can still use it
-  typedef map<tuple<size_t, string, string>, FastPath> FastWalkMemo;
+  // The memoized core of fastWalk keeps one entry per (start position, text
+  // before previous, previous text), the first text empty unless a trigram can
+  // still use it. An entry holds only its best score and a back-pointer, and
+  // texts are interned per walk, so the memo neither copies paths nor compares
+  // strings; fastWalk rebuilds the one winning path at the end.
+  struct FastWalkEntry {
+    enum Kind { kStep, kEnd, kDeadEnd };
+    double score;
+    NodeSet::const_iterator node;
+    uint32_t text;
+    // entry index of the rest of the path, or -1 when there is none
+    int32_t next;
+    Kind kind;
+  };
+  struct FastWalkKey {
+    size_t position;
+    uint32_t beforePrevious;
+    uint32_t previous;
+    bool operator==(const FastWalkKey& other) const {
+      return position == other.position &&
+             beforePrevious == other.beforePrevious &&
+             previous == other.previous;
+    }
+  };
+  struct FastWalkKeyHash {
+    size_t operator()(const FastWalkKey& key) const {
+      uint64_t h = (uint64_t)key.position * 0x9E3779B97F4A7C15ULL;
+      h ^= ((uint64_t)key.beforePrevious << 32 | key.previous) +
+           0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2);
+      return (size_t)(h ^ (h >> 29));
+    }
+  };
+  struct FastWalkMemo {
+    FastWalkMemo();
+    // id 0 is the empty text
+    uint32_t intern(const string& text);
+    unordered_map<string, uint32_t> ids;
+    // unordered_map nodes do not move, so these point into ids for good
+    vector<const string*> texts;
+    // each text's trigram store id, looked up on first use
+    vector<uint32_t> trigramIDs;
+    vector<FastWalkEntry> entries;
+    unordered_map<FastWalkKey, int32_t, FastWalkKeyHash> states;
+  };
   // top-64 measured the same as top-16 on the gold sets
   static const size_t c_walkCandidateLimit = 16;
   // where a node carrying a user correction starts; see fastWalkMemoized()
@@ -260,9 +304,15 @@ class Graph {
   // with (previous, text), so the step after text still needs previous.
   double trigramBonus(const TrigramContext& context, const string& text,
                       bool& keepPrevious) const;
-  FastPath fastWalkMemoized(const string& previous, const Location& location,
-                            FastWalkMemo& memo,
-                            const string& beforePrevious = string());
+  // the same two by trigram store ids, c_none for a text the store lacks
+  TrigramContext trigramContextByID(uint32_t previousID,
+                                    uint32_t beforePreviousID) const;
+  double trigramBonusByID(const TrigramContext& context, uint32_t textID,
+                          bool& keepPrevious) const;
+  uint32_t walkTrigramID(FastWalkMemo& memo, uint32_t text) const;
+  // returns the entry index of the best path on from position
+  int32_t fastWalkMemoized(uint32_t previous, size_t position,
+                           FastWalkMemo& memo, uint32_t beforePrevious);
 
   // memoized core of walk; aggressive is constant per top-level call, so the
   // per-call memo needs only (start position, previous text) as its key
@@ -595,127 +645,161 @@ inline FastPath Graph::fastWalk(const string& previous,
   m_scoring = m_LM ? m_LM->contextScoring() : ContextScoring();
 
   FastWalkMemo memo;
-  FastPath result = fastWalkMemoized(previous, location, memo);
+  const int32_t first = fastWalkMemoized(
+      memo.intern(previous), location.first + location.second, memo, 0);
+
+  FastPath result;
+  for (int32_t at = first; at >= 0;) {
+    const FastWalkEntry& entry = memo.entries[(size_t)at];
+    if (entry.kind == FastWalkEntry::kDeadEnd) break;
+    if (entry.kind == FastWalkEntry::kEnd) {
+      result.push_back(PathNode("", 0.0, m_nodes.end()));
+      break;
+    }
+    result.push_back(PathNode(*memo.texts[entry.text], entry.score, entry.node));
+    at = entry.next;
+  }
 
   m_walkTime += benchmark.elapsedSeconds();
   return result;
 }
 
-inline FastPath Graph::fastWalkMemoized(const string& previous,
-                                        const Location& location,
-                                        FastWalkMemo& memo,
-                                        const string& beforePrevious) {
+inline Graph::FastWalkMemo::FastWalkMemo() { intern(string()); }
+
+inline uint32_t Graph::FastWalkMemo::intern(const string& text) {
+  pair<unordered_map<string, uint32_t>::iterator, bool> inserted =
+      ids.insert(pair<const string, uint32_t>(text, (uint32_t)texts.size()));
+  if (inserted.second) {
+    texts.push_back(&inserted.first->first);
+    trigramIDs.push_back(TrigramStore::c_none - 1);
+  }
+  return inserted.first->second;
+}
+
+inline uint32_t Graph::walkTrigramID(FastWalkMemo& memo, uint32_t text) const {
+  uint32_t& id = memo.trigramIDs[text];
+  // c_none - 1 marks "not looked up yet"; no store has that many words
+  if (id == TrigramStore::c_none - 1)
+    id = m_scoring.trigramsOn() ? m_scoring.trigrams->wordID(*memo.texts[text])
+                                : TrigramStore::c_none;
+  return id;
+}
+
+inline int32_t Graph::fastWalkMemoized(uint32_t previous, size_t position,
+                                       FastWalkMemo& memo,
+                                       uint32_t beforePrevious) {
   // beforePrevious is only passed down when some trigram starts with it and
   // previous, which keeps the memo close to its bigram size
-  const tuple<size_t, string, string> key(location.first + location.second,
-                                          beforePrevious, previous);
-  FastWalkMemo::const_iterator cached = memo.find(key);
-  if (cached != memo.end()) return cached->second;
+  const FastWalkKey key = {position, beforePrevious, previous};
+  unordered_map<FastWalkKey, int32_t, FastWalkKeyHash>::const_iterator cached =
+      memo.states.find(key);
+  if (cached != memo.states.end()) return cached->second;
+
+  FastWalkEntry best;
+  best.score = 0.0;
+  best.node = m_nodes.end();
+  best.text = 0;
+  best.next = -1;
+  best.kind = FastWalkEntry::kDeadEnd;
 
   vector<NodeSet::const_iterator> currentNodes =
-      FindNodesFollowing(m_nodes, location);
+      FindNodesFollowing(m_nodes, Location(position, 0));
 
-  // end of a path
   if (!currentNodes.size()) {
-    FastPath result;
-    result.push_back(PathNode("", 0.0, m_nodes.end()));
-    memo[key] = result;
-    return result;
-  }
-
-  // scan if any path has user override
-  bool hasOverride = false;
-  NodeSet::const_iterator override = m_nodes.end();
-
-  for (vector<NodeSet::const_iterator>::const_iterator cniter =
-           currentNodes.begin();
-       cniter != currentNodes.end(); ++cniter) {
-    const Node& node = **cniter;
-    if (node.isOverridden()) {
-      hasOverride = true;
-      override = *cniter;
-      break;
-    }
-  }
-
-  if (hasOverride) {
-    currentNodes.clear();
-    currentNodes.push_back(override);
-  }
-
-  const TrigramContext trigrams = trigramContext(previous, beforePrevious);
-
-  vector<FastPath> nextPaths;
-  for (vector<NodeSet::const_iterator>::const_iterator cniter =
-           currentNodes.begin();
-       cniter != currentNodes.end(); ++cniter) {
-    const Node& node = **cniter;
-
-    // more than one text so a later bigram can revise this node's text
-    const size_t end = node.location().first + node.location().second;
-    // a correction next door still scores with its rejected text's bigram
-    const StringScorePairVector texts = node.scoredCandidates(
-        previous, m_correctedStarts.count(end) ? 0 : c_walkCandidateLimit,
-        &m_scoring);
-
-    for (StringScorePairVector::const_iterator titer = texts.begin();
-         titer != texts.end(); ++titer) {
-      const StringScorePair& ssp = *titer;
-      FastPath nextPath;
-
-      bool keepPrevious;
-      const double bonus = trigramBonus(trigrams, ssp.first, keepPrevious);
-
-      if (node.location().second)
-        nextPath = fastWalkMemoized(
-            ssp.first,
-            Location(node.location().first + node.location().second, 0),
-            memo, keepPrevious ? previous : string());
-
-      nextPath.insert(nextPath.begin(),
-                      PathNode(ssp.first,
-                               ssp.second + node.lengthPrior() + bonus +
-                                   nextPath[0].score,
-                               *cniter));
-      nextPaths.push_back(nextPath);
-    }
-  }
-
-  if (nextPaths.size()) {
-    vector<FastPath>::iterator npi = nextPaths.begin();
-    vector<FastPath>::iterator bestPath = npi;
-
-    double currentScore =
-        ((*bestPath).size() != 0) ? (*bestPath)[0].score : 0.0;
-    for (; npi != nextPaths.end(); ++npi) {
-      if ((*npi).size() != 0) {
-        double newScore = (*npi)[0].score;
-
-        if (newScore > currentScore) {
-          currentScore = newScore;
-          bestPath = npi;
-        }
+    // end of a path
+    best.kind = FastWalkEntry::kEnd;
+  } else {
+    // scan if any path has user override
+    for (vector<NodeSet::const_iterator>::const_iterator cniter =
+             currentNodes.begin();
+         cniter != currentNodes.end(); ++cniter) {
+      if ((**cniter).isOverridden()) {
+        const NodeSet::const_iterator override = *cniter;
+        currentNodes.clear();
+        currentNodes.push_back(override);
+        break;
       }
     }
 
-    memo[key] = *bestPath;
-    return *bestPath;
+    const string& previousText = *memo.texts[previous];
+    const TrigramContext trigrams =
+        m_scoring.trigramsOn()
+            ? trigramContextByID(walkTrigramID(memo, previous),
+                                 walkTrigramID(memo, beforePrevious))
+            : trigramContextByID(TrigramStore::c_none, TrigramStore::c_none);
+
+    // the first highest score wins, in node then candidate order
+    bool found = false;
+    for (vector<NodeSet::const_iterator>::const_iterator cniter =
+             currentNodes.begin();
+         cniter != currentNodes.end(); ++cniter) {
+      const Node& node = **cniter;
+
+      // more than one text so a later bigram can revise this node's text
+      const size_t end = node.location().first + node.location().second;
+      // a correction next door still scores with its rejected text's bigram
+      const StringScorePairVector texts = node.scoredCandidates(
+          previousText, m_correctedStarts.count(end) ? 0 : c_walkCandidateLimit,
+          &m_scoring);
+
+      for (StringScorePairVector::const_iterator titer = texts.begin();
+           titer != texts.end(); ++titer) {
+        const StringScorePair& ssp = *titer;
+        const uint32_t text = memo.intern(ssp.first);
+
+        bool keepPrevious = false;
+        const double bonus =
+            trigrams.previousID == TrigramStore::c_none
+                ? 0
+                : trigramBonusByID(trigrams, walkTrigramID(memo, text),
+                                   keepPrevious);
+
+        int32_t next = -1;
+        double nextScore = 0.0;
+        if (node.location().second) {
+          next = fastWalkMemoized(text, end, memo,
+                                  keepPrevious ? previous : 0);
+          const FastWalkEntry& rest = memo.entries[(size_t)next];
+          if (rest.kind == FastWalkEntry::kStep) nextScore = rest.score;
+        }
+
+        const double score =
+            ssp.second + node.lengthPrior() + bonus + nextScore;
+        if (!found || score > best.score) {
+          found = true;
+          best.score = score;
+          best.node = *cniter;
+          best.text = text;
+          best.next = next;
+          best.kind = FastWalkEntry::kStep;
+        }
+      }
+    }
   }
 
-  FastPath empty;
-  memo[key] = empty;
-  return empty;
+  const int32_t index = (int32_t)memo.entries.size();
+  memo.entries.push_back(best);
+  memo.states[key] = index;
+  return index;
 }
 
 inline Graph::TrigramContext Graph::trigramContext(
     const string& previous, const string& beforePrevious) const {
+  if (!m_scoring.trigramsOn())
+    return trigramContextByID(TrigramStore::c_none, TrigramStore::c_none);
+  const TrigramStore& store = *m_scoring.trigrams;
+  return trigramContextByID(store.wordID(previous),
+                            store.wordID(beforePrevious));
+}
+
+inline Graph::TrigramContext Graph::trigramContextByID(
+    uint32_t previousID, uint32_t beforePreviousID) const {
   TrigramContext context = {TrigramStore::c_none, TrigramStore::c_none};
   if (!m_scoring.trigramsOn()) return context;
-  const TrigramStore& store = *m_scoring.trigrams;
-  context.previousID = store.wordID(previous);
-  if (!beforePrevious.empty() && context.previousID != TrigramStore::c_none)
-    context.prefix = store.prefix(store.wordID(beforePrevious),
-                                  context.previousID);
+  context.previousID = previousID;
+  if (beforePreviousID != TrigramStore::c_none &&
+      previousID != TrigramStore::c_none)
+    context.prefix = m_scoring.trigrams->prefix(beforePreviousID, previousID);
   return context;
 }
 
@@ -723,8 +807,16 @@ inline double Graph::trigramBonus(const TrigramContext& context,
                                   const string& text, bool& keepPrevious) const {
   keepPrevious = false;
   if (context.previousID == TrigramStore::c_none) return 0;
+  return trigramBonusByID(context, m_scoring.trigrams->wordID(text),
+                          keepPrevious);
+}
+
+inline double Graph::trigramBonusByID(const TrigramContext& context,
+                                      uint32_t textID,
+                                      bool& keepPrevious) const {
+  keepPrevious = false;
+  if (context.previousID == TrigramStore::c_none) return 0;
   const TrigramStore& store = *m_scoring.trigrams;
-  const uint32_t textID = store.wordID(text);
   keepPrevious = store.prefix(context.previousID, textID) != TrigramStore::c_none;
   double bonus;
   if (context.prefix == TrigramStore::c_none ||
