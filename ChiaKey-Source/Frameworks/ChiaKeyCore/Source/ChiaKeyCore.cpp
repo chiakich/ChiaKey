@@ -380,7 +380,9 @@ class Runtime::Impl {
 
     if (paths.lexiconDatabasePath.empty()) {
       if (errorMessage)
-        *errorMessage = "no usable lexicon package and no bundled one";
+        *errorMessage = "no usable lexicon package and no bundled one" +
+                        (packageFailure.empty() ? std::string()
+                                                : " (" + packageFailure + ")");
       return false;
     }
     if (paths.writablePath.empty()) {
@@ -395,6 +397,9 @@ class Runtime::Impl {
       if (errorMessage) {
         *errorMessage =
             "lexicon database does not exist: " + paths.lexiconDatabasePath;
+        // the bundled lexicon is the fallback: say why the package was not used
+        if (!packageFailure.empty())
+          *errorMessage += " (package not used: " + packageFailure + ")";
       }
       return false;
     }
@@ -546,21 +551,37 @@ class Runtime::Impl {
   // Anything wrong with the installed package leaves lexiconDatabasePath, the
   // bundled package, as it was: a bad download must never cost the user their
   // input method.
+  // Leaves why in packageFailure when the installed package is not used.
   void openLexiconPackage() {
+    const std::string root =
+        OVPathHelper::NormalizeByExpandingTilde(paths.lexiconPackageRoot);
+    std::string why;
     std::unique_ptr<LexiconV2::ActivePackage> candidate =
-        LexiconV2::ActivePackage::Open(
-            OVPathHelper::NormalizeByExpandingTilde(paths.lexiconPackageRoot),
-            LexiconV2::SupportedFormats());
-    if (!candidate) return;
+        LexiconV2::ActivePackage::Open(root, LexiconV2::SupportedFormats(), &why);
+    if (!candidate) {
+      packageFailure = why + " (under " + root + ")";
+      return;
+    }
     const std::string lexicon =
         candidate->pathForRole(LexiconV2::kRoleLexiconDatabase);
     std::unique_ptr<OVSQLiteDatabaseService> probe(
         OVSQLiteDatabaseService::CreateReadOnly(lexicon));
-    if (!probe ||
-        !OpenVanilla::ValidateChiaKeyPackageDatabase(probe->connection()) ||
-        !Manjusri::CheckPairedBigramStore(probe->connection()->connection(),
-                                          lexicon))
+    std::string missingTable;
+    if (!probe) {
+      packageFailure = "package lexicon cannot be opened: " + lexicon;
       return;
+    }
+    if (!OpenVanilla::ValidateChiaKeyPackageDatabase(probe->connection(),
+                                                     &missingTable)) {
+      packageFailure = "package lexicon is missing the table '" + missingTable +
+                       "': " + lexicon;
+      return;
+    }
+    if (!Manjusri::CheckPairedBigramStore(probe->connection()->connection(),
+                                          lexicon, &why)) {
+      packageFailure = "package lexicon " + why + ": " + lexicon;
+      return;
+    }
     package = std::move(candidate);
     packageLexicon = true;
     paths.lexiconDatabasePath = lexicon;
@@ -601,6 +622,8 @@ class Runtime::Impl {
 
   // Holds the package's in-use lock, so it has to outlive the database.
   std::unique_ptr<LexiconV2::ActivePackage> package;
+  // why the installed package was not used; empty when it was or none was asked for
+  std::string packageFailure;
   // an installed or staged package: its bigram pairing is already checked
   bool packageLexicon = false;
   // order matters: the loader tears down its modules before the package

@@ -20,6 +20,7 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -231,8 +232,9 @@ class FileLock {
  public:
   enum Mode { Shared, Exclusive };
 
+  // error, when given, gets the system's reason for a lock not taken
   static std::unique_ptr<FileLock> TryAcquire(const fs::path& path, Mode mode,
-                                              bool create) {
+                                              bool create, int* error = nullptr) {
     HANDLE file =
         mode == Shared
             ? CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
@@ -240,7 +242,10 @@ class FileLock {
             : CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
                           nullptr, create ? OPEN_ALWAYS : OPEN_EXISTING,
                           FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return nullptr;
+    if (file == INVALID_HANDLE_VALUE) {
+      if (error) *error = static_cast<int>(GetLastError());
+      return nullptr;
+    }
     return std::unique_ptr<FileLock>(new FileLock(file));
   }
 
@@ -329,14 +334,19 @@ class FileLock {
  public:
   enum Mode { Shared, Exclusive };
 
+  // error, when given, gets the system's reason for a lock not taken
   static std::unique_ptr<FileLock> TryAcquire(const fs::path& path, Mode mode,
-                                              bool create) {
+                                              bool create, int* error = nullptr) {
     // a shared holder may be a host with no write access to the directory
     const int flags = mode == Shared ? O_RDONLY
                                      : (O_RDWR | (create ? O_CREAT : 0));
     const int fd = ::open(path.c_str(), flags | O_NOFOLLOW | O_CLOEXEC, 0644);
-    if (fd < 0) return nullptr;
+    if (fd < 0) {
+      if (error) *error = errno;
+      return nullptr;
+    }
     if (flock(fd, (mode == Shared ? LOCK_SH : LOCK_EX) | LOCK_NB) != 0) {
+      if (error) *error = errno;
       ::close(fd);
       return nullptr;
     }
@@ -719,14 +729,25 @@ std::unique_ptr<ActivePackage> ActivePackage::Open(
     // package it names is already being retired.
     for (int attempt = 0; attempt < 2; ++attempt) {
       std::unique_ptr<Impl> impl(new Impl);
-      if (!ReadCurrent(formatDirectory, &impl->name)) continue;
+      if (!ReadCurrent(formatDirectory, &impl->name)) {
+        // a format never installed has no current.json; one that is there but unreadable is a reason
+        std::error_code ignored;
+        if (fs::exists(formatDirectory / c_currentName, ignored))
+          lastError = FormatDirectoryName(formats[i]) + "/current.json cannot be read";
+        continue;
+      }
       impl->directory = formatDirectory / c_packagesName / ToPath(impl->name);
       // the lock first, so the files checked next cannot be deleted under us
+      int lockError = 0;
       impl->lock = FileLock::TryAcquire(impl->directory / kInUseLockName,
-                                        FileLock::Shared, false);
+                                        FileLock::Shared, false, &lockError);
       if (!impl->lock) {
-        lastError =
-            "package " + impl->name + " is being removed or is incomplete";
+        std::error_code ignored;
+        lastError = "package " + impl->name +
+                    (fs::exists(impl->directory / kInUseLockName, ignored)
+                         ? " is being removed: its in-use lock is held (error "
+                         : " is incomplete: it has no in-use lock (error ") +
+                    std::to_string(lockError) + ")";
         continue;
       }
       if (!LoadInstalledPackage(formatDirectory, formats[i], impl->name,

@@ -1468,6 +1468,32 @@ int RunRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir,
     }
   }
 
+  {
+    // The installed package is the first choice; when it is not used and no
+    // bundled lexicon is left, the message has to say why the package was not.
+    const std::string brokenRoot = writableDir + "/broken-package-root";
+    std::filesystem::create_directories(std::filesystem::u8path(brokenRoot + "/f2"));
+    std::ofstream(brokenRoot + "/f2/current.json", std::ios::trunc) << "not json";
+    ChiaKey::RuntimePaths badPaths = paths;
+    badPaths.lexiconDatabasePath.clear();
+    badPaths.lexiconPackageRoot = brokenRoot;
+    std::string badError;
+    if (ChiaKey::Runtime::Create(badPaths, ChiaKey::EngineConfig(), &badError)) {
+      return Fail("runtime was created with no usable lexicon");
+    }
+    if (badError.find("f2/current.json cannot be read") == std::string::npos) {
+      return Fail("expected why the package was not used, got: " + badError);
+    }
+    badPaths.lexiconDatabasePath = writableDir + "/missing-lexicon.db";
+    if (ChiaKey::Runtime::Create(badPaths, ChiaKey::EngineConfig(), &badError)) {
+      return Fail("runtime was created with a missing bundled lexicon");
+    }
+    if (badError.find("package not used: f2/current.json cannot be read") ==
+        std::string::npos) {
+      return Fail("expected why the package was not used, got: " + badError);
+    }
+  }
+
   std::shared_ptr<ChiaKey::Runtime> runtime =
       ChiaKey::Runtime::Create(paths, ChiaKey::EngineConfig(), &errorMessage);
   if (!runtime) return Fail("failed to create runtime: " + errorMessage);
