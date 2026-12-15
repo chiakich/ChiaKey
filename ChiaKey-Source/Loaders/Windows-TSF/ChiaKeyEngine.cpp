@@ -274,20 +274,23 @@ std::string LexiconPackageState() {
                         : ChiaKey::LexiconV2::CurrentPackageState(root, ChiaKey::LexiconV2::SupportedFormats());
 }
 
+// the installed version the loader switches apps to (its own view: the x86 DLL for a 32-bit app)
+std::wstring PublishedBackendDirectory() {
+    wchar_t path[MAX_PATH * 4]{};
+    DWORD size = sizeof(path);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"Software\\ChiaKey\\Tsf", L"BackendPathV1",
+                     RRF_RT_REG_SZ, nullptr, path, &size) != ERROR_SUCCESS) return {};
+    const std::wstring backend(path);
+    const size_t separator = backend.find_last_of(L"\\/");
+    return separator == std::wstring::npos ? std::wstring() : backend.substr(0, separator);
+}
+
 ChiaKey::RuntimePaths DefaultPaths(const std::wstring& writableRoot, bool shareWithAppContainers) {
     const std::wstring moduleDirectory = ModuleDirectory();
     ChiaKey::RuntimePaths paths;
     paths.loadedPath = WideToUtf8(moduleDirectory);
     paths.resourcePath = paths.loadedPath;
-    // the installer puts the 32-bit DLL in a subfolder and ships the package once
-    std::wstring lexicon = moduleDirectory + L"\\LexiconV2\\lexicon.db";
-    if (GetFileAttributesW(lexicon.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        const size_t separator = moduleDirectory.find_last_of(L"\\/");
-        if (separator != std::wstring::npos) {
-            lexicon = moduleDirectory.substr(0, separator) + L"\\LexiconV2\\lexicon.db";
-        }
-    }
-    paths.lexiconDatabasePath = WideToUtf8(lexicon);
+    paths.lexiconDatabasePath = WideToUtf8(BundledLexiconPath(moduleDirectory, PublishedBackendDirectory()));
     paths.lexiconPackageRoot = LexiconPackageRoot();
     if (!writableRoot.empty()) {
         const std::wstring writable = writableRoot + L"\\ChiaKey";
@@ -469,7 +472,12 @@ std::shared_ptr<ChiaKey::Runtime> CreateDefaultRuntime(std::string* writablePath
             *writablePath = paths.writablePath;
             return runtime;
         }
-        Trace("Runtime::Create failed: %s", error.c_str());
+        // whether the installed package opened, to tell a refused package from a missing one
+        Trace("Runtime::Create failed (package %s): %s",
+              ChiaKey::LexiconV2::ActivePackage::Open(paths.lexiconPackageRoot,
+                                                      ChiaKey::LexiconV2::SupportedFormats())
+                  ? "opens" : "unusable",
+              error.c_str());
         return nullptr;
     }
 
@@ -608,6 +616,24 @@ bool IsQuickUserPhraseKey(const KeyEvent& event) {
 }
 
 }  // namespace
+
+std::wstring BundledLexiconPath(const std::wstring& moduleDirectory,
+                                const std::wstring& publishedDirectory) {
+    // the installer puts the 32-bit DLL in a subfolder and ships the package once
+    auto inFolderOrParent = [](const std::wstring& directory) {
+        std::wstring lexicon = directory + L"\\LexiconV2\\lexicon.db";
+        if (GetFileAttributesW(lexicon.c_str()) != INVALID_FILE_ATTRIBUTES) return lexicon;
+        const size_t separator = directory.find_last_of(L"\\/");
+        if (separator == std::wstring::npos) return std::wstring();
+        lexicon = directory.substr(0, separator) + L"\\LexiconV2\\lexicon.db";
+        return GetFileAttributesW(lexicon.c_str()) != INVALID_FILE_ATTRIBUTES ? lexicon : std::wstring();
+    };
+    std::wstring lexicon = inFolderOrParent(moduleDirectory);
+    // An app still running an earlier version after an upgrade removed that version's folder
+    // (it switches to the new one only when idle) types on the installed version's lexicon.
+    if (lexicon.empty() && !publishedDirectory.empty()) lexicon = inFolderOrParent(publishedDirectory);
+    return lexicon.empty() ? moduleDirectory + L"\\LexiconV2\\lexicon.db" : lexicon;
+}
 
 bool IsInputMethodControlKey(const KeyEvent& event) {
     if (!event.control) return false;
