@@ -1691,6 +1691,11 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
       loaderService->logger(OVIMMANDARIN_IDENTIFIER)
           << "lexicon parameters ignored: "
           << m_LM->lexiconParameters().rejected << endl;
+    // optional: the walk runs on unigrams and bigrams alone without them
+    const string contextStores = m_LM->openPairedContextStores();
+    if (!contextStores.empty())
+      loaderService->logger(OVIMMANDARIN_IDENTIFIER)
+          << "context stores: " << contextStores << endl;
   }
 
   // Suspend user-DB writes while the Phrase Editor holds its editing lock

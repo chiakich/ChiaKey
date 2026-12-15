@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <random>
 #include <string>
@@ -28,6 +29,18 @@
 
 using namespace ChiaKey::LexiconV2;
 namespace fs = std::filesystem;
+
+// Staged under the format its manifest names. Only a hint: the installer
+// parses the manifest in full and refuses one that does not match.
+static int DevPackageFormat(const std::string& directory) {
+  std::ifstream in(fs::u8path(directory) / "manifest.json", std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+  const int format = ManifestFormat(text);
+  if (format) return format;
+  const std::vector<int> formats = SupportedFormats();
+  return *std::max_element(formats.begin(), formats.end());
+}
 
 static int Usage() {
   std::cerr << "usage: LexiconPackageTool install-dev --root DIR --from DIR "
@@ -344,9 +357,8 @@ int main(int argc, char* argv[]) {
     return 1;
   }
 
-  const std::vector<int> formats = SupportedFormats();
   const std::string staging = installer->createStagingDirectory(
-      *std::max_element(formats.begin(), formats.end()), &error);
+      DevPackageFormat(args["--from"]), &error);
   if (staging.empty()) {
     std::cerr << "cannot create a staging directory: " << error << std::endl;
     return 1;
