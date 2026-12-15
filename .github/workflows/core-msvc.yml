@@ -134,3 +134,12 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build/tsf-msvc -C Release --output-on-failure
+
+      # ARM64 Windows gets the input method and its ARM64X forwarder; the tests cannot run here
+      - name: Build for ARM64
+        shell: pwsh
+        run: |
+          $db = (Resolve-Path lexicon/ChiaKeySource.db).Path -replace '\\', '/'
+          cmake -S ChiaKey-Source/Loaders/Windows-TSF -B build/tsf-arm64 -A ARM64 "-DCHIAKEY_LEXICON_DATABASE=$db"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build/tsf-arm64 --config Release --target ChiaKeyTsf ChiaKeyTsfForwarder

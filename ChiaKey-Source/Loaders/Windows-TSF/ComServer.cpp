@@ -131,8 +131,23 @@ std::wstring ModulePath() {
     return length && length < std::size(path) ? std::wstring(path, length) : std::wstring();
 }
 
-HRESULT RegisterComServer() {
+// On ARM64 Windows ChiaKeyTsf.dll is an ARM64X forwarder to ChiaKeyTsfArm64.dll and
+// ChiaKeyTsfX64.dll, so that native and emulated x64 applications, which share one COM
+// registration, each load their own build. Registering through the forwarder runs this in
+// one of those two, and COM has to name the forwarder.
+std::wstring ComServerPath() {
     const std::wstring modulePath = ModulePath();
+    const size_t separator = modulePath.find_last_of(L'\\');
+    if (separator == std::wstring::npos) return modulePath;
+    const std::wstring name = modulePath.substr(separator + 1);
+    if (_wcsicmp(name.c_str(), L"ChiaKeyTsfArm64.dll") && _wcsicmp(name.c_str(), L"ChiaKeyTsfX64.dll"))
+        return modulePath;
+    const std::wstring forwarder = modulePath.substr(0, separator + 1) + L"ChiaKeyTsf.dll";
+    return GetFileAttributesW(forwarder.c_str()) == INVALID_FILE_ATTRIBUTES ? modulePath : forwarder;
+}
+
+HRESULT RegisterComServer() {
+    const std::wstring modulePath = ComServerPath();
     if (modulePath.empty()) return HRESULT_FROM_WIN32(GetLastError());
 
     const std::wstring classKey = L"CLSID\\" + GuidString(kTextServiceClsid);

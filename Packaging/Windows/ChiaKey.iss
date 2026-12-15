@@ -1,6 +1,7 @@
 ; The Windows installer. Built by .github/workflows/release-windows.yml; locally:
 ;   ISCC /DVersion=0.1.0 /DX64Dir=<x64 Release> /DX86Dir=<x86 Release> /DIconFile=<app.ico>
-;        /DOutputDir=<dir> Packaging\Windows\ChiaKey.iss
+;        [/DArm64Dir=<ARM64 Release>] /DOutputDir=<dir> Packaging\Windows\ChiaKey.iss
+; Without Arm64Dir the installer refuses ARM64 Windows.
 
 #ifndef Version
   #error Version is required, e.g. /DVersion=0.1.0
@@ -33,9 +34,15 @@ DefaultDirName={autopf}\ChiaKey
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
-; 64-bit Windows gets both DLLs, so 32-bit apps can type too; ARM64 is not built yet
+; 64-bit Windows gets both DLLs, so 32-bit apps can type too. ARM64 Windows gets an ARM64
+; one for native apps as well, and runs the x64 programs; it needs Windows 11 to run them.
+#ifdef Arm64Dir
+ArchitecturesAllowed=x64os x86os arm64
+ArchitecturesInstallIn64BitMode=x64os arm64
+#else
 ArchitecturesAllowed=x64os x86os
 ArchitecturesInstallIn64BitMode=x64os
+#endif
 MinVersion=10.0
 ; every app that types has the DLL loaded; a new version goes into its own folder instead
 CloseApplications=no
@@ -57,6 +64,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 zh_TW.InstallingLexicon=正在安裝詞庫…
 en.InstallingLexicon=Installing the lexicon…
+zh_TW.NeedsWindows11OnArm=ARM 電腦需要 Windows 11 才能安裝千秋輸入法。
+en.NeedsWindows11OnArm=ChiaKey needs Windows 11 on ARM computers.
 
 [Messages]
 zh_TW.FinishedLabel=千秋輸入法已經安裝完成。%n%n已開啟的程式會在輸入閒置時自動載入新版，不必切換輸入法。組字、候選字與符號窗操作中會延後，直到操作完成。首次從不支援自動重新載入的舊版升級，仍需重開程式一次。如果輸入法清單裡沒有千秋輸入法，請到 Windows 設定的「時間與語言 > 語言與地區」加入「中文 (繁體，台灣)」。
@@ -65,8 +74,15 @@ en.FinishedLabel=ChiaKey has been installed.%n%nOpen apps automatically load the
 [Files]
 ; the 32-bit DLL registers first, so the profile's icon ends up pointing at the 64-bit one
 Source: "{#X86Dir}\ChiaKeyTsf.dll"; DestDir: "{app}\{#Version}\x86"; Flags: ignoreversion regserver 32bit uninsrestartdelete; Check: Is64BitInstallMode
-Source: "{#X64Dir}\ChiaKeyTsf.dll"; DestDir: "{app}\{#Version}"; Flags: ignoreversion regserver 64bit uninsrestartdelete; Check: Is64BitInstallMode
+Source: "{#X64Dir}\ChiaKeyTsf.dll"; DestDir: "{app}\{#Version}"; Flags: ignoreversion regserver 64bit uninsrestartdelete; Check: Is64BitInstallMode and not IsArm64
 Source: "{#X86Dir}\ChiaKeyTsf.dll"; DestDir: "{app}\{#Version}"; Flags: ignoreversion regserver 32bit uninsrestartdelete; Check: not Is64BitInstallMode
+#ifdef Arm64Dir
+; ChiaKeyTsf.dll is the ARM64X forwarder: x64 apps reach the x64 build through it, native ones
+; the ARM64 build. It registers itself, after the two it forwards to are in place.
+Source: "{#X64Dir}\ChiaKeyTsf.dll"; DestDir: "{app}\{#Version}"; DestName: "ChiaKeyTsfX64.dll"; Flags: ignoreversion uninsrestartdelete; Check: IsArm64
+Source: "{#Arm64Dir}\ChiaKeyTsfArm64.dll"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: IsArm64
+Source: "{#Arm64Dir}\ChiaKeyTsf.dll"; DestDir: "{app}\{#Version}"; Flags: ignoreversion regserver 64bit uninsrestartdelete; Check: IsArm64
+#endif
 Source: "{#X64Dir}\ChiaKeySettings.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: Is64BitInstallMode
 Source: "{#X86Dir}\ChiaKeySettings.exe"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: not Is64BitInstallMode
 Source: "{#X64Dir}\Microsoft.Web.WebView2.Core.dll"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete; Check: Is64BitInstallMode
@@ -277,6 +293,8 @@ begin
   Folder := ExpandConstant('{app}\{#Version}');
   MoveAsideLoaded(Folder + '\ChiaKeyTsf.dll');
   MoveAsideLoaded(Folder + '\x86\ChiaKeyTsf.dll');
+  MoveAsideLoaded(Folder + '\ChiaKeyTsfArm64.dll');
+  MoveAsideLoaded(Folder + '\ChiaKeyTsfX64.dll');
   MoveAsideLoaded(Folder + '\ChiaKeySettings.exe');
   // A same-version reinstall would otherwise fail on these while they run (the
   // update helper's tool waits out a random delay of up to an hour), and the
@@ -289,6 +307,19 @@ begin
   Result := '';
 end;
 
+#ifdef Arm64Dir
+// Windows 10 on ARM cannot run the x64 programs the ARM64 install uses.
+function InitializeSetup(): Boolean;
+var
+  Windows: TWindowsVersion;
+begin
+  GetWindowsVersionEx(Windows);
+  Result := not IsArm64 or (Windows.Build >= 22000);
+  if not Result then
+    SuppressibleMsgBox(CustomMessage('NeedsWindows11OnArm'), mbCriticalError, MB_OK, IDOK);
+end;
+
+#endif
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then

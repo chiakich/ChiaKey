@@ -143,11 +143,24 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 
+      # ARM64 Windows runs the x64 programs; only the input method is built for it, with the
+      # ARM64X forwarder. Its tests cannot run on an x64 runner.
+      - name: Build the ARM64 input method
+        shell: pwsh
+        run: |
+          $db = (Resolve-Path lexicon/ChiaKeySource.db).Path -replace '\\', '/'
+          cmake -S ChiaKey-Source/Loaders/Windows-TSF -B build/ARM64 -A ARM64 `
+            "-DCHIAKEY_LEXICON_DATABASE=$db" `
+            "-DCHIAKEY_PRERELEASE=${{ steps.version.outputs.prerelease }}"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build/ARM64 --config Release --target ChiaKeyTsf ChiaKeyTsfForwarder
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       # The typing logs record what is typed and are compiled only into macOS
       # dev-install builds; this proves none of that code reached Windows.
       - name: Check for typing log code
         shell: bash
-        run: Scripts/verify-no-typing-logs.sh build/x64/Release build/Win32/Release
+        run: Scripts/verify-no-typing-logs.sh build/x64/Release build/Win32/Release build/ARM64/Release
 
       # A V2 build ships the pinned package; checked the way the helper will
       # install it (signature, hashes, structure, probes) before it is packaged.
@@ -185,6 +198,7 @@ jobs:
           & $iscc /Q "/DVersion=${{ steps.version.outputs.version }}" `
             "/DNumericVersion=${{ steps.version.outputs.numeric_version }}" `
             "/DX64Dir=$root\build\x64\Release" "/DX86Dir=$root\build\Win32\Release" `
+            "/DArm64Dir=$root\build\ARM64\Release" `
             "/DIconFile=$root\build\x64\icons\app.ico" "/DOutputDir=$root\dist" `
             Packaging\Windows\ChiaKey.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
