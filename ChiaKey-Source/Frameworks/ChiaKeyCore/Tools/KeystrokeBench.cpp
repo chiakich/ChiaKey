@@ -7,11 +7,12 @@
 //
 //   KeystrokeBench (--lexicon DB | --package-root DIR) --resources DIR
 //                  --writable DIR (--keys FILE | --gold FILE) [--passes N]
-//                  [--write-keys FILE]
+//                  [--write-keys FILE] [--idle-after-load MS]
 //
 // --keys: one sentence per line, "keys<TAB>expected" on the Standard layout.
 // --gold: a walker gold set (readings<TAB>expected), converted to keys.
 // --write-keys: save the converted sentences in the --keys format and exit.
+// --idle-after-load: wait before typing, as a person does after switching in.
 //
 
 #if defined(_WIN32)
@@ -38,6 +39,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "ChiaKeyCore/ChiaKeyCore.h"
@@ -232,6 +234,10 @@ int main(int argc, char* argv[]) {
     std::cerr << "the package was not loaded" << std::endl;
     return 1;
   }
+
+  const int idleMs = std::atoi(args["--idle-after-load"].c_str());
+  if (idleMs > 0)
+    std::this_thread::sleep_for(std::chrono::milliseconds(idleMs));
 
   ChiaKey::KeyEvent enter;
   enter.keyCode = 13;

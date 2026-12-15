@@ -19,6 +19,7 @@
 #endif
 #include "OVIMMandarinPackage.h"
 #include "OVIMSmartMandarin.h"
+#include "MappedFile.h"
 
 #if defined(WIN32)
 #include <process.h>
@@ -31,6 +32,8 @@
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <system_error>
+#include <thread>
 #include <utility>
 
 namespace ChiaKey {
@@ -359,6 +362,10 @@ class CoreContext : public PVLoaderContext {
 
 class Runtime::Impl {
  public:
+  ~Impl() {
+    if (prefetcher.joinable()) prefetcher.join();
+  }
+
   bool initialize(const RuntimePaths& runtimePaths,
                   const EngineConfig& engineConfig, std::string* errorMessage) {
     paths = runtimePaths;
@@ -540,7 +547,31 @@ class Runtime::Impl {
       }
       return false;
     }
+    prefetchLexicon();
     return true;
+  }
+
+  // After loading, and off this thread: read-ahead queued earlier competes
+  // with the reads the load waits on, and asking for it blocks for a while.
+  void prefetchLexicon() {
+    std::vector<std::string> files{paths.lexiconDatabasePath};
+    if (package) {
+      for (const char* role : {LexiconV2::kRoleBigramStore,
+                               LexiconV2::kRoleCharPairStore,
+                               LexiconV2::kRoleTrigramStore}) {
+        const std::string path = package->pathForRole(role);
+        if (!path.empty()) files.push_back(path);
+      }
+    }
+    if (prefetcher.joinable()) prefetcher.join();
+    // only a speed-up, so a process out of threads goes on without it
+    try {
+      prefetcher = std::thread([files] {
+        for (const std::string& file : files)
+          Manjusri::MappedFile::Prefetch(file);
+      });
+    } catch (const std::system_error&) {
+    }
   }
 
   // Anything wrong with the installed package leaves lexiconDatabasePath, the
@@ -596,6 +627,8 @@ class Runtime::Impl {
   }
 
   mutable std::recursive_mutex mutex;
+  // joined before the runtime goes: on Windows its code lives in a DLL
+  std::thread prefetcher;
   RuntimePaths paths;
   EngineConfig config;
 

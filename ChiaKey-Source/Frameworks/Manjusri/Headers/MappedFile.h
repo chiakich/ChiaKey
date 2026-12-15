@@ -104,10 +104,59 @@ class MappedFile {
     m_size = 0;
   }
 
+  // Asks the system to read a whole file into its cache, so the first
+  // keystrokes after a cold start do not each wait on the disk.
+  static void Prefetch(const std::string& path) {
+#if defined(_WIN32)
+    MappedFile file;
+    if (file.open(path)) PrefetchView(file.data(), file.size());
+#else
+    const int fd = ::open(path.c_str(), O_RDONLY);
+    if (fd < 0) return;
+    struct stat info;
+    if (!fstat(fd, &info) && info.st_size > 0)
+      ReadAhead(fd, (size_t)info.st_size);
+    ::close(fd);
+#endif
+  }
+
   const uint8_t* data() const { return m_data; }
   size_t size() const { return m_size; }
 
  private:
+#if defined(_WIN32)
+  // PrefetchVirtualMemory is Windows 8 and later, so it is looked up rather
+  // than linked; the pages go to the standby list, not the working set.
+  static void PrefetchView(const void* data, size_t size) {
+    typedef struct {
+      PVOID VirtualAddress;
+      SIZE_T NumberOfBytes;
+    } Range;
+    typedef BOOL(WINAPI * PrefetchFn)(HANDLE, ULONG_PTR, Range*, ULONG);
+    static const PrefetchFn prefetch = reinterpret_cast<PrefetchFn>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"),
+                                               "PrefetchVirtualMemory")));
+    if (!prefetch) return;
+    Range range = {const_cast<void*>(data), size};
+    prefetch(GetCurrentProcess(), 1, &range, 0);
+  }
+#else
+  static void ReadAhead(int fd, size_t size) {
+#if defined(__APPLE__)
+    // queues the reads without waiting for them, though queueing a large file still takes a while
+    struct radvisory advice;
+    advice.ra_offset = 0;
+    advice.ra_count = size > 0x7fffffff ? 0x7fffffff : (int)size;
+    fcntl(fd, F_RDADVISE, &advice);
+#elif defined(POSIX_FADV_WILLNEED)
+    posix_fadvise(fd, 0, (off_t)size, POSIX_FADV_WILLNEED);
+#else
+    (void)fd;
+    (void)size;
+#endif
+  }
+#endif
+
   static bool fail(std::string* error, const char* message) {
     if (error) *error = message;
     return false;
