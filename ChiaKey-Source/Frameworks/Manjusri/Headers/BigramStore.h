@@ -19,10 +19,17 @@ class BigramStore {
  public:
   enum {
     c_headerSize = 64,
-    c_formatVersion = 1,
-    c_pairingIDSize = 16,
-    c_maxEntryCount = 1 << 24
+    // format 1 packs a row as 24-bit entry and 8-bit score, format 2 as 20 and
+    // 12: an 8-bit step of 0.047 tied paths that differ by up to 0.05
+    c_formatVersion = 2,
+    c_scoreBits = 12,
+    c_maxEntryCount = 1 << (32 - c_scoreBits),
+    c_pairingIDSize = 16
   };
+
+  static int ScoreBitsForFormat(uint32_t format) {
+    return format == 1 ? 8 : format == 2 ? 12 : 0;
+  }
 
   struct Row {
     std::string previous;
@@ -37,6 +44,7 @@ class BigramStore {
         m_rowCount(0),
         m_scoreMin(0),
         m_scoreStep(0),
+        m_scoreBits(0),
         m_entryOffsets(0),
         m_strings(0),
         m_stringsLength(0),
@@ -95,7 +103,7 @@ class BigramStore {
       if (lo >= hi) continue;
 
       const uint32_t rowEnd = hi;
-      const uint32_t key = currentBegin << 8;
+      const uint32_t key = currentBegin << m_scoreBits;
       while (lo < hi) {
         const uint32_t mid = lo + (hi - lo) / 2;
         if (u32(m_rows, mid) < key)
@@ -106,7 +114,7 @@ class BigramStore {
 
       for (uint32_t r = lo; r < rowEnd; ++r) {
         const uint32_t packed = u32(m_rows, r);
-        const uint32_t current = packed >> 8;
+        const uint32_t current = packed >> m_scoreBits;
         if (current >= currentEnd) break;
         // only reachable in a file that is not sorted, which verify() rejects
         if (current < currentBegin) continue;
@@ -114,7 +122,8 @@ class BigramStore {
         Row row;
         row.previous = entryText(p);
         row.current = entryText(current);
-        row.score = m_scoreMin + m_scoreStep * (double)(packed & 0xff);
+        row.score = m_scoreMin +
+                    m_scoreStep * (double)(packed & ((1u << m_scoreBits) - 1));
         out.push_back(row);
       }
     }
@@ -157,10 +166,11 @@ class BigramStore {
       if (offset > m_rowCount || offset < previousRowOffset)
         return fail(error, "row offsets are not monotonic");
       for (uint32_t r = previousRowOffset; i > 0 && r < offset; ++r) {
-        const uint32_t current = u32(m_rows, r) >> 8;
+        const uint32_t current = u32(m_rows, r) >> m_scoreBits;
         if (current >= m_entryCount)
           return fail(error, "row names an entry that does not exist");
-        if (r > previousRowOffset && (u32(m_rows, r - 1) >> 8) >= current)
+        if (r > previousRowOffset &&
+            (u32(m_rows, r - 1) >> m_scoreBits) >= current)
           return fail(error, "rows are not strictly sorted");
       }
       previousRowOffset = offset;
@@ -204,8 +214,8 @@ class BigramStore {
   bool parseHeader(std::string* error) {
     if (m_size < c_headerSize) return fail(error, "file is too small");
     if (memcmp(m_data, "CKB2", 4)) return fail(error, "bad magic");
-    if (u32(m_data, 1) != c_formatVersion)
-      return fail(error, "unsupported format version");
+    const int scoreBits = ScoreBitsForFormat(u32(m_data, 1));
+    if (!scoreBits) return fail(error, "unsupported format version");
 
     memcpy(m_pairingID, m_data + 8, c_pairingIDSize);
     const uint64_t entryCount = u32(m_data, 6);
@@ -219,7 +229,8 @@ class BigramStore {
     const uint64_t rowsAt = u32(m_data, 14);
     const uint64_t fileSize = u32(m_data, 15);
 
-    if (entryCount > c_maxEntryCount) return fail(error, "too many entries");
+    if (entryCount > (1ull << (32 - scoreBits)))
+      return fail(error, "too many entries");
     if (!std::isfinite(scoreMin) || !std::isfinite(scoreMax) ||
         !(scoreMin < scoreMax))
       return fail(error, "bad score range");
@@ -239,7 +250,9 @@ class BigramStore {
     m_entryCount = (uint32_t)entryCount;
     m_rowCount = (uint32_t)rowCount;
     m_scoreMin = scoreMin;
-    m_scoreStep = ((double)scoreMax - (double)scoreMin) / 255.0;
+    m_scoreBits = scoreBits;
+    m_scoreStep = ((double)scoreMax - (double)scoreMin) /
+                  (double)((1u << scoreBits) - 1);
     m_entryOffsets = m_data + entryOffsetsAt;
     m_strings = m_data + stringsAt;
     m_stringsLength = (uint32_t)stringsLength;
@@ -293,6 +306,7 @@ class BigramStore {
   uint32_t m_rowCount;
   double m_scoreMin;
   double m_scoreStep;
+  int m_scoreBits;
   const uint8_t* m_entryOffsets;
   const uint8_t* m_strings;
   uint32_t m_stringsLength;

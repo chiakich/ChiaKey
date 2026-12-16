@@ -70,7 +70,7 @@ class BigramStoreWriter {
         continue;
       const uint32_t previous = (uint32_t)(m_rows[i].first >> 24);
       const uint32_t current = (uint32_t)(m_rows[i].first & 0xffffff);
-      rows.push_back((current << 8) | m_rows[i].second);
+      rows.push_back((current << BigramStore::c_scoreBits) | m_rows[i].second);
       ++rowOffsets[previous + 1];
     }
     for (size_t i = 1; i < rowOffsets.size(); ++i)
@@ -146,11 +146,12 @@ class BigramStoreWriter {
     return !length || fwrite(data, 1, length, file) == length;
   }
 
-  uint8_t quantize(double score) const {
+  uint16_t quantize(double score) const {
+    const double levels = (double)((1u << BigramStore::c_scoreBits) - 1);
     if (!(score > m_scoreMin)) return 0;
-    if (score >= m_scoreMax) return 255;
-    return (uint8_t)std::floor(
-        (score - m_scoreMin) / (m_scoreMax - m_scoreMin) * 255.0 + 0.5);
+    if (score >= m_scoreMax) return (uint16_t)levels;
+    return (uint16_t)std::floor(
+        (score - m_scoreMin) / (m_scoreMax - m_scoreMin) * levels + 0.5);
   }
 
   // std::map orders the encoded entries bytewise, which is the store's order.
@@ -168,7 +169,7 @@ class BigramStoreWriter {
   double m_scoreMax;
   std::map<std::string, uint32_t> m_ids;
   size_t m_assigned = (size_t)-1;
-  std::vector<std::pair<uint64_t, uint8_t> > m_rows;
+  std::vector<std::pair<uint64_t, uint16_t> > m_rows;
 };
 
 }  // namespace Manjusri
