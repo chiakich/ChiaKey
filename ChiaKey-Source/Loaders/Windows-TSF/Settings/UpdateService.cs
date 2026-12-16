@@ -723,16 +723,30 @@ namespace ChiaKey.Settings
         }
 
         // The update pane's button checks now, past the tool's daily throttle and random delay.
-        internal int UpdateLexiconPackageNow()
+        internal int UpdateLexiconPackageNow(out bool tooRecent)
         {
             string output;
-            return RunLexiconPackageToolNow(LexiconPackageUpdateArguments("0", "0"), out output);
+            int status = RunLexiconPackageToolNow(LexiconPackageUpdateArguments("0", "0"), out output);
+            tooRecent = output.Contains("is not old enough yet");
+            return status;
         }
 
         internal string LexiconPackageVersion()
         {
+            string latest, checkedAt;
+            return LexiconPackageVersion(out latest, out checkedAt);
+        }
+
+        // latest and checkedAt: what the last completed check saw and when, "" before the first one
+        internal string LexiconPackageVersion(out string latest, out string checkedAt)
+        {
             string output;
-            if (RunLexiconPackageToolNow("status --root " + Quote(LexiconPackageRoot), out output) != 0) return "0";
+            int status = RunLexiconPackageToolNow("status --root " + Quote(LexiconPackageRoot), out output);
+            long seconds;
+            checkedAt = long.TryParse(Regex.Match(output, @"^checked (\d+)", RegexOptions.Multiline).Groups[1].Value, out seconds)
+                ? new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(seconds).ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "";
+            latest = Regex.Match(output, @"^latest (\S+)", RegexOptions.Multiline).Groups[1].Value;
+            if (status != 0) return "0";
             Match version = Regex.Match(output, @"\(version ([^)]+)\)");
             return version.Success ? version.Groups[1].Value : "0";
         }

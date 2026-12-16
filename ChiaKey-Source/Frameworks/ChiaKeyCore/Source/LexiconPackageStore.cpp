@@ -33,6 +33,7 @@
 #include <sstream>
 
 #include "BigramStore.h"
+#include "ContextStores.h"
 #include "LexiconPackageInternal.h"
 
 namespace ChiaKey {
@@ -455,9 +456,11 @@ bool FileSizeIs(const fs::path& path, std::uint64_t size) {
 
 // A package already under packages/: its manifest, and every file present at
 // the listed size. Hashes were checked at install and are not checked again.
+// An engine can do without the context stores, so loading may skip them; the
+// installer never does, which is what gets a damaged package replaced.
 bool LoadInstalledPackage(const fs::path& formatDirectory, int format,
                           const std::string& name, Manifest* manifest,
-                          std::string* error) {
+                          std::string* error, bool requireContextStores = true) {
   const fs::path directory = formatDirectory / c_packagesName / ToPath(name);
   std::string bytes;
   if (!ReadWholeFile(directory / kManifestName, c_maxManifestSize, &bytes))
@@ -470,7 +473,10 @@ bool LoadInstalledPackage(const fs::path& formatDirectory, int format,
     return Fail(error, "package " + name + ": manifest does not match its directory");
   for (std::size_t i = 0; i < parsed.files.size(); ++i)
     if (!FileSizeIs(directory / ToPath(parsed.files[i].name),
-                    parsed.files[i].size))
+                    parsed.files[i].size) &&
+        (requireContextStores ||
+         (parsed.files[i].role != kRoleCharPairStore &&
+          parsed.files[i].role != kRoleTrigramStore)))
       return Fail(error, "package " + name + ": " + parsed.files[i].name +
                              " is missing or truncated");
   if (manifest) *manifest = parsed;
@@ -627,6 +633,25 @@ bool VerifyPackageFiles(const fs::path& directory, const Manifest& manifest,
   return FilesMatchManifest(directory, manifest, error);
 }
 
+// A format 3 store in full, built with the same pairing as bigrams.ckb.
+template <typename Store>
+bool VerifyContextStore(const fs::path& directory, const Manifest& manifest,
+                        const char* role, Store& store,
+                        const std::string& pairingHex, std::string* error) {
+  const ManifestFile* file = manifest.fileForRole(role);
+  if (!file) return Fail(error, "manifest lacks a required role");
+  std::string detail;
+  if (!store.open(ToUTF8(directory / ToPath(file->name)), &detail) ||
+      !store.verify(&detail))
+    return Fail(error, file->name + ": " + detail);
+  const bool paired = ToHex(store.pairingID()) == pairingHex;
+  store.close();
+  if (!paired)
+    return Fail(error, "pairing_id differs between bigrams.ckb and " +
+                           file->name);
+  return true;
+}
+
 // bigrams.ckb in full, the SQLite sanity checks, and the pairing between them.
 bool VerifyPackageStructure(const fs::path& directory, const Manifest& manifest,
                             std::string* error) {
@@ -643,6 +668,15 @@ bool VerifyPackageStructure(const fs::path& directory, const Manifest& manifest,
       return Fail(error, "bigrams.ckb: " + detail);
     if (!bigrams.verify(&detail)) return Fail(error, "bigrams.ckb: " + detail);
     pairingHex = ToHex(bigrams.pairingID());
+  }
+  if (manifest.format >= 3) {
+    Manjusri::CharPairStore chars;
+    Manjusri::TrigramStore trigrams;
+    if (!VerifyContextStore(directory, manifest, kRoleCharPairStore, chars,
+                            pairingHex, error) ||
+        !VerifyContextStore(directory, manifest, kRoleTrigramStore, trigrams,
+                            pairingHex, error))
+      return false;
   }
 
   return VerifyLexiconDatabase(directory / ToPath(database->name), pairingHex,
@@ -696,7 +730,7 @@ std::unique_ptr<ActivePackage> ActivePackage::Open(
         continue;
       }
       if (!LoadInstalledPackage(formatDirectory, formats[i], impl->name,
-                                &impl->manifest, &lastError))
+                                &impl->manifest, &lastError, false))
         continue;
       return std::unique_ptr<ActivePackage>(new ActivePackage(std::move(impl)));
     }
@@ -920,8 +954,19 @@ class Installer::Impl {
   }
 
   void cleanup(CleanupReport* report) {
-    for (std::size_t i = 0; i < options.supportedFormats.size(); ++i)
-      cleanFormat(options.supportedFormats[i], report);
+    // Formats are in descending order. Below the newest one that has a live
+    // package, a format is outgrown like one this build does not read.
+    bool newerIsLive = false;
+    for (std::size_t i = 0; i < options.supportedFormats.size(); ++i) {
+      const int format = options.supportedFormats[i];
+      if (newerIsLive) {
+        if (IsDirectory(formatDirectory(format)))
+          cleanForeignFormat(format, report);
+        continue;
+      }
+      cleanFormat(format, report);
+      newerIsLive = currentPackage(format, nullptr);
+    }
 
     const std::vector<std::string> entries = ListDirectory(root);
     for (std::size_t i = 0; i < entries.size(); ++i) {
@@ -990,6 +1035,16 @@ ManifestDecision Installer::checkManifest(const std::string& manifestBytes,
   std::string floor;
   if (impl_->isBelowFloor(parsed, &floor)) return ManifestDecision::NotNewer;
 
+  // A local build in use is kept whatever format the manifest is: a newer
+  // format would otherwise take over from it.
+  for (std::size_t i = 0; i < impl_->options.supportedFormats.size(); ++i) {
+    Manifest active;
+    if (!impl_->currentPackage(impl_->options.supportedFormats[i], &active))
+      continue;
+    if (active.isDev() && !policy.replaceDevPackage)
+      return ManifestDecision::NotNewer;
+    break;
+  }
   Manifest installed;
   if (impl_->currentPackage(parsed.format, &installed)) {
     if (installed.isDev() ? !policy.replaceDevPackage
@@ -1159,6 +1214,9 @@ InstallStatus Installer::Impl::install(const std::string& stagingDirectory,
   // same version finds it in the way and retires it.
   if (!WriteCurrent(directory, name)) return fail("cannot write current.json");
 
+  // An install is a use: a format a newer live one has outgrown would
+  // otherwise be cleaned up on its old date, this package with it.
+  writeLastUsed(directory);
   cleanup(nullptr);
   return InstallStatus::Installed;
 }

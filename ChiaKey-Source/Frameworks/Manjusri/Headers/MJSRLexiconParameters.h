@@ -27,6 +27,10 @@ struct LexiconParameters {
   double backoffWeight;
   // longest phrase the graph builds and completion offers
   size_t maxPhraseSyllables;
+  // Weights of chars.ckc and trigrams.ckt in the walk; 0 leaves a store unused.
+  double charPairWeight;
+  double charPairUnseen;
+  double trigramWeight;
   // keys whose value was unusable, space-separated, for the caller to log
   std::string rejected;
 
@@ -37,7 +41,10 @@ struct LexiconParameters {
         unigramPromotion(1.0),
         userPhrasePrior(-4.5),
         backoffWeight(-0.5228787),
-        maxPhraseSyllables(8) {}
+        maxPhraseSyllables(8),
+        charPairWeight(0.0),
+        charPairUnseen(-1.5),
+        trigramWeight(0.0) {}
 };
 
 // A lexicon update can change these without an app release, so a value outside
@@ -57,6 +64,9 @@ inline void ApplyLexiconParameter(LexiconParameters& parameters,
       {"unigram_promotion", &LexiconParameters::unigramPromotion, 0.0, 1.0},
       {"user_phrase_prior", &LexiconParameters::userPhrasePrior, -8.0, -2.0},
       {"backoff_weight", &LexiconParameters::backoffWeight, -3.0, 0.0},
+      {"char_pair_weight", &LexiconParameters::charPairWeight, 0.0, 1.0},
+      {"char_pair_unseen", &LexiconParameters::charPairUnseen, -3.0, 0.0},
+      {"trigram_weight", &LexiconParameters::trigramWeight, 0.0, 2.0},
   };
   if (key == "max_phrase_syllables") {
     // graph building grows with the span, so the ceiling is kept low

@@ -48,8 +48,9 @@ workflow 的 notes_macos／notes_windows 可補充 Markdown，無須額外 JSON 
 
 `.github/workflows/core-msvc.yml` 在 `windows-latest` 上編譯核心並跑 smoke test，
 另一個 job 編譯 TSF 前端（DLL、圖示、設定程式）並跑 `chiakey_tsf_engine_test`。
-詞庫不在 git 裡，所以由一個 Ubuntu job 用 `Scripts/fetch-lexicon-v2.sh` 下載釘住的
-V2 套件並核對 manifest 雜湊，再以 artifact 交給 Windows job。
+詞庫不在 git 裡，所以由一個 Ubuntu job 用 `Scripts/install-lexicon-release.sh` 下載並驗證
+V1 詞庫，再以 artifact 交給 Windows job；測試會把它轉成 V2 套件後使用。正式發行則附上
+`Packaging/LexiconV2/bundled-package.env` 釘住的 V2 套件。
 
 已在 Windows 上實際執行過的：注音組字、選字、標點、多 context 隔離、設定即時
 重載、學習寫入落到磁碟，以及引擎一結束就存檔。

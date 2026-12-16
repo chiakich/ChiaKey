@@ -176,10 +176,16 @@ jobs:
           $out = "build/x64/Release/LexiconV2"
           New-Item -ItemType Directory -Force $out | Out-Null
           gh release download $pin.LEXICON_V2_TAG -R $pin.LEXICON_V2_REPO -D $out --clobber `
-            -p manifest.json -p manifest.json.sig -p lexicon.db -p bigrams.ckb
+            -p manifest.json -p manifest.json.sig
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $hash = (Get-FileHash "$out/manifest.json" -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $pin.LEXICON_V2_MANIFEST_SHA256) { throw "manifest.json is not the pinned one: $hash" }
+          # exactly the files the manifest lists, which depend on its format
+          foreach ($file in (Get-Content "$out/manifest.json" -Raw | ConvertFrom-Json).files) {
+            if ($file.name -notmatch '^[A-Za-z0-9._-]+$') { throw "bad name $($file.name)" }
+            gh release download $pin.LEXICON_V2_TAG -R $pin.LEXICON_V2_REPO -D $out --clobber -p $file.name
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           $check = Join-Path $env:RUNNER_TEMP "lexicon-v2-check"
           New-Item -ItemType Directory -Force "$check/scratch" | Out-Null
           & build/x64/Release/LexiconPackageTool.exe install-bundled --root "$check/root" --from $out `

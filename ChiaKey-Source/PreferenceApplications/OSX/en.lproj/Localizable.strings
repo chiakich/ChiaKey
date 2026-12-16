@@ -39,6 +39,8 @@
 "You are now using the newest version." = "You are already using the latest version.";
 "You need not to update your software" = "There's no need to update the software";
 "You need not to update your lexicon" = "Your lexicon is already up to date.";
+"A newer lexicon is waiting" = "A newer lexicon is waiting";
+"It was released less than three days ago and installs after that." = "It was released less than three days ago and installs after that.";
 "No lexicon installed" = "No external lexicon installed";
 "Not checked yet" = "Not checked yet";
 "Unknown" = "Unknown";

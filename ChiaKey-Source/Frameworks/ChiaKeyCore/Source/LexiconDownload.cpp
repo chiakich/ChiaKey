@@ -30,6 +30,7 @@ const std::uint64_t c_signatureLimit = c_maxSignatureSize;
 const char* const c_stateDirectory = "update-state";
 const char* const c_lastCheckName = "last-check";
 const char* const c_lastAttemptName = "last-attempt";
+const char* const c_latestVersionName = "latest-version";
 const char* const c_validatorsName = "validators";
 // manifest hash of a newer bundle the installer refused, so it is not retried
 const char* const c_rejectedBundleName = "rejected-bundle";
@@ -105,6 +106,19 @@ bool WriteBytes(const fs::path& path, const std::string& bytes) {
   out.write(bytes.data(), (std::streamsize)bytes.size());
   out.close();
   return out.good();
+}
+
+// For what `status` reads without the install lock, which every writer holds.
+bool ReplaceBytes(const fs::path& path, const std::string& bytes) {
+  fs::path temporary = path;
+  temporary += ".tmp";
+  std::error_code failed;
+  if (WriteBytes(temporary, bytes)) {
+    fs::rename(temporary, path, failed);
+    if (!failed) return true;
+  }
+  fs::remove(temporary, failed);
+  return false;
 }
 
 // Hashes while writing, so a 100 MB file is not read back to check it.
@@ -215,8 +229,8 @@ class ManifestCache {
 void RecordTime(const UpdateOptions& options, const char* name) {
   std::error_code ignored;
   fs::create_directories(StateDirectory(options), ignored);
-  WriteBytes(StateDirectory(options) / name,
-             std::to_string(Now(options)) + "\n");
+  ReplaceBytes(StateDirectory(options) / name,
+               std::to_string(Now(options)) + "\n");
 }
 
 // False while the time recorded in `name` is younger than `interval`.
@@ -415,6 +429,30 @@ bool UpdateIsDue(const UpdateOptions& options) {
                  options.minimumIntervalSeconds / 4);
 }
 
+std::string LatestKnownVersion(const std::string& root,
+                               const std::string& installed) {
+  std::string version;
+  if (!ReadBytes(fs::u8path(root) / c_stateDirectory / c_latestVersionName, 64,
+                 &version))
+    return std::string();
+  version = version.substr(0, version.find('\n'));
+  int order = 0;
+  return CompareVersions(version, installed, &order) && order < 0 ? installed
+                                                                  : version;
+}
+
+std::int64_t LastCheckTime(const std::string& root) {
+  std::string text;
+  if (!ReadBytes(fs::u8path(root) / c_stateDirectory / c_lastCheckName, 64,
+                 &text))
+    return 0;
+  try {
+    return std::stoll(text);
+  } catch (...) {
+    return 0;
+  }
+}
+
 UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
   UpdateReport report;
   std::string error;
@@ -442,6 +480,9 @@ UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
   }
   RunRound(options, installer.get(), &report);
   RecordTime(options, c_lastAttemptName);
+  if (!report.version.empty())
+    ReplaceBytes(StateDirectory(options) / c_latestVersionName,
+                 report.version + "\n");
   if (report.result == UpdateResult::Installed ||
       report.result == UpdateResult::UpToDate ||
       report.result == UpdateResult::TooRecent)
