@@ -26,12 +26,16 @@ def assemble(directory, tag):
     if "-beta." in version:
         sections.append("> 此版本為 Beta 預覽版。\n")
     for platform, label in [("macos", "macOS"), ("windows", "Windows")]:
-        raw = (root / f"notes-{platform}.md").read_text(encoding="utf-8").strip()
+        full = (root / f"notes-{platform}.md").read_text(encoding="utf-8").strip()
+        written = (root / f"written-{platform}.md").read_text(encoding="utf-8").strip()
+        notes = written or ("- 這一版的變更請見 GitHub 發佈頁的「完整變更」。" if full else "- 此平台沒有額外的使用者可見變更。")
+        # first, so the app's small update window opens on it
         summary_path = root / f"summary-{platform}.md"
         summary = summary_path.read_text(encoding="utf-8").strip() if summary_path.exists() else ""
-        notes = summary or raw or "- 此平台沒有額外的使用者可見變更。"
-        if summary and raw:
-            notes += f"\n\n<details>\n<summary>完整變更</summary>\n\n{raw}\n\n</details>"
+        if summary:
+            notes = summary + "\n\n" + notes
+        if full:
+            notes += f"\n\n<details>\n<summary>完整變更</summary>\n\n{full}\n\n</details>"
         extra_path = root / f"extra-{platform}.md"
         extra = extra_path.read_text(encoding="utf-8").strip() if extra_path.exists() else ""
         if extra:

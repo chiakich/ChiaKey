@@ -19,7 +19,7 @@ static int failures = 0;
   ++failures; } } while (0)
 
 static const string c_pairing = "0123456789abcdef";
-static const double c_step = 12.0 / 255.0;
+static const double c_step = 12.0 / 4095.0;
 
 static string ReadFile(const string& path) {
   std::ifstream in(path.c_str(), std::ios::binary);
@@ -37,10 +37,10 @@ static void Put(string& bytes, size_t at, uint32_t value) {
 }
 
 static bool Has(const vector<BigramStore::Row>& rows, const string& previous,
-                const string& current, double score) {
+                const string& current, double score, double step = c_step) {
   for (size_t i = 0; i < rows.size(); i++)
     if (rows[i].previous == previous && rows[i].current == current)
-      return std::fabs(rows[i].score - score) <= c_step / 2 + 1e-9;
+      return std::fabs(rows[i].score - score) <= step / 2 + 1e-9;
   return false;
 }
 
@@ -173,7 +173,8 @@ static void TestDamagedFiles(const string& path, const string& scratch) {
   Put(rowOffset.bytes, rowOffsetsAt + 8, 0xfffffff0);
   cases.push_back(rowOffset);
   Case rowTarget = {"row target", good};
-  Put(rowTarget.bytes, rowsAt, (uint32_t)0x00fffffe << 8);
+  Put(rowTarget.bytes, rowsAt,
+      (uint32_t)0x000ffffe << BigramStore::c_scoreBits);
   cases.push_back(rowTarget);
 
   for (size_t i = 0; i < cases.size(); i++) {
@@ -196,6 +197,53 @@ static void TestDamagedFiles(const string& path, const string& scratch) {
 
   BigramStore missing;
   CHECK(!missing.open(scratch + ".does-not-exist"));
+}
+
+// Two paths 0.02 apart used to land on one 8-bit step and tie.
+static void TestCloseScoresStayApart(const string& path) {
+  BigramStoreWriter writer;
+  writer.addEntry("!", "");
+  writer.addEntry("a", "甲");
+  writer.addEntry("a", "乙");
+  CHECK(writer.addRow("!", "", "a", "甲", -3.900));
+  CHECK(writer.addRow("!", "", "a", "乙", -3.920));
+  CHECK(writer.write(path, c_pairing));
+  BigramStore store;
+  CHECK(store.open(path) && store.verify());
+  vector<BigramStore::Row> rows;
+  store.lookup("!", "a", rows);
+  CHECK(rows.size() == 2);
+  if (rows.size() == 2) CHECK(rows[0].score != rows[1].score);
+}
+
+// Packages already installed carry format 1 (24-bit entry, 8-bit score).
+static void TestFormatOneStillReads(const string& path, const string& scratch) {
+  string bytes = ReadFile(path);
+  uint32_t rowCount, rowsAt;
+  memcpy(&rowCount, &bytes[28], 4);
+  memcpy(&rowsAt, &bytes[56], 4);
+  Put(bytes, 4, 1);
+  for (uint32_t r = 0; r < rowCount; r++) {
+    uint32_t packed;
+    memcpy(&packed, &bytes[rowsAt + r * 4], 4);
+    const uint32_t q = (uint32_t)std::floor((packed & 0xfff) * 255.0 / 4095.0 + 0.5);
+    Put(bytes, rowsAt + r * 4, ((packed >> 12) << 8) | q);
+  }
+  WriteFile(scratch, bytes);
+
+  BigramStore store;
+  string error;
+  CHECK(store.open(scratch, &error));
+  CHECK(store.verify(&error));
+  vector<BigramStore::Row> rows;
+  store.lookup("a", "b", rows);
+  const double step = 12.0 / 255.0;
+  CHECK(rows.size() == 3);
+  CHECK(Has(rows, "甲", "丁", -2.0, step * 2));
+  CHECK(Has(rows, "乙", "丁", -4.0, step * 2));
+  rows.clear();
+  store.lookup("b", "c", rows);
+  CHECK(Has(rows, "戊", "己", -12.0, step * 2));
 }
 
 static void TestLanguageModel(const string& path) {
@@ -249,7 +297,9 @@ int main(int argc, char** argv) {
   if (!WriteSample(path)) return 1;
   TestRoundTrip(path);
   TestDamagedFiles(path, scratch);
+  TestFormatOneStillReads(path, scratch);
   TestLanguageModel(path);
+  TestCloseScoresStayApart(directory + "/close.ckb");
 
   if (failures) return 1;
   std::cout << "TestBigramStore passed." << std::endl;

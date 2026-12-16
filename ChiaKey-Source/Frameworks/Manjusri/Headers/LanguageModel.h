@@ -20,6 +20,7 @@ file for terms.
 #include <vector>
 
 #include "BigramStore.h"
+#include "ContextStores.h"
 #include "MJSRLearningCacheTables.h"
 #include "MJSRLexiconPairing.h"
 #include "MJSRLexiconParameters.h"
@@ -494,7 +495,18 @@ class LanguageModel {
   // Opens bigrams.ckb beside a V2 lexicon and checks the two were built
   // together. False for a V1 lexicon, which keeps its bigrams in SQLite.
   virtual bool openPairedBigramStore(string* error = 0);
+  // chars.ckc and trigrams.ckt beside a V2 lexicon, each used only when it is
+  // there and pairs with the lexicon. A format 2 package has neither. Returns
+  // the stores in use, or why one is not, for the host to log.
+  string openPairedContextStores();
+  bool openCharPairStore(const string& path, string* error = 0);
+  bool openTrigramStore(const string& path, string* error = 0);
+  ContextScoring contextScoring() const;
   const LexiconParameters& lexiconParameters() const { return m_parameters; }
+  // For tools tuning a value the lexicon carries; the same range checks apply.
+  void applyLexiconParameter(const string& key, double value) {
+    ApplyLexiconParameter(m_parameters, key, value);
+  }
   virtual const UnigramVector findUnigrams(const string& queryString,
                                            bool withExternalData = true,
                                            StringFilter* filter = 0);
@@ -748,6 +760,11 @@ class LanguageModel {
   DataCache<string, UnigramVector> m_unigramCache;
   DataCache<string, BigramVector> m_bigramCache;
   BigramStore m_bigramStore;
+  CharPairStore m_charPairStore;
+  TrigramStore m_trigramStore;
+  template <typename Store>
+  void openPairedStore(Store& store, const string& path, const char* name,
+                       string& report);
 
   virtual const BigramVector lookUpBigrams(const string& queryString,
                                            const string* previousReading,
@@ -1611,6 +1628,53 @@ inline bool LanguageModel::openPairedBigramStore(string* error) {
     return false;
   }
   return true;
+}
+
+inline bool LanguageModel::openCharPairStore(const string& path, string* error) {
+  return m_charPairStore.open(path, error);
+}
+
+inline bool LanguageModel::openTrigramStore(const string& path, string* error) {
+  return m_trigramStore.open(path, error);
+}
+
+inline string LanguageModel::openPairedContextStores() {
+  if (!m_parameters.realProbabilities) return "";
+  const string lexicon = m_connection->filename();
+  string report;
+  openPairedStore(m_charPairStore, PairedCharPairStorePath(lexicon), "chars.ckc",
+                  report);
+  openPairedStore(m_trigramStore, PairedTrigramStorePath(lexicon),
+                  "trigrams.ckt", report);
+  return report;
+}
+
+template <typename Store>
+inline void LanguageModel::openPairedStore(Store& store, const string& path,
+                                           const char* name, string& report) {
+  string error;
+  if (!store.open(path, &error)) {
+    // a format 2 package has no such file, which is not worth a line
+    if (error != MappedFile::c_cannotOpen)
+      report += string(name) + " unusable: " + error + "; ";
+    return;
+  }
+  if (!StoreBelongsToLexicon(m_connection->connection(), store)) {
+    store.close();
+    report += string(name) + " does not belong to this lexicon; ";
+    return;
+  }
+  report += string(name) + " in use; ";
+}
+
+inline ContextScoring LanguageModel::contextScoring() const {
+  ContextScoring scoring;
+  scoring.chars = &m_charPairStore;
+  scoring.charWeight = m_parameters.charPairWeight;
+  scoring.charUnseen = m_parameters.charPairUnseen;
+  scoring.trigrams = &m_trigramStore;
+  scoring.trigramWeight = m_parameters.trigramWeight;
+  return scoring;
 }
 
 // A V2 lexicon is on a different scale from whatever the user database stored,

@@ -57,6 +57,15 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
 | `manifest.json.sig` | — | manifest 的分離式簽章 |
 | `lexicon.db` | `lexicon-db` | SQLite：unigram、注音表、聯想詞、標點、罐頭訊息、參數 |
 | `bigrams.ckb` | `bigram-store` | 緊湊 bigram 檔 |
+| `chars.ckc` | `char-pair-store` | 字對分數（只有 format 3） |
+| `trigrams.ckt` | `trigram-store` | 詞 trigram 加分（只有 format 3） |
+
+format 3 是 format 2 加上兩個情境檔（見「`chars.ckc` 與 `trigrams.ckt`」），
+而且它的 `bigrams.ckb` 是 12 位元分數（檔頭 format 2）；format 2 套件的 `bigrams.ckb`
+維持 8 位元（檔頭 format 1），因為已發布的 beta 只讀得懂這種。
+兩者的 `bigrams.ckb` 不同，同一個 release 不能同時供應兩種格式，所以 format 3 開始發布後
+不再發布 format 2：已發布的 beta 停在最後一個 format 2 版本，更新 app 後改收 format 3。
+建置端在 `bigrams.ckb` 為 12 位元時必須拒絕寫出 format 2 的 manifest。
 
 `lexicon.db` 不含 `bigrams` 表。兩個資料檔必須來自同一次建置，以 `pairing_id` 配對：
 同一個 16 位元組的值寫在 `bigrams.ckb` 檔頭與 `lexicon.db` 的 metadata
@@ -98,7 +107,8 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
 2. `format` 是套件格式版本。引擎宣告自己支援的 `format` 集合，不在集合內就拒絕。
    不再使用 app 版號比對（V1 的 `minimum_app_version` 只有 Windows 執行）。
 3. 每個 `role` 恰好出現一次；重複或缺少一律拒絕。不認得的 `role` 也拒絕，
-   需要新增檔案種類時提高 `format`。
+   需要新增檔案種類時提高 `format`。format 2 恰好有 `lexicon-db`、`bigram-store`
+   兩個角色；format 3 另外恰好多 `char-pair-store`、`trigram-store`。
 4. `name` 必須是安全的單一路徑元件：只含 `A-Z a-z 0-9 . _ -`，不以 `.` 或 `-` 開頭、
    不以 `.` 結尾，不得是 `manifest.json`、`manifest.json.sig`、`in-use.lock`，
    且不分大小寫不得互相重複。
@@ -109,8 +119,9 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
 8. `probes` 是安裝前用真引擎執行的驗收條件。至少一筆的答案必須取決於上文，
    也就是只有 bigram 檔正確時才會通過；只驗「你好」擋不住分數全壞的 bigram 檔。
 9. 遠端 manifest 的 `version` 不得為 `dev`，用戶端一律拒絕。
-10. `bigram-store` 的 `name` 必須是 `bigrams.ckb`：引擎以這個固定檔名在 `lexicon.db`
-    旁邊尋找它。
+10. `bigram-store` 的 `name` 必須是 `bigrams.ckb`，`char-pair-store` 必須是
+    `chars.ckc`，`trigram-store` 必須是 `trigrams.ckt`：引擎以這些固定檔名在
+    `lexicon.db` 旁邊尋找它們。
 11. probe 的 `layout` 必須是引擎認得的名稱（`Standard`、`ETen`、`Hsu`、`ETen26`），
     `keys` 只能是可列印的 ASCII，輸入完不得停在未完成的音節。
 
@@ -148,7 +159,7 @@ V1 的分數是合成刻度，bigram 存在 SQLite 的 `bigrams` 表。量測顯
 
 ## 發佈位置（草案）
 
-`<F>` 是套件格式版本（目前為 `2`）。每個格式有自己的指標，
+`<F>` 是套件格式版本（目前為 `2` 與 `3`）。每個格式有自己的指標，
 這樣格式升級後，只支援舊格式的引擎仍然找得到它讀得懂的最新套件。
 
 GitHub（manifest 與資料檔的備援）：
@@ -171,8 +182,8 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
 
 | Asset | 內容 |
 |---|---|
-| `manifest.json`、`manifest.json.sig` | 這個版本的 manifest 與簽章 |
-| `lexicon.db`、`bigrams.ckb` | manifest 列出的資料檔 |
+| `manifest.json`、`manifest.json.sig` | 這個版本最新格式的 manifest 與簽章 |
+| `lexicon.db`、`bigrams.ckb`，format 3 另有 `chars.ckc`、`trigrams.ckt` | manifest 列出的資料檔，每個檔名只放一份 |
 | `manifest-f<F>.json`、`manifest-f<F>.json.sig` | 指標，每個仍在供應的格式各一組 |
 
 1. Release tag 必須等於 manifest 的 `version`（`YYYY.MM.N`，不加前綴）。
@@ -194,8 +205,9 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
    做法是標成 pre-release：`--latest=false` 在 repo 只有這一個 release 時無效，
    GitHub 仍把它當 latest（2026-12-11 在 `stats-2026.12.11` 實測，已改為 pre-release）。
 8. V2 不得寫入 V1 的 CDN 路徑 `/chiakey/lexicon/`，也不得發到舊 repo。
-9. 指標是位元組完全相同的副本：本身格式的 `manifest-f<F>.json` 與 `.sig` 等於同一個
-   release 的 `manifest.json` 與 `.sig`。最新 release 也要帶著每個舊格式的指標，
+9. 指標是位元組完全相同的副本：release 最新格式的 `manifest-f<F>.json` 與 `.sig` 等於同一個
+   release 的 `manifest.json` 與 `.sig`。同一版建出的其他格式各有自己的指標，指向同一個
+   release 的資料檔。最新 release 也要帶著每個舊格式的指標，
    內容是該格式最後一版的 manifest 與簽章；它指向的資料檔留在原本那個 release。
 10. Release 先以草稿建立，所有 asset 上傳完才發佈並標成 latest，
     因此 latest 不會指向缺檔的 release。被任何指標指到的 release 不得刪除。
@@ -259,6 +271,7 @@ LexiconV2/
       <每次安裝一個隨機名稱的子目錄>
   update-state/
     last-check
+    latest-version
     f2/
       manifest.json
       manifest.json.sig
@@ -280,6 +293,10 @@ LexiconV2/
    由任何一個安裝者整個刪除（仍有引擎持有其中套件的鎖時跳過）；沒有 `last-used`
    的舊格式目錄先補寫一筆、從當下起算，不會一見到就刪。
    這是格式升級後回收舊格式詞庫的唯一途徑。
+   引擎自己也支援的較舊格式，一旦較新的格式有可用的目前套件，就和不支援的格式
+   一樣處理：清理時不再更新它的 `last-used`，30 天後整個刪除。否則裝了 format 3 之後，
+   format 2 的套件會一直留著。對這個舊格式的一次安裝仍算一次使用，會更新它的
+   `last-used`，所以剛裝好的套件不會在同一次清理中被刪掉。
 
 ### 誰可以安裝與清理
 
@@ -318,7 +335,8 @@ Windows 是背景更新程式（`ChiaKeySettings.exe`）。Windows 上載入引�
 
 本機 `dev` 套件走同一個流程的另一個入口：只接受本機目錄、manifest 的 `version`
 必須是 `dev`、不驗簽、不寫 `high-water.json`，其餘檢查相同。檢查遠端 manifest 時
-預設不建議覆蓋目前的 `dev` 套件。
+預設不建議覆蓋目前的 `dev` 套件；這裡的目前套件指引擎實際會用的那一份，也就是最高
+格式的目前套件，所以較新格式的正式版也不會蓋過正在使用的 format 2 `dev`。
 
 引擎不得寫入套件內的檔案，套件目錄內不得出現 journal 或其他寫入。
 詞庫連線本身無法以唯讀開啟（學習資料庫 ATTACH 在它上面，會繼承唯讀旗標），
@@ -525,11 +543,16 @@ Windows 在 `{app}\<版本>\LexiconV2\`，內容只有 manifest、簽章與 mani
 | `user_phrase_prior` | 使用者加詞的先驗分數 | 執行時取第 99 百分位 |
 | `max_phrase_syllables` | 組詞最長音節數（整數） | `Graph.h`、補全查詢、前綴上限三處 |
 | `backoff_weight` | 全域 backoff 權重的 log10（λ），使用者加詞讀取時代入 | 無（V1 存在每一列） |
+| `char_pair_weight` | `chars.ckc` 分數的權重；0 表示不用 | 無（新增） |
+| `char_pair_unseen` | `chars.ckc` 沒有的字對所用的分數 | 無（新增） |
+| `trigram_weight` | `trigrams.ckt` 加分的權重；0 表示不用 | 無（新增） |
 
 `user_phrase_prior` 改由建置端算好寫入，引擎不再於執行時掃描 unigram 表。
 
 允許範圍：`phrase_length_bonus` 0 到 3、`learned_bigram_score` -3 到 0、
 `unigram_promotion` 0 到 1、`user_phrase_prior` -8 到 -2、`backoff_weight` -3 到 0、
+`char_pair_weight` 0 到 1（預設 0）、`char_pair_unseen` -3 到 0（預設 -1.5）、
+`trigram_weight` 0 到 2（預設 0）、
 `max_phrase_syllables` 4 到 12 的整數（預設 8，與 V1 相同）
 （`MJSRLexiconParameters.h`）。引擎以 `parameters` 表是否存在判定 V2。
 `max_phrase_syllables` 同時決定組詞圖的最長詞、補全查詢的最長詞，
@@ -558,7 +581,7 @@ Windows 在 `{app}\<版本>\LexiconV2\`，內容只有 manifest、簽章與 mani
 ```text
 檔頭（64 bytes）
    0  magic              4 bytes   "CKB2"
-   4  format             u32       1
+   4  format             u32       2（format 3 套件）；1（format 2 套件），引擎兩種都讀
    8  pairing_id         16 bytes
   24  entry_count        u32       N
   28  row_count          u32       R
@@ -574,16 +597,19 @@ Windows 在 `{app}\<版本>\LexiconV2\`，內容只有 manifest、簽章與 mani
 詞條字串區        每個詞條為 qstring、0x00、文字、0x00
 （補 0 對齊到 4 位元組）
 列位移            u32 × (N+1)   前詞條 i 的列是 [列位移[i], 列位移[i+1])
-列                u32 × R       高 24 位元為後詞條編號，低 8 位元為量化分數
+列                u32 × R       format 2：高 20 位元為後詞條編號，低 12 位元為量化分數
+                                format 1：高 24 位元為後詞條編號，低 8 位元為量化分數
 ```
 
 各區段依上列順序緊接排列，只有字串區之後有對齊填補，
 所以給定 N、R 與字串區長度時只有一種合法排列。檔案最大 4 GB。
 
 1. 每個前詞條的列依後詞條編號遞增排列。
-2. 分數還原為 `score_min + q × (score_max − score_min) / 255`。
-   建置端先把分數截到 `[score_min, score_max]` 再量化。
-3. 詞條數上限為 2^24，列數上限為 2^32 − 1。
+2. 分數還原為 `score_min + q × (score_max − score_min) / L`，format 2 的 L 為 4095，
+   format 1 為 255。建置端先把分數截到 `[score_min, score_max]` 再量化。
+   format 1 的一格約 0.047，兩條路徑只要真實分數差不到約 0.05 就可能變成同分，
+   由浮點捨入決定勝者；同一份詞庫在 6 組 gold 上，format 2 比 format 1 多對 32 句。
+3. 詞條數上限為 2^20（format 1 為 2^24），列數上限為 2^32 − 1。
 4. 每個區段的起點對齊到 4 位元組，區段之間以 0 填補。
 5. 排序一律是位元組順序，與 SQLite 的 collation 無關；編號由建置端決定並寫入本檔，
    引擎不自行從資料庫推算。
@@ -626,11 +652,94 @@ V1 的 `findBigrams` 收到的是已經接成「前讀音 空白 後讀音」的
 | 項目 | 結果 |
 |---|---|
 | 檔案大小 | 69.6 MB（同樣資料在 SQLite 為 973 MB） |
-| 8 位元量化 | 正確率與未量化相同 |
+| 8 位元量化 | 正確率與未量化相同（後來 2,594 萬列的詞庫在 6 組 gold 上少 32 句，改為 12 位元） |
 | 6 位元量化 | LINE d1 下降 0.24 點，不採用 |
 | 查詢 | 每次約 0.26 微秒，與 SQLite 比對 4,004 個鍵 0 筆不一致 |
 
 差值變長編碼可把列區段再縮約四成，第一版不做；需要時提高檔頭 `format`。
+
+## `chars.ckc` 與 `trigrams.ckt`
+
+format 3 套件的兩個情境檔。和 `bigrams.ckb` 一樣唯讀、以 mmap 使用、全部 little-endian，
+檔頭帶同一個 `pairing_id`；安裝前以 `verify()` 完整檢查並比對配對，
+引擎載入時只檢查檔頭。任一檔不存在、損毀或不配對時，引擎就不用那一檔，
+選字退回只有 unigram 與 bigram 的算法；它們不是載入詞庫的必要條件。
+已安裝套件少了這兩檔時，引擎照樣載入它；安裝者則把它視為損壞，下次更新重新下載。
+
+走字時兩者加在 bigram 分數之上（`Node::scoredCandidates`、`Graph::fastWalkMemoized`）：
+
+1. 字對：某個詞接在前一個詞後面、而這一步的分數**不是**來自已存的 bigram 時，
+   加上 `char_pair_weight ×`（前詞最後一字、此詞第一字）的分數；
+   字對不在檔內時用 `char_pair_unseen`。分數來自已存 bigram 的邊不加，
+   因為字對只是用來補沒有詞 bigram 的地方。帶有使用者修正、學習選字的節點不加。
+   句首 `!` 與句尾 `$` 也是一般的字，表裡沒有它們，所以這兩種邊拿到的是
+   `char_pair_unseen`；這是量測時的行為，保留不改。
+2. trigram：詞 t 前面兩個詞是 (q, p) 時，加上 `trigram_weight × bonus(q, p, t)`。
+   走字的記憶化狀態原本是（位置、前一個詞），只有當 (前一個詞, 此詞) 是某個
+   trigram 的前綴時，才把前一個詞帶進下一步的狀態，所以狀態數接近原本的大小。
+
+建置端以文字計分：字對以 Unicode 碼位為鍵，trigram 以詞的文字為鍵（不含讀音）。
+
+```text
+chars.ckc 檔頭（64 bytes）
+   0  magic              4 bytes   "CKC1"
+   4  format             u32       1
+   8  pairing_id         16 bytes
+  24  pair_count         u32       N
+  28  score_min          f32       目前 -3.0
+  32  score_max          f32       目前 3.0
+  36  file_size          u32       64 + 9N
+  40  保留，填 0
+鍵                u64 × N   (第一字碼位 << 32) | 第二字碼位，嚴格遞增
+分數              u8 × N    量化方式同 bigrams.ckb
+```
+
+```text
+trigrams.ckt 檔頭（64 bytes）
+   0  magic              4 bytes   "CKT1"
+   4  format             u32       1
+   8  pairing_id         16 bytes
+  24  word_count         u32       W（上限 2^24）
+  28  prefix_count       u32       P
+  32  row_count          u32       R
+  36  score_min          f32       目前 -2.0
+  40  score_max          f32       目前 2.0
+  44  strings_length     u32
+  48  file_size          u32
+  52  保留，填 0
+詞位移            u32 × (W+1)   相對於詞字串區起點
+詞字串區          每個詞為文字、0x00，依位元組順序嚴格遞增
+（補 0 對齊到 4 位元組）
+前綴起點          u32 × (W+1)   q 的前綴是 [前綴起點[q], 前綴起點[q+1])
+前綴的 p          u32 × P       同一個 q 內嚴格遞增
+列起點            u32 × (P+1)   前綴 i 的列是 [列起點[i], 列起點[i+1])
+列                u32 × R       高 24 位元為 t，低 8 位元為量化分數；同一前綴內 t 嚴格遞增
+```
+
+各區段依上列順序緊接排列，只有字串區之後有對齊填補，所以由檔頭的計數就能算出唯一合法排列。
+
+參考寫入器是 `ContextStoreWriter.h`，由 TSV 轉檔與檢查的工具是 `ContextStoreTool`。
+
+量測（2026-12-14，dev 一半的金標集，fold2 詞庫，權重 0.15 / -1.5 / 0.75）：
+
+| 項目 | 結果 |
+|---|---|
+| 檔案大小 | `chars.ckc` 27.9 MB（310 萬字對）、`trigrams.ckt` 26.9 MB（297 萬條） |
+| 與未量化的實驗版相比 | 差 5 句；把實驗版的表先量化到同樣刻度後完全相同 |
+| 正確率（相對 fold2） | 修好 263、改壞 88；chat +53、news +54、PK +13、judicial +55 |
+| 權重開著但沒有這兩檔 | 與 fold2 相同（0 修好、0 改壞），所以 format 2 套件不受新參數影響 |
+| 學習重播（LINE d1 兩輪） | 手動選字 1090 → 1052、226 → 223 |
+
+每鍵成本（`chiakey_keystroke_bench`，LINE d1 5,972 句、12.4 萬鍵，M 系列 Mac）：
+
+| 套件 | 平均 | p95 | p99 | resident |
+|---|---|---|---|---|
+| format 2 | 0.090 ms | 0.43 ms | 0.63 ms | 101 MB |
+| 只開字對 | 0.103 ms | 0.50 ms | 0.74 ms | 128 MB |
+| 只開 trigram | 0.114 ms | 0.57 ms | 0.86 ms | 126 MB |
+| 兩者都開 | 0.131 ms | 0.65 ms | 0.98 ms | 150 MB |
+
+多出的 resident 是兩檔被讀到的頁面，屬於檔案對應、可由系統收回；private 記憶體不變（約 9.5 MB）。
 
 ## 建置（草案）
 

@@ -114,13 +114,20 @@ target_link_libraries(ChiaKeyTsf PRIVATE chiakey_tsf_engine comctl32 gdi32 msimg
                                          uuid uxtheme)
 set_target_properties(ChiaKeyTsf PROPERTIES PREFIX "")
 
-# the package's lexicon.db, with bigrams.ckb beside it: the DLL's bundled lexicon
+# the package's lexicon.db, with bigrams.ckb beside it: the DLL's bundled lexicon;
+# a format 3 package also has its context stores there
 get_filename_component(CHIAKEY_LEXICON_PACKAGE "${CHIAKEY_LEXICON_DATABASE}" DIRECTORY)
 if(EXISTS "${CHIAKEY_LEXICON_DATABASE}" AND EXISTS "${CHIAKEY_LEXICON_PACKAGE}/bigrams.ckb")
+    set(CHIAKEY_LEXICON_PACKAGE_FILES "${CHIAKEY_LEXICON_DATABASE}" "${CHIAKEY_LEXICON_PACKAGE}/bigrams.ckb")
+    foreach(store chars.ckc trigrams.ckt)
+        if(EXISTS "${CHIAKEY_LEXICON_PACKAGE}/${store}")
+            list(APPEND CHIAKEY_LEXICON_PACKAGE_FILES "${CHIAKEY_LEXICON_PACKAGE}/${store}")
+        endif()
+    endforeach()
     add_custom_command(TARGET ChiaKeyTsf POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:ChiaKeyTsf>/LexiconV2"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${CHIAKEY_LEXICON_DATABASE}" "${CHIAKEY_LEXICON_PACKAGE}/bigrams.ckb"
+                ${CHIAKEY_LEXICON_PACKAGE_FILES}
                 "$<TARGET_FILE_DIR:ChiaKeyTsf>/LexiconV2"
         VERBATIM)
 else()

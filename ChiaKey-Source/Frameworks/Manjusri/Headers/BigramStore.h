@@ -11,17 +11,7 @@
 #include <string>
 #include <vector>
 
-#if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
+#include "MappedFile.h"
 
 namespace Manjusri {
 
@@ -29,10 +19,17 @@ class BigramStore {
  public:
   enum {
     c_headerSize = 64,
-    c_formatVersion = 1,
-    c_pairingIDSize = 16,
-    c_maxEntryCount = 1 << 24
+    // format 1 packs a row as 24-bit entry and 8-bit score, format 2 as 20 and
+    // 12: an 8-bit step of 0.047 tied paths that differ by up to 0.05
+    c_formatVersion = 2,
+    c_scoreBits = 12,
+    c_maxEntryCount = 1 << (32 - c_scoreBits),
+    c_pairingIDSize = 16
   };
+
+  static int ScoreBitsForFormat(uint32_t format) {
+    return format == 1 ? 8 : format == 2 ? 12 : 0;
+  }
 
   struct Row {
     std::string previous;
@@ -47,17 +44,12 @@ class BigramStore {
         m_rowCount(0),
         m_scoreMin(0),
         m_scoreStep(0),
+        m_scoreBits(0),
         m_entryOffsets(0),
         m_strings(0),
         m_stringsLength(0),
         m_rowOffsets(0),
-        m_rows(0)
-#if defined(_WIN32)
-        ,
-        m_file(INVALID_HANDLE_VALUE),
-        m_mapping(0)
-#endif
-  {
+        m_rows(0) {
     memset(m_pairingID, 0, sizeof(m_pairingID));
   }
 
@@ -67,7 +59,9 @@ class BigramStore {
   // file. lookup() is bounds-safe on its own; verify() is the full check.
   bool open(const std::string& path, std::string* error = 0) {
     close();
-    if (!mapFile(path, error)) return false;
+    if (!m_file.open(path, error)) return false;
+    m_data = m_file.data();
+    m_size = m_file.size();
     if (!parseHeader(error)) {
       close();
       return false;
@@ -76,15 +70,7 @@ class BigramStore {
   }
 
   void close() {
-#if defined(_WIN32)
-    if (m_data) UnmapViewOfFile(m_data);
-    if (m_mapping) CloseHandle(m_mapping);
-    if (m_file != INVALID_HANDLE_VALUE) CloseHandle(m_file);
-    m_mapping = 0;
-    m_file = INVALID_HANDLE_VALUE;
-#else
-    if (m_data) munmap(const_cast<uint8_t*>(m_data), m_size);
-#endif
+    m_file.close();
     m_data = 0;
     m_size = 0;
     m_entryCount = 0;
@@ -117,7 +103,7 @@ class BigramStore {
       if (lo >= hi) continue;
 
       const uint32_t rowEnd = hi;
-      const uint32_t key = currentBegin << 8;
+      const uint32_t key = currentBegin << m_scoreBits;
       while (lo < hi) {
         const uint32_t mid = lo + (hi - lo) / 2;
         if (u32(m_rows, mid) < key)
@@ -128,7 +114,7 @@ class BigramStore {
 
       for (uint32_t r = lo; r < rowEnd; ++r) {
         const uint32_t packed = u32(m_rows, r);
-        const uint32_t current = packed >> 8;
+        const uint32_t current = packed >> m_scoreBits;
         if (current >= currentEnd) break;
         // only reachable in a file that is not sorted, which verify() rejects
         if (current < currentBegin) continue;
@@ -136,7 +122,8 @@ class BigramStore {
         Row row;
         row.previous = entryText(p);
         row.current = entryText(current);
-        row.score = m_scoreMin + m_scoreStep * (double)(packed & 0xff);
+        row.score = m_scoreMin +
+                    m_scoreStep * (double)(packed & ((1u << m_scoreBits) - 1));
         out.push_back(row);
       }
     }
@@ -179,10 +166,11 @@ class BigramStore {
       if (offset > m_rowCount || offset < previousRowOffset)
         return fail(error, "row offsets are not monotonic");
       for (uint32_t r = previousRowOffset; i > 0 && r < offset; ++r) {
-        const uint32_t current = u32(m_rows, r) >> 8;
+        const uint32_t current = u32(m_rows, r) >> m_scoreBits;
         if (current >= m_entryCount)
           return fail(error, "row names an entry that does not exist");
-        if (r > previousRowOffset && (u32(m_rows, r - 1) >> 8) >= current)
+        if (r > previousRowOffset &&
+            (u32(m_rows, r - 1) >> m_scoreBits) >= current)
           return fail(error, "rows are not strictly sorted");
       }
       previousRowOffset = offset;
@@ -226,8 +214,8 @@ class BigramStore {
   bool parseHeader(std::string* error) {
     if (m_size < c_headerSize) return fail(error, "file is too small");
     if (memcmp(m_data, "CKB2", 4)) return fail(error, "bad magic");
-    if (u32(m_data, 1) != c_formatVersion)
-      return fail(error, "unsupported format version");
+    const int scoreBits = ScoreBitsForFormat(u32(m_data, 1));
+    if (!scoreBits) return fail(error, "unsupported format version");
 
     memcpy(m_pairingID, m_data + 8, c_pairingIDSize);
     const uint64_t entryCount = u32(m_data, 6);
@@ -241,7 +229,8 @@ class BigramStore {
     const uint64_t rowsAt = u32(m_data, 14);
     const uint64_t fileSize = u32(m_data, 15);
 
-    if (entryCount > c_maxEntryCount) return fail(error, "too many entries");
+    if (entryCount > (1ull << (32 - scoreBits)))
+      return fail(error, "too many entries");
     if (!std::isfinite(scoreMin) || !std::isfinite(scoreMax) ||
         !(scoreMin < scoreMax))
       return fail(error, "bad score range");
@@ -261,7 +250,9 @@ class BigramStore {
     m_entryCount = (uint32_t)entryCount;
     m_rowCount = (uint32_t)rowCount;
     m_scoreMin = scoreMin;
-    m_scoreStep = ((double)scoreMax - (double)scoreMin) / 255.0;
+    m_scoreBits = scoreBits;
+    m_scoreStep = ((double)scoreMax - (double)scoreMin) /
+                  (double)((1u << scoreBits) - 1);
     m_entryOffsets = m_data + entryOffsetsAt;
     m_strings = m_data + stringsAt;
     m_stringsLength = (uint32_t)stringsLength;
@@ -309,78 +300,20 @@ class BigramStore {
     end = lo;
   }
 
-#if defined(_WIN32)
-  bool mapFile(const std::string& path, std::string* error) {
-    const int length =
-        MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, 0, 0);
-    if (length <= 0) return fail(error, "bad path");
-    std::vector<wchar_t> wide((size_t)length);
-    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, &wide[0], length);
-
-    // FILE_SHARE_DELETE so an installer can retire the package while a host
-    // still has it mapped.
-    m_file = CreateFileW(&wide[0], GENERIC_READ,
-                         FILE_SHARE_READ | FILE_SHARE_DELETE, 0, OPEN_EXISTING,
-                         FILE_ATTRIBUTE_NORMAL, 0);
-    if (m_file == INVALID_HANDLE_VALUE) return fail(error, "cannot open file");
-
-    LARGE_INTEGER size;
-    if (!GetFileSizeEx(m_file, &size) || size.QuadPart <= 0 ||
-        size.QuadPart > 0xffffffffLL)
-      return closeAfterFailure(error, "bad file size");
-
-    m_mapping = CreateFileMappingW(m_file, 0, PAGE_READONLY, 0, 0, 0);
-    if (!m_mapping) return closeAfterFailure(error, "cannot map file");
-    m_data = static_cast<const uint8_t*>(
-        MapViewOfFile(m_mapping, FILE_MAP_READ, 0, 0, 0));
-    if (!m_data) return closeAfterFailure(error, "cannot map file");
-    m_size = (size_t)size.QuadPart;
-    return true;
-  }
-
-  bool closeAfterFailure(std::string* error, const char* message) {
-    close();
-    return fail(error, message);
-  }
-#else
-  bool mapFile(const std::string& path, std::string* error) {
-    const int fd = ::open(path.c_str(), O_RDONLY);
-    if (fd < 0) return fail(error, "cannot open file");
-
-    struct stat info;
-    if (fstat(fd, &info) || info.st_size <= 0 ||
-        (uint64_t)info.st_size > 0xffffffffULL) {
-      ::close(fd);
-      return fail(error, "bad file size");
-    }
-
-    void* mapped =
-        mmap(0, (size_t)info.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
-    ::close(fd);
-    if (mapped == MAP_FAILED) return fail(error, "cannot map file");
-
-    m_data = static_cast<const uint8_t*>(mapped);
-    m_size = (size_t)info.st_size;
-    return true;
-  }
-#endif
-
   const uint8_t* m_data;
   size_t m_size;
   uint32_t m_entryCount;
   uint32_t m_rowCount;
   double m_scoreMin;
   double m_scoreStep;
+  int m_scoreBits;
   const uint8_t* m_entryOffsets;
   const uint8_t* m_strings;
   uint32_t m_stringsLength;
   const uint8_t* m_rowOffsets;
   const uint8_t* m_rows;
   uint8_t m_pairingID[c_pairingIDSize];
-#if defined(_WIN32)
-  HANDLE m_file;
-  HANDLE m_mapping;
-#endif
+  MappedFile m_file;
 
  private:
   BigramStore(const BigramStore&);

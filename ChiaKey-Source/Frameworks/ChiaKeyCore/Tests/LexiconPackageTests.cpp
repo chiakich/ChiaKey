@@ -27,6 +27,7 @@
 
 #include "BigramStore.h"
 #include "BigramStoreWriter.h"
+#include "ContextStoreWriter.h"
 #include "ChiaKeyCore/LexiconDownload.h"
 #include "LexiconPackageInternal.h"
 
@@ -190,6 +191,9 @@ struct PackageSpec {
   string schemaVersion = "2";
   string pairingInDatabase = Hex(c_pairing);
   string extraSQL;
+  // 3 adds chars.ckc and trigrams.ckt, written with contextPairing
+  int format = 2;
+  string contextPairing = c_pairing;
   // runs on the data files before the manifest records their hashes
   std::function<void(const fs::path&)> beforeManifest;
   // runs after everything is written and signed
@@ -229,12 +233,36 @@ static void WriteStore(const fs::path& path) {
   CHECK(writer.write(path.u8string(), c_pairing, &error));
 }
 
+static void WriteContextStores(const fs::path& directory,
+                               const string& pairing) {
+  Manjusri::CharPairStoreWriter chars;
+  CHECK(chars.add("甲", "乙", 1.0));
+  Manjusri::TrigramStoreWriter trigrams;
+  CHECK(trigrams.add("甲", "乙", "丙", 0.5));
+  string error;
+  CHECK(chars.write((directory / "chars.ckc").u8string(), pairing, &error));
+  CHECK(trigrams.write((directory / "trigrams.ckt").u8string(), pairing, &error));
+}
+
+static string FileEntry(const fs::path& directory, const char* role,
+                        const char* name) {
+  const string bytes = ReadAll(directory / name);
+  return string("    {\"role\": \"") + role + "\", \"name\": \"" + name +
+         "\", \"size\": " + std::to_string(bytes.size()) +
+         ", \"sha256\": \"" + SHA256Hex(bytes) + "\"}";
+}
+
 static string ManifestText(const fs::path& directory, const string& version,
-                           const string& keyID) {
+                           const string& keyID, int format = 2) {
   const string database = ReadAll(directory / "lexicon.db");
   const string store = ReadAll(directory / "bigrams.ckb");
+  const string contextStores =
+      format >= 3 ? ",\n" + FileEntry(directory, "char-pair-store", "chars.ckc") +
+                        ",\n" +
+                        FileEntry(directory, "trigram-store", "trigrams.ckt")
+                  : string();
   return "{\n"
-         "  \"format\": 2,\n"
+         "  \"format\": " + std::to_string(format) + ",\n"
          "  \"version\": \"" + version + "\",\n"
          "  \"published_at\": \"2027-01-12T03:00:00Z\",\n"
          "  \"key_id\": \"" + keyID + "\",\n"
@@ -244,7 +272,7 @@ static string ManifestText(const fs::path& directory, const string& version,
          SHA256Hex(database) + "\"},\n"
          "    {\"role\": \"bigram-store\", \"name\": \"bigrams.ckb\", \"size\": " +
          std::to_string(store.size()) + ", \"sha256\": \"" +
-         SHA256Hex(store) + "\"}\n"
+         SHA256Hex(store) + "\"}" + contextStores + "\n"
          "  ],\n"
          "  \"probes\": [\n"
          "    {\"layout\": \"Standard\", \"keys\": \"su3cl3\", \"expect\": \"你好\"}\n"
@@ -257,8 +285,10 @@ static string BuildPackage(const fs::path& directory, const PackageSpec& spec) {
   fs::create_directories(directory);
   WriteDatabase(directory / "lexicon.db", spec);
   WriteStore(directory / "bigrams.ckb");
+  if (spec.format >= 3) WriteContextStores(directory, spec.contextPairing);
   if (spec.beforeManifest) spec.beforeManifest(directory);
-  string manifest = ManifestText(directory, spec.version, spec.key.id);
+  string manifest =
+      ManifestText(directory, spec.version, spec.key.id, spec.format);
   if (spec.editManifest) manifest = spec.editManifest(manifest);
   WriteAll(directory / kManifestName, manifest);
   WriteAll(directory / kSignatureName,
@@ -272,6 +302,8 @@ struct Store {
   TrustStore trust;
   FakeProbes probes;
   std::int64_t now = c_published + 10 * c_day;
+  // what the tests before format 3 were written for
+  vector<int> formats = vector<int>(1, 2);
 
   explicit Store(const fs::path& path) : root(path) {
     RemoveAll(root);
@@ -291,6 +323,7 @@ struct Store {
     options.verifySignature = &FakeCheck;
     options.probes = &probes;
     options.now = now;
+    options.supportedFormats = formats;
     return options;
   }
 
@@ -305,7 +338,7 @@ struct Store {
                         bool dev = false) {
     std::unique_ptr<Installer> installer = acquire();
     if (!installer) return InstallStatus::Failed;
-    const string staging = installer->createStagingDirectory(2);
+    const string staging = installer->createStagingDirectory(spec.format);
     lastStaging = fs::u8path(staging);
     BuildPackage(lastStaging, spec);
     string detail;
@@ -315,7 +348,9 @@ struct Store {
     return status;
   }
 
-  fs::path formatDirectory() const { return root / "f2"; }
+  fs::path formatDirectory(int format = 2) const {
+    return root / ("f" + std::to_string(format));
+  }
   string current() const { return ReadAll(formatDirectory() / "current.json"); }
   string highWater() const {
     return ReadAll(formatDirectory() / "high-water.json");
@@ -332,7 +367,7 @@ struct Store {
   }
 
   std::unique_ptr<ActivePackage> open(string* error = 0) const {
-    return ActivePackage::Open(root.u8string(), SupportedFormats(), error);
+    return ActivePackage::Open(root.u8string(), formats, error);
   }
 
   fs::path lastStaging;
@@ -704,7 +739,7 @@ static void TestInstall(const fs::path& base) {
     CHECK(fs::exists(fs::u8path(mine)));
     CHECK(store.packages().size() == 1);
     CHECK(store.open());
-    CHECK(installer->createStagingDirectory(3, &error).empty());
+    CHECK(installer->createStagingDirectory(4, &error).empty());
 
     // one handed out by an earlier installer is not this one's either
     CHECK(installer->install(store.lastStaging.u8string(), &error) ==
@@ -1313,6 +1348,19 @@ static void TestDevPackages(const fs::path& base) {
     CHECK(installer->checkManifest(release, Sign(c_keyA, release), replace) ==
           ManifestDecision::Install);
   }
+  // nor does a newer format take over from it
+  {
+    PackageSpec three = Version("2027.01.1");
+    three.format = 3;
+    const string newer = BuildPackage(base / "dev-scratch-f3", three);
+    store.formats = SupportedFormats();
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(installer->checkManifest(newer, Sign(c_keyA, newer), policy) ==
+          ManifestDecision::NotNewer);
+    CHECK(installer->checkManifest(newer, Sign(c_keyA, newer), replace) ==
+          ManifestDecision::Install);
+    store.formats = vector<int>(1, 2);
+  }
 
   // once a release is current, the dev build stays until its owner removes it
   CHECK(store.install(Version("2027.01.1")) == InstallStatus::Installed);
@@ -1380,6 +1428,115 @@ static void TestFormatDirectories(const fs::path& base) {
 
   CHECK(ReadAll(store.formatDirectory() / "last-used") ==
         std::to_string(store.now) + "\n");
+}
+
+// Format 3 carries the context stores: exactly four roles, verified and
+// paired at install, and once it is live the format 2 package is outgrown.
+static void TestFormat3(const fs::path& base) {
+  Store store(base / "format3");
+  store.formats = SupportedFormats();
+  string error;
+  PackageSpec three = Version("2027.01.3");
+  three.format = 3;
+
+  BuildPackage(base / "format3-manifest", three);
+  const string good = ReadAll(base / "format3-manifest" / kManifestName);
+  Manifest manifest;
+  CHECK(ParseManifest(good, ManifestOrigin::Remote, SupportedFormats(),
+                      &manifest, &error));
+  CHECK(manifest.format == 3 && manifest.files.size() == 4);
+  CHECK(manifest.fileForRole(kRoleCharPairStore)->name == "chars.ckc");
+  CHECK(manifest.fileForRole(kRoleTrigramStore)->name == "trigrams.ckt");
+  // format 2 has no such roles, and format 3 needs both
+  CHECK(!ParseManifest(Replaced(good, "\"format\": 3", "\"format\": 2"),
+                       ManifestOrigin::Remote, SupportedFormats(), &manifest,
+                       &error) &&
+        Contains(error, "unknown role"));
+  CHECK(!ParseManifest(Replaced(good, "\"trigram-store\"", "\"char-pair-store\""),
+                       ManifestOrigin::Remote, SupportedFormats(), &manifest,
+                       &error));
+  CHECK(!ParseManifest(Replaced(good, "\"name\": \"chars.ckc\"",
+                                "\"name\": \"chars.bin\""),
+                       ManifestOrigin::Remote, SupportedFormats(), &manifest,
+                       &error) &&
+        Contains(error, "must be named chars.ckc"));
+
+  // built for another lexicon
+  PackageSpec mismatched = three;
+  mismatched.contextPairing = "fedcba9876543210";
+  CHECK(store.install(mismatched, &error) == InstallStatus::Rejected);
+  CHECK(Contains(error, "pairing_id differs between bigrams.ckb and chars.ckc"));
+
+  // damaged: the last trigram names a word past the word table
+  PackageSpec damaged = three;
+  damaged.beforeManifest = [](const fs::path& directory) {
+    string bytes = ReadAll(directory / "trigrams.ckt");
+    const uint32_t beyond = 77u << 8;
+    memcpy(&bytes[bytes.size() - 4], &beyond, 4);
+    WriteAll(directory / "trigrams.ckt", bytes);
+  };
+  CHECK(store.install(damaged, &error) == InstallStatus::Rejected);
+  CHECK(Contains(error, "trigrams.ckt"));
+
+  CHECK(store.install(Version("2027.01.2")) == InstallStatus::Installed);
+  CHECK(store.install(three, &error) == InstallStatus::Installed);
+  {
+    std::unique_ptr<ActivePackage> active = store.open(&error);
+    CHECK(active && active->manifest().format == 3);
+    if (active) {
+      CHECK(fs::exists(fs::u8path(active->pathForRole(kRoleCharPairStore))));
+      CHECK(fs::exists(fs::u8path(active->pathForRole(kRoleTrigramStore))));
+    }
+  }
+
+  const auto clean = [&store]() {
+    std::unique_ptr<Installer> installer = store.acquire();
+    installer->cleanup(0);
+  };
+  clean();
+  CHECK(fs::exists(store.formatDirectory(2) / "current.json"));
+  // a cleanup in between must not count as a use of format 2
+  store.now += 20 * c_day;
+  clean();
+  CHECK(fs::exists(store.formatDirectory(2) / "current.json"));
+  // installing into the outgrown format is a use: the package it just
+  // reported installed is not cleaned up on the format's old date
+  store.now += 11 * c_day;
+  CHECK(store.install(Version("2027.01.4"), &error) == InstallStatus::Installed);
+  CHECK(fs::exists(store.formatDirectory(2) / "current.json"));
+  store.now += 31 * c_day;
+  clean();
+  CHECK(!fs::exists(store.formatDirectory(2)));
+  CHECK(fs::exists(store.formatDirectory(3) / "current.json"));
+  CHECK(store.open());
+
+  // the app's format 2 bundle does not bring the old format back
+  const fs::path bundle = base / "format3-bundle";
+  BuildPackage(bundle, Version("2027.02.1"));
+  string log;
+  CHECK(InstallBundledPackage(store.options(), bundle.u8string(), true, &log) ==
+        UpdateResult::UpToDate);
+  CHECK(!fs::exists(store.formatDirectory(2) / "current.json"));
+
+  // an engine loads without a context store; the installer still sees damage
+  fs::path chars;
+  {
+    std::unique_ptr<ActivePackage> active = store.open(&error);
+    CHECK(active);
+    if (active) chars = fs::u8path(active->pathForRole(kRoleCharPairStore));
+  }
+  {
+    // installed files are read-only, which Windows will not delete
+    std::error_code ec;
+    fs::permissions(chars, fs::perms::owner_write, fs::perm_options::add, ec);
+    CHECK(fs::remove(chars, ec) && !ec);
+  }
+  {
+    std::unique_ptr<ActivePackage> active = store.open(&error);
+    CHECK(active && active->manifest().format == 3);
+    std::unique_ptr<Installer> installer = store.acquire();
+    CHECK(installer->installedVersion().empty());
+  }
 }
 
 static void TestRandomDamage(const fs::path& base) {
@@ -1492,37 +1649,44 @@ static const char* const c_release = "https://github.test/download/";
 static const char* const c_cdn = "https://cdn.test/lexicon-v2/";
 
 struct Published {
+  int format = 2;
   string manifest;
   string signature;
-  string database;
-  string store;
+  // data files by name
+  std::map<string, string> files;
 };
 
 static Published Publish(const fs::path& directory, const PackageSpec& spec) {
   Published release;
+  release.format = spec.format;
   release.manifest = BuildPackage(directory, spec);
   release.signature = ReadAll(directory / kSignatureName);
-  release.database = ReadAll(directory / "lexicon.db");
-  release.store = ReadAll(directory / "bigrams.ckb");
+  vector<const char*> names = {"lexicon.db", "bigrams.ckb"};
+  if (spec.format >= 3) {
+    names.push_back("chars.ckc");
+    names.push_back("trigrams.ckt");
+  }
+  for (const char* name : names) release.files[name] = ReadAll(directory / name);
   return release;
 }
 
 // Puts a release where the contract says each source keeps it.
 static void Serve(FakeFetcher* fetcher, const string& version,
                   const Published& release, bool github, bool cdn) {
+  const string tag = "f" + std::to_string(release.format);
   if (github) {
-    fetcher->files[string(c_github) + "manifest-f2.json"] = release.manifest;
-    fetcher->files[string(c_github) + "manifest-f2.json.sig"] = release.signature;
-    fetcher->files[c_release + version + "/lexicon.db"] = release.database;
-    fetcher->files[c_release + version + "/bigrams.ckb"] = release.store;
+    const string pointer = string(c_github) + "manifest-" + tag + ".json";
+    fetcher->files[pointer] = release.manifest;
+    fetcher->files[pointer + ".sig"] = release.signature;
+    for (const auto& file : release.files)
+      fetcher->files[c_release + version + "/" + file.first] = file.second;
   }
   if (cdn) {
-    fetcher->files[string(c_cdn) + "f2/manifest.json"] = release.manifest;
-    fetcher->files[string(c_cdn) + "f2/manifest.json.sig"] = release.signature;
-    fetcher->files[c_cdn + string("f2/") + version + "/lexicon.db"] =
-        release.database;
-    fetcher->files[c_cdn + string("f2/") + version + "/bigrams.ckb"] =
-        release.store;
+    const string folder = string(c_cdn) + tag + "/";
+    fetcher->files[folder + "manifest.json"] = release.manifest;
+    fetcher->files[folder + "manifest.json.sig"] = release.signature;
+    for (const auto& file : release.files)
+      fetcher->files[folder + version + "/" + file.first] = file.second;
   }
 }
 
@@ -1555,6 +1719,9 @@ static void TestDownload(const fs::path& base) {
   Store store(base / "download");
   const fs::path remote = base / "download-remote";
   FakeFetcher fetcher;
+  const string root = store.root.u8string();
+  CHECK(LatestKnownVersion(root, "2027.01.1").empty());
+  CHECK(LastCheckTime(root) == 0);
 
   // nothing installed: a day-old release is taken at once
   const Published first = Publish(remote / "a", Version("2027.01.3"));
@@ -1586,6 +1753,17 @@ static void TestDownload(const fs::path& base) {
   report = RunUpdate(&store, &fetcher);
   CHECK(report.result == UpdateResult::TooRecent);
   CHECK(!fetcher.asked(c_release));
+  CHECK(LatestKnownVersion(root, "2027.01.3") == "2027.01.10");
+  CHECK(LatestKnownVersion(root, "2027.01.11") == "2027.01.11");
+  CHECK(LatestKnownVersion(root, "dev") == "2027.01.10");
+  // a round no source answers keeps what the last one learned
+  FakeFetcher offline;
+  const std::int64_t checked = store.now;
+  CHECK(LastCheckTime(root) == checked);
+  store.now += c_day / 24;
+  CHECK(RunUpdate(&store, &offline).result == UpdateResult::Failed);
+  CHECK(LastCheckTime(root) == checked);
+  CHECK(LatestKnownVersion(root, "2027.01.3") == "2027.01.10");
   store.now = c_published + 10 * c_day;
 
   // the CDN's pointer is missing and its lexicon.db is damaged: GitHub
@@ -1632,14 +1810,14 @@ static void TestDownload(const fs::path& base) {
 
   // a short file is refused too
   fetcher.files[string(c_release) + "2027.01.11/bigrams.ckb"] =
-      third.store.substr(0, third.store.size() - 1);
+      third.files.at("bigrams.ckb").substr(0, third.files.at("bigrams.ckb").size() - 1);
   report = RunUpdate(&store, &fetcher);
   CHECK(report.result == UpdateResult::Failed);
   CHECK(Contains(report.log, "bytes"));
   CHECK(StagingIsEmpty(store));
 
   // with the file restored the same round installs
-  fetcher.files[string(c_release) + "2027.01.11/bigrams.ckb"] = third.store;
+  fetcher.files[string(c_release) + "2027.01.11/bigrams.ckb"] = third.files.at("bigrams.ckb");
   report = RunUpdate(&store, &fetcher);
   CHECK(report.result == UpdateResult::Installed);
   CHECK(report.manifestSource == "github");
@@ -1679,7 +1857,7 @@ static void TestDownload(const fs::path& base) {
   CHECK(report.result == UpdateResult::Installed);
   CHECK(report.notModified);
   CHECK(ReadAll(store.formatDirectory() / "packages" / store.packages()[0] /
-                "bigrams.ckb") == third.store);
+                "bigrams.ckb") == third.files.at("bigrams.ckb"));
   report = RunUpdate(&store, &fetcher);
   CHECK(report.result == UpdateResult::UpToDate);
   store.now = c_published + 10 * c_day;
@@ -1808,6 +1986,38 @@ static void TestDownloadFormats(const fs::path& base) {
   CHECK(fetcher.asked(string(c_cdn) + "f3/manifest.json"));
   CHECK(Contains(store.current(), "2027.01.3-"));
   CHECK(RunUpdate(&store, &fetcher, {2, 3}).result == UpdateResult::UpToDate);
+  // until format 3 is published, every round asks both of its sources first
+  CHECK(fetcher.requested ==
+        (vector<string>{string(c_cdn) + "f3/manifest.json",
+                        string(c_github) + "manifest-f3.json",
+                        string(c_cdn) + "f2/manifest.json"}));
+
+  // published: the newer format wins, all four files from the CDN
+  PackageSpec three = Version("2027.01.10");
+  three.format = 3;
+  const Published third =
+      Publish(base / "download-formats-remote3", three);
+  Serve(&fetcher, "2027.01.10", third, true, true);
+  store.formats = {2, 3};
+  store.now = c_published + 10 * c_day;
+  report = RunUpdate(&store, &fetcher, {2, 3});
+  CHECK(report.result == UpdateResult::Installed);
+  CHECK(report.version == "2027.01.10");
+  for (const char* name : {"lexicon.db", "bigrams.ckb", "chars.ckc", "trigrams.ckt"})
+    CHECK(fetcher.asked(string(c_cdn) + "f3/2027.01.10/" + name));
+  CHECK(!fetcher.asked(c_release));
+  CHECK(!fetcher.asked(string(c_cdn) + "f2/manifest.json"));
+  std::unique_ptr<ActivePackage> active = store.open();
+  CHECK(active && active->manifest().format == 3);
+  CHECK(fs::exists(store.formatDirectory(3) / "current.json"));
+  // and a build that only reads format 2 keeps its own package
+  store.formats = {2};
+  active = store.open();
+  CHECK(active && active->manifest().version == "2027.01.3");
+  store.formats = {2, 3};
+  CHECK(RunUpdate(&store, &fetcher, {2, 3}).result == UpdateResult::UpToDate);
+  CHECK(fetcher.requested ==
+        vector<string>{string(c_cdn) + "f3/manifest.json"});
 }
 
 // The package the app ships: installed when nothing usable is there or the
@@ -1975,6 +2185,7 @@ int main(int argc, char** argv) {
   TestCleanupWhileMapped(base, false);
   TestDevPackages(base);
   TestFormatDirectories(base);
+  TestFormat3(base);
   TestRandomDamage(base);
   TestDownload(base);
   TestDownloadConditional(base);
