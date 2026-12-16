@@ -540,24 +540,24 @@ static BOOL ChiaKeyV1BundlePresent(void) {
   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_BACKGROUND, 0), ^{
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     NSFileManager *fm = [NSFileManager defaultManager];
-    if ([fm fileExistsAtPath:lexicons]) {
-      if (ChiaKeyV1BundlePresent()) {
-        NSLog(@"ChiaKey: keeping the V1 lexicon; a 1.x ChiaKey is still here");
-      } else {
-        NSError *error = nil;
+    if (ChiaKeyV1BundlePresent()) {
+      NSLog(@"ChiaKey: keeping the V1 lexicon; a 1.x ChiaKey is still here");
+    } else {
+      NSError *error = nil;
+      if ([fm fileExistsAtPath:lexicons]) {
         if ([fm removeItemAtPath:lexicons error:&error])
           NSLog(@"ChiaKey: removed the V1 lexicon now that V2 types");
         else
           NSLog(@"ChiaKey: could not remove the V1 lexicon: %@", error);
       }
+      // the V1 updater's own state, now that nothing reads it
+      NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+      for (NSString *key in [NSArray
+               arrayWithObjects:@"ChiaKeyLexiconAutoUpdateLastCheck",
+                                @"ChiaKeyLexiconAutoUpdateLastResult",
+                                @"ChiaKeyLexiconAutoUpdateRetryAfter", nil])
+        [defaults removeObjectForKey:key];
     }
-    // the V1 updater's own state, now that nothing reads it
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    for (NSString *key in [NSArray
-             arrayWithObjects:@"ChiaKeyLexiconAutoUpdateLastCheck",
-                              @"ChiaKeyLexiconAutoUpdateLastResult",
-                              @"ChiaKeyLexiconAutoUpdateRetryAfter", nil])
-      [defaults removeObjectForKey:key];
     [pool drain];
   });
 }

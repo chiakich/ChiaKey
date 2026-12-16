@@ -39,6 +39,8 @@
 "You are now using the newest version." = "您現在使用的已經是最新版本";
 "You need not to update your software" = "您不需要更新軟體";
 "You need not to update your lexicon" = "您不需要更新詞庫";
+"A newer lexicon is waiting" = "有新版詞庫，但還不會安裝";
+"It was released less than three days ago and installs after that." = "新版詞庫發佈未滿三天，滿三天後才會安裝。";
 "No lexicon installed" = "尚未安裝外部詞庫";
 "Not checked yet" = "尚未檢查";
 "Unknown" = "未知";

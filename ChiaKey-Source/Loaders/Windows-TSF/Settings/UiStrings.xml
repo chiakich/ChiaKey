@@ -341,6 +341,10 @@ Version </en>
     <en>Up to date.</en>
   </string>
   <string>
+    <source>新版詞庫發佈未滿三天，滿三天後才會安裝。</source>
+    <en>The newer lexicon was released less than three days ago and installs after that.</en>
+  </string>
+  <string>
     <source>已經有同名的字表，要取代嗎？</source>
     <en>A table with this name already exists. Replace it?</en>
   </string>

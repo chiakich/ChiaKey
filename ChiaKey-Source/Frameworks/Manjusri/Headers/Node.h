@@ -49,6 +49,12 @@ class Node {
     return promotion;
   }
   static void SetUnigramPromotion(Score promotion);
+  // bumped by every setter of the scores above, so a walk that kept scores
+  // from an earlier one can tell they changed
+  static unsigned& ScoringGeneration() {
+    static unsigned generation = 0;
+    return generation;
+  }
 
  public:
   Node(const Location& location = Location(0, 0),
@@ -621,10 +627,12 @@ inline bool Node::isOverlapping(const Location& location) const {
 inline void Node::SetUNK(Score probability, Score backoff) {
   c_defaultUNKProbability = probability;
   c_defaultUNKBackoff = backoff;
+  ++ScoringGeneration();
 }
 
 inline void Node::SetUnigramPromotion(Score promotion) {
   UnigramPromotion() = promotion;
+  ++ScoringGeneration();
 }
 
 inline void Node::ApplyLexiconParameters(const LexiconParameters& parameters) {
@@ -635,6 +643,7 @@ inline void Node::ApplyLexiconParameters(const LexiconParameters& parameters) {
 
 inline void Node::SetPhraseLengthBonus(Score bonusPerExtraSyllable) {
   c_phraseLengthBonus = bonusPerExtraSyllable;
+  ++ScoringGeneration();
 }
 
 inline bool Node::unigramScore(const string& text, Score* score) const {

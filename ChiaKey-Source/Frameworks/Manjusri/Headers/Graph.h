@@ -7,7 +7,11 @@ file for terms.
 #ifndef Graph_h
 #define Graph_h
 
+#include <stdint.h>
+
+#include <deque>
 #include <tuple>
+#include <unordered_map>
 
 #include "Node.h"
 
@@ -239,12 +243,96 @@ class Graph {
                     const Location& location = Location(0, 0));
 
  protected:
-  // memoized core of fastWalk, keyed by (start position, text before previous,
-  // previous text); the first text is empty unless a trigram can still use it
-  typedef map<tuple<size_t, string, string>, FastPath> FastWalkMemo;
+  // fastWalk is a forward Viterbi over states (end position, text before
+  // previous, previous text), the first text empty unless a trigram can still
+  // use it. Each state keeps its best prefix score and a back-pointer; texts
+  // are interned. The states survive between walks, so after typing at the
+  // end only the columns the new reading reaches are scored again.
+  struct FastWalkKey {
+    size_t position;
+    uint32_t beforePrevious;
+    uint32_t previous;
+    bool operator==(const FastWalkKey& other) const {
+      return position == other.position &&
+             beforePrevious == other.beforePrevious &&
+             previous == other.previous;
+    }
+  };
+  struct FastWalkKeyHash {
+    size_t operator()(const FastWalkKey& key) const {
+      uint64_t h = (uint64_t)key.position * 0x9E3779B97F4A7C15ULL;
+      h ^= ((uint64_t)key.beforePrevious << 32 | key.previous) +
+           0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2);
+      return (size_t)(h ^ (h >> 29));
+    }
+  };
+  struct WalkStep {
+    FastWalkKey key;
+    double score;
+    // the step's own score, from which the path's suffix scores are rebuilt
+    double weight;
+    // the step before, -1 for the start
+    int32_t back;
+    // node index << 16 | candidate index where back expands; breaks ties the
+    // way the old backward walk did, by the first such step in order
+    uint32_t rank;
+    Location nodeLocation;
+    uint32_t nodeQuery;
+  };
+  struct WalkCache {
+    WalkCache()
+        : reusable(false),
+          reusableThrough(0),
+          start(0),
+          model(0),
+          nodeScoring(0) {
+      intern(string());
+    }
+    // id 0 is the empty text
+    uint32_t intern(const string& text);
+    void clearSteps();
+    void clearAll();
+    unordered_map<string, uint32_t> ids;
+    // a deque so that references stay valid while new texts are added
+    deque<string> texts;
+    // each text's trigram store id, looked up on first use
+    vector<uint32_t> trigramIDs;
+    vector<WalkStep> steps;
+    unordered_map<FastWalkKey, int32_t, FastWalkKeyHash> index;
+    vector<vector<int32_t> > columns;
+    // columns up to reusableThrough still hold for the graph as it is
+    bool reusable;
+    size_t reusableThrough;
+    // what the columns were scored under
+    string previous;
+    size_t start;
+    const LanguageModel* model;
+    ContextScoring scoring;
+    unsigned nodeScoring;
+    // per position: c_walkCorrected | c_walkOverridden | c_walkStarts
+    vector<uint8_t> flags;
+    // per position: how many nodes end there
+    vector<uint32_t> ending;
+  };
+  enum {
+    c_walkCorrected = 1,
+    c_walkOverridden = 2,
+    c_walkStarts = 4
+  };
+  WalkCache m_walkCache;
+  void invalidateWalk() { m_walkCache.reusable = false; }
+  // an edit that leaves every node ending at or before position as it was
+  void limitWalkReuse(size_t position, bool keepsNone);
+  // whether the path through (a, rankA) comes before the one through
+  // (b, rankB) in the order the old backward walk tried them
+  bool walkPrecedes(int32_t a, uint32_t rankA, int32_t b, uint32_t rankB) const;
+  uint32_t walkTrigramID(uint32_t text);
+  void walkRelax(int32_t from, uint32_t rank, size_t end, uint32_t text,
+                 uint32_t beforePrevious, double weight,
+                 NodeSet::const_iterator node);
   // top-64 measured the same as top-16 on the gold sets
   static const size_t c_walkCandidateLimit = 16;
-  // where a node carrying a user correction starts; see fastWalkMemoized()
+  // where a node carrying a user correction starts; see fastWalk()
   set<size_t> m_correctedStarts;
   // the lexicon's context stores and weights, fixed for one fastWalk
   ContextScoring m_scoring;
@@ -260,9 +348,11 @@ class Graph {
   // with (previous, text), so the step after text still needs previous.
   double trigramBonus(const TrigramContext& context, const string& text,
                       bool& keepPrevious) const;
-  FastPath fastWalkMemoized(const string& previous, const Location& location,
-                            FastWalkMemo& memo,
-                            const string& beforePrevious = string());
+  // the same two by trigram store ids, c_none for a text the store lacks
+  TrigramContext trigramContextByID(uint32_t previousID,
+                                    uint32_t beforePreviousID) const;
+  double trigramBonusByID(const TrigramContext& context, uint32_t textID,
+                          bool& keepPrevious) const;
 
   // memoized core of walk; aggressive is constant per top-level call, so the
   // per-call memo needs only (start position, previous text) as its key
@@ -368,6 +458,7 @@ inline Graph::Graph(LanguageModel* lm, size_t queryGenerationSpan)
 }
 
 inline void Graph::clear() {
+  invalidateWalk();
   m_nodes.clear();
   m_source.clear();
   m_forcedBreaks.clear();
@@ -382,6 +473,7 @@ inline void Graph::resetSource() {
 }
 
 inline void Graph::setSource(const StringVector& source) {
+  invalidateWalk();
   m_source.clear();
   m_forcedBreaks.clear();
   m_source.push_back(m_LM->BOSQueryString());
@@ -408,6 +500,7 @@ inline void Graph::rebuild(StringFilter* filter) {
 }
 
 inline void Graph::build(StringFilter* filter) {
+  invalidateWalk();
   // cerr << "build " << (filter ? "has filter" : "has no filter") << endl;
 
   m_buildTime = 0.0;
@@ -457,6 +550,16 @@ inline void Graph::build(StringFilter* filter) {
     if (crossesForcedBreak(location)) continue;
 
     string& subblock = (*sbiter).second;
+
+    // A node already built for this reading would only be dropped by the
+    // insert below, so skip its queries -- unless its alias comes next and is
+    // not built yet, since this subblock decides whether the alias is ignored.
+    if (m_nodes.find(Node(location, subblock)) != m_nodes.end()) {
+      vector<LocationStringPair>::const_iterator next = sbiter + 1;
+      if (next == subblocks.end() || (*next).first != location ||
+          m_nodes.find(Node(location, (*next).second)) != m_nodes.end())
+        continue;
+    }
 
     // cerr << "building " << subblock << endl;
 
@@ -582,140 +685,333 @@ inline FastPath Graph::fastWalk(const string& previous,
   OVBenchmark benchmark;
   benchmark.start();
 
-  // The recursion is a pure function of (start position, previous text), so a
-  // memo table collapses the otherwise exponential blow-up (each end position
-  // was re-expanded once per path reaching it) down to one expansion per
-  // distinct (position, previous) pair.
+  // past the last reading nothing follows, so the path is only its end
+  if (location.first > m_source.size() ||
+      location.second > m_source.size() - location.first) {
+    m_correctedStarts.clear();
+    for (NodeSet::const_iterator niter = m_nodes.begin();
+         niter != m_nodes.end(); ++niter)
+      if ((*niter).carriesCorrection())
+        m_correctedStarts.insert((*niter).location().first);
+    FastPath ended(1, PathNode("", 0.0, m_nodes.end()));
+    m_walkTime += benchmark.elapsedSeconds();
+    return ended;
+  }
+  const size_t start = location.first + location.second;
+  const size_t positions = m_source.size() + 1;
+
+  // One pass over the nodes for what decides whether old columns still hold.
   m_correctedStarts.clear();
+  vector<uint8_t> flags(positions, 0);
+  vector<uint32_t> ending(positions, 0);
+  size_t longest = 1;
   for (NodeSet::const_iterator niter = m_nodes.begin(); niter != m_nodes.end();
-       ++niter)
-    if ((*niter).carriesCorrection())
-      m_correctedStarts.insert((*niter).location().first);
+       ++niter) {
+    const Location& nodeLocation = (*niter).location();
+    const size_t end = nodeLocation.first + nodeLocation.second;
+    if (end >= positions) continue;
+    if ((*niter).carriesCorrection()) {
+      m_correctedStarts.insert(nodeLocation.first);
+      flags[nodeLocation.first] |= c_walkCorrected;
+    }
+    if ((*niter).isOverridden()) flags[nodeLocation.first] |= c_walkOverridden;
+    flags[nodeLocation.first] |= c_walkStarts;
+    ++ending[end];
+    longest = max(longest, (size_t)nodeLocation.second);
+  }
 
   m_scoring = m_LM ? m_LM->contextScoring() : ContextScoring();
 
-  FastWalkMemo memo;
-  FastPath result = fastWalkMemoized(previous, location, memo);
+  WalkCache& cache = m_walkCache;
+  const bool sameScoring =
+      cache.model == m_LM && cache.scoring.chars == m_scoring.chars &&
+      cache.scoring.charWeight == m_scoring.charWeight &&
+      cache.scoring.charUnseen == m_scoring.charUnseen &&
+      cache.scoring.trigrams == m_scoring.trigrams &&
+      cache.scoring.trigramWeight == m_scoring.trigramWeight &&
+      cache.nodeScoring == Node::ScoringGeneration();
+  if (!sameScoring) cache.clearAll();
+
+  // keep: the last position whose column is reused; none when keep < start
+  bool reuse = sameScoring && cache.reusable && cache.previous == previous &&
+               cache.start == start && cache.steps.size() < 65536;
+  size_t keep = reuse ? cache.reusableThrough : 0;
+  if (reuse && keep < start) reuse = false;
+  if (reuse) {
+    keep = min(keep, min(cache.flags.size(), positions) - 1);
+    for (size_t q = start; q <= keep; ++q) {
+      // what scores the steps into q, then what limits the steps out of it
+      if (((cache.flags[q] ^ flags[q]) & c_walkCorrected) ||
+          cache.ending[q] != ending[q]) {
+        if (q == start) reuse = false;
+        keep = q - 1;
+        break;
+      }
+      if ((cache.flags[q] ^ flags[q]) & c_walkOverridden) {
+        keep = q;
+        break;
+      }
+    }
+  }
+
+  if (reuse) {
+    for (size_t q = keep + 1; q < cache.columns.size(); ++q) {
+      for (size_t i = 0; i < cache.columns[q].size(); ++i)
+        cache.index.erase(cache.steps[(size_t)cache.columns[q][i]].key);
+      cache.columns[q].clear();
+    }
+    cache.columns.resize(positions);
+  } else {
+    if (cache.ids.size() > 65536) cache.clearAll();
+    cache.clearSteps();
+    cache.columns.resize(positions);
+    WalkStep first;
+    first.key.position = start;
+    first.key.beforePrevious = 0;
+    first.key.previous = cache.intern(previous);
+    first.score = 0.0;
+    first.weight = 0.0;
+    first.back = -1;
+    first.rank = 0;
+    first.nodeLocation = Location(0, 0);
+    first.nodeQuery = 0;
+    cache.steps.push_back(first);
+    cache.index[first.key] = 0;
+    cache.columns[start].push_back(0);
+  }
+
+  // Columns up to keep are final; those within one node of keep still have
+  // steps past it to score again.
+  size_t from = start;
+  if (reuse && keep + 1 > longest) from = max(start, keep + 1 - longest);
+
+  for (size_t p = from; p < positions; ++p) {
+    if (!cache.columns[p].size() || !(flags[p] & c_walkStarts)) continue;
+    vector<NodeSet::const_iterator> currentNodes =
+        FindNodesFollowing(m_nodes, Location(p, 0));
+
+    // scan if any path has user override
+    for (vector<NodeSet::const_iterator>::const_iterator cniter =
+             currentNodes.begin();
+         cniter != currentNodes.end(); ++cniter) {
+      if ((**cniter).isOverridden()) {
+        const NodeSet::const_iterator override = *cniter;
+        currentNodes.clear();
+        currentNodes.push_back(override);
+        break;
+      }
+    }
+
+    // the column does not grow while it is expanded: steps go to later ones
+    const vector<int32_t> column = cache.columns[p];
+    for (size_t si = 0; si < column.size(); ++si) {
+      const int32_t stepIndex = column[si];
+      const FastWalkKey stepKey = cache.steps[(size_t)stepIndex].key;
+      const string& previousText = cache.texts[stepKey.previous];
+      const TrigramContext trigrams =
+          m_scoring.trigramsOn()
+              ? trigramContextByID(walkTrigramID(stepKey.previous),
+                                   walkTrigramID(stepKey.beforePrevious))
+              : trigramContextByID(TrigramStore::c_none, TrigramStore::c_none);
+
+      for (size_t ni = 0; ni < currentNodes.size(); ++ni) {
+        const Node& node = *currentNodes[ni];
+        const size_t end = node.location().first + node.location().second;
+        if (!node.location().second || end >= positions) continue;
+        if (reuse && end <= keep) continue;
+
+        // more than one text so a later bigram can revise this node's text
+        // a correction next door still scores with its rejected text's bigram
+        const StringScorePairVector texts = node.scoredCandidates(
+            previousText,
+            (flags[end] & c_walkCorrected) ? 0 : c_walkCandidateLimit,
+            &m_scoring);
+
+        for (size_t ti = 0; ti < texts.size(); ++ti) {
+          const StringScorePair& ssp = texts[ti];
+          const uint32_t text = cache.intern(ssp.first);
+
+          bool keepPrevious = false;
+          const double bonus =
+              trigrams.previousID == TrigramStore::c_none
+                  ? 0
+                  : trigramBonusByID(trigrams, walkTrigramID(text),
+                                     keepPrevious);
+          const double weight = ssp.second + node.lengthPrior() + bonus;
+          walkRelax(stepIndex, (uint32_t)(ni << 16 | ti), end, text,
+                    keepPrevious ? stepKey.previous : 0, weight,
+                    currentNodes[ni]);
+        }
+      }
+    }
+  }
+
+  cache.reusable = true;
+  cache.reusableThrough = positions - 1;
+  cache.previous = previous;
+  cache.start = start;
+  cache.model = m_LM;
+  cache.scoring = m_scoring;
+  cache.nodeScoring = Node::ScoringGeneration();
+  cache.flags.swap(flags);
+  cache.ending.swap(ending);
+
+  // the best step where no node starts, i.e. where a path ends
+  int32_t best = -1;
+  for (size_t p = start; p < positions; ++p) {
+    if (cache.flags[p] & c_walkStarts) continue;
+    for (size_t i = 0; i < cache.columns[p].size(); ++i) {
+      const int32_t candidate = cache.columns[p][i];
+      if (best < 0 ||
+          cache.steps[(size_t)candidate].score >
+              cache.steps[(size_t)best].score ||
+          (cache.steps[(size_t)candidate].score ==
+               cache.steps[(size_t)best].score &&
+           walkPrecedes(cache.steps[(size_t)candidate].back,
+                        cache.steps[(size_t)candidate].rank,
+                        cache.steps[(size_t)best].back,
+                        cache.steps[(size_t)best].rank)))
+        best = candidate;
+    }
+  }
+
+  FastPath result;
+  if (best >= 0) {
+    vector<int32_t> chain;
+    for (int32_t at = best; cache.steps[(size_t)at].back >= 0;
+         at = cache.steps[(size_t)at].back)
+      chain.push_back(at);
+    // a node's score is its own plus all that follows, summed from the end
+    // as the backward walk summed it
+    result.resize(chain.size(), PathNode("", 0.0, m_nodes.end()));
+    double suffix = 0.0;
+    for (size_t i = 0; i < chain.size(); ++i) {
+      const WalkStep& step = cache.steps[(size_t)chain[i]];
+      suffix = step.weight + suffix;
+      PathNode& pathNode = result[chain.size() - 1 - i];
+      pathNode.text = cache.texts[step.key.previous];
+      pathNode.score = suffix;
+      pathNode.nodePointer = m_nodes.find(
+          Node(step.nodeLocation, cache.texts[step.nodeQuery]));
+    }
+    result.push_back(PathNode("", 0.0, m_nodes.end()));
+  }
 
   m_walkTime += benchmark.elapsedSeconds();
   return result;
 }
 
-inline FastPath Graph::fastWalkMemoized(const string& previous,
-                                        const Location& location,
-                                        FastWalkMemo& memo,
-                                        const string& beforePrevious) {
-  // beforePrevious is only passed down when some trigram starts with it and
-  // previous, which keeps the memo close to its bigram size
-  const tuple<size_t, string, string> key(location.first + location.second,
-                                          beforePrevious, previous);
-  FastWalkMemo::const_iterator cached = memo.find(key);
-  if (cached != memo.end()) return cached->second;
-
-  vector<NodeSet::const_iterator> currentNodes =
-      FindNodesFollowing(m_nodes, location);
-
-  // end of a path
-  if (!currentNodes.size()) {
-    FastPath result;
-    result.push_back(PathNode("", 0.0, m_nodes.end()));
-    memo[key] = result;
-    return result;
+inline uint32_t Graph::WalkCache::intern(const string& text) {
+  pair<unordered_map<string, uint32_t>::iterator, bool> inserted =
+      ids.insert(pair<const string, uint32_t>(text, (uint32_t)texts.size()));
+  if (inserted.second) {
+    texts.push_back(text);
+    trigramIDs.push_back(TrigramStore::c_none - 1);
   }
+  return inserted.first->second;
+}
 
-  // scan if any path has user override
-  bool hasOverride = false;
-  NodeSet::const_iterator override = m_nodes.end();
+inline void Graph::WalkCache::clearSteps() {
+  steps.clear();
+  index.clear();
+  columns.clear();
+  reusable = false;
+}
 
-  for (vector<NodeSet::const_iterator>::const_iterator cniter =
-           currentNodes.begin();
-       cniter != currentNodes.end(); ++cniter) {
-    const Node& node = **cniter;
-    if (node.isOverridden()) {
-      hasOverride = true;
-      override = *cniter;
-      break;
-    }
+inline void Graph::WalkCache::clearAll() {
+  clearSteps();
+  ids.clear();
+  texts.clear();
+  trigramIDs.clear();
+  intern(string());
+}
+
+inline void Graph::limitWalkReuse(size_t position, bool keepsNone) {
+  if (keepsNone) {
+    invalidateWalk();
+    return;
   }
+  if (m_walkCache.reusableThrough > position)
+    m_walkCache.reusableThrough = position;
+}
 
-  if (hasOverride) {
-    currentNodes.clear();
-    currentNodes.push_back(override);
+inline uint32_t Graph::walkTrigramID(uint32_t text) {
+  uint32_t& id = m_walkCache.trigramIDs[text];
+  // c_none - 1 marks "not looked up yet"; no store has that many words
+  if (id == TrigramStore::c_none - 1)
+    id = m_scoring.trigramsOn()
+             ? m_scoring.trigrams->wordID(m_walkCache.texts[text])
+             : TrigramStore::c_none;
+  return id;
+}
+
+inline bool Graph::walkPrecedes(int32_t a, uint32_t rankA, int32_t b,
+                                uint32_t rankB) const {
+  vector<uint32_t> pathA(1, rankA), pathB(1, rankB);
+  for (; a >= 0 && m_walkCache.steps[(size_t)a].back >= 0;
+       a = m_walkCache.steps[(size_t)a].back)
+    pathA.push_back(m_walkCache.steps[(size_t)a].rank);
+  for (; b >= 0 && m_walkCache.steps[(size_t)b].back >= 0;
+       b = m_walkCache.steps[(size_t)b].back)
+    pathB.push_back(m_walkCache.steps[(size_t)b].rank);
+  // both start at the same step, so the first differing rank decides
+  for (size_t i = 0; i < pathA.size() && i < pathB.size(); ++i) {
+    const uint32_t x = pathA[pathA.size() - 1 - i];
+    const uint32_t y = pathB[pathB.size() - 1 - i];
+    if (x != y) return x < y;
   }
+  return false;
+}
 
-  const TrigramContext trigrams = trigramContext(previous, beforePrevious);
-
-  vector<FastPath> nextPaths;
-  for (vector<NodeSet::const_iterator>::const_iterator cniter =
-           currentNodes.begin();
-       cniter != currentNodes.end(); ++cniter) {
-    const Node& node = **cniter;
-
-    // more than one text so a later bigram can revise this node's text
-    const size_t end = node.location().first + node.location().second;
-    // a correction next door still scores with its rejected text's bigram
-    const StringScorePairVector texts = node.scoredCandidates(
-        previous, m_correctedStarts.count(end) ? 0 : c_walkCandidateLimit,
-        &m_scoring);
-
-    for (StringScorePairVector::const_iterator titer = texts.begin();
-         titer != texts.end(); ++titer) {
-      const StringScorePair& ssp = *titer;
-      FastPath nextPath;
-
-      bool keepPrevious;
-      const double bonus = trigramBonus(trigrams, ssp.first, keepPrevious);
-
-      if (node.location().second)
-        nextPath = fastWalkMemoized(
-            ssp.first,
-            Location(node.location().first + node.location().second, 0),
-            memo, keepPrevious ? previous : string());
-
-      nextPath.insert(nextPath.begin(),
-                      PathNode(ssp.first,
-                               ssp.second + node.lengthPrior() + bonus +
-                                   nextPath[0].score,
-                               *cniter));
-      nextPaths.push_back(nextPath);
-    }
+inline void Graph::walkRelax(int32_t from, uint32_t rank, size_t end,
+                             uint32_t text, uint32_t beforePrevious,
+                             double weight, NodeSet::const_iterator node) {
+  WalkCache& cache = m_walkCache;
+  const double score = cache.steps[(size_t)from].score + weight;
+  FastWalkKey key = {end, beforePrevious, text};
+  unordered_map<FastWalkKey, int32_t, FastWalkKeyHash>::iterator found =
+      cache.index.find(key);
+  int32_t target;
+  if (found == cache.index.end()) {
+    target = (int32_t)cache.steps.size();
+    WalkStep step = WalkStep();
+    step.key = key;
+    cache.steps.push_back(step);
+    cache.index[key] = target;
+    cache.columns[end].push_back(target);
+  } else {
+    target = found->second;
+    const WalkStep& old = cache.steps[(size_t)target];
+    if (!(score > old.score ||
+          (score == old.score && walkPrecedes(from, rank, old.back, old.rank))))
+      return;
   }
-
-  if (nextPaths.size()) {
-    vector<FastPath>::iterator npi = nextPaths.begin();
-    vector<FastPath>::iterator bestPath = npi;
-
-    double currentScore =
-        ((*bestPath).size() != 0) ? (*bestPath)[0].score : 0.0;
-    for (; npi != nextPaths.end(); ++npi) {
-      if ((*npi).size() != 0) {
-        double newScore = (*npi)[0].score;
-
-        if (newScore > currentScore) {
-          currentScore = newScore;
-          bestPath = npi;
-        }
-      }
-    }
-
-    memo[key] = *bestPath;
-    return *bestPath;
-  }
-
-  FastPath empty;
-  memo[key] = empty;
-  return empty;
+  WalkStep& step = cache.steps[(size_t)target];
+  step.score = score;
+  step.weight = weight;
+  step.back = from;
+  step.rank = rank;
+  step.nodeLocation = (*node).location();
+  step.nodeQuery = cache.intern((*node).queryString());
 }
 
 inline Graph::TrigramContext Graph::trigramContext(
     const string& previous, const string& beforePrevious) const {
+  if (!m_scoring.trigramsOn())
+    return trigramContextByID(TrigramStore::c_none, TrigramStore::c_none);
+  const TrigramStore& store = *m_scoring.trigrams;
+  return trigramContextByID(store.wordID(previous),
+                            store.wordID(beforePrevious));
+}
+
+inline Graph::TrigramContext Graph::trigramContextByID(
+    uint32_t previousID, uint32_t beforePreviousID) const {
   TrigramContext context = {TrigramStore::c_none, TrigramStore::c_none};
   if (!m_scoring.trigramsOn()) return context;
-  const TrigramStore& store = *m_scoring.trigrams;
-  context.previousID = store.wordID(previous);
-  if (!beforePrevious.empty() && context.previousID != TrigramStore::c_none)
-    context.prefix = store.prefix(store.wordID(beforePrevious),
-                                  context.previousID);
+  context.previousID = previousID;
+  if (beforePreviousID != TrigramStore::c_none &&
+      previousID != TrigramStore::c_none)
+    context.prefix = m_scoring.trigrams->prefix(beforePreviousID, previousID);
   return context;
 }
 
@@ -723,8 +1019,16 @@ inline double Graph::trigramBonus(const TrigramContext& context,
                                   const string& text, bool& keepPrevious) const {
   keepPrevious = false;
   if (context.previousID == TrigramStore::c_none) return 0;
+  return trigramBonusByID(context, m_scoring.trigrams->wordID(text),
+                          keepPrevious);
+}
+
+inline double Graph::trigramBonusByID(const TrigramContext& context,
+                                      uint32_t textID,
+                                      bool& keepPrevious) const {
+  keepPrevious = false;
+  if (context.previousID == TrigramStore::c_none) return 0;
   const TrigramStore& store = *m_scoring.trigrams;
-  const uint32_t textID = store.wordID(text);
   keepPrevious = store.prefix(context.previousID, textID) != TrigramStore::c_none;
   double bonus;
   if (context.prefix == TrigramStore::c_none ||
@@ -922,6 +1226,7 @@ inline AnnotatedCandidateVector Graph::annotatedCandidatesAtIndex(
 inline bool Graph::pinNodeText(const Node& queryNode, const string& text) {
   NodeSet::iterator niter = FindNodeWithNode(m_nodes, queryNode);
   if (niter == m_nodes.end()) return false;
+  invalidateWalk();
   const_cast<Node&>(*niter).pinWithText(text);
   return true;
 }
@@ -933,6 +1238,7 @@ inline bool Graph::overrideNodeCandidate(const Node& queryNode,
   if (niter == m_nodes.end())
     return false;
   else {
+    invalidateWalk();
     // cancel override of the overlapping nodes
     vector<NodeSet::const_iterator> nodes =
         FindNodesOverlapping(m_nodes, Location(queryNode.location().first, 0));
@@ -984,7 +1290,6 @@ inline bool Graph::insertQueryBlockAndBuild(const string& newBlock,
   // the range of (atIndex - 3, atIndex + 3), then we relocate every node whose
   // location.first >= atIndex by +1
 
-  NodeSet newNodes;
   // size_t removeLength = m_queryGenerationSpan <= 1 ? 1 :
   // m_queryGenerationSpan - 1;
   size_t removeLength = 0;
@@ -998,8 +1303,9 @@ inline bool Graph::insertQueryBlockAndBuild(const string& newBlock,
   // cerr << "Removed nodes within the range (" << from << ", " << (to - from)
   // << ")" << endl;
 
-  for (NodeSet::iterator iter = m_nodes.begin(); iter != m_nodes.end();
-       ++iter) {
+  // Edited in place rather than copied: shifting every node from atIndex on
+  // by one keeps the set's order.
+  for (NodeSet::iterator iter = m_nodes.begin(); iter != m_nodes.end();) {
     Location location = (*iter).location();
     size_t x1 = location.first;
     size_t x2 = location.first + location.second;
@@ -1013,22 +1319,21 @@ inline bool Graph::insertQueryBlockAndBuild(const string& newBlock,
         (!(*iter).isOverridden() || split)) {
       // cerr << "removed node at (" << location.first << ", " <<
       // location.second << ")" << endl;
+      iter = m_nodes.erase(iter);
       continue;
     }
 
-    Node newNode(*iter);
     if (location.first >= atIndex) {
       // cerr << "relocating old node at (" << location.first << ", " <<
       // location.second << ")";
       ++location.first;
       // cerr << " to (" << location.first << ", " << location.second << ")" <<
       // endl;
-      newNode.relocate(location);
+      const_cast<Node&>(*iter).relocate(location);
     }
-    newNodes.insert(newNode);
+    ++iter;
   }
 
-  m_nodes = newNodes;
   m_source.insert(m_source.begin() + atIndex, newBlock);
   set<size_t> relocatedBreaks;
   for (set<size_t>::const_iterator iter = m_forcedBreaks.begin();
@@ -1036,7 +1341,11 @@ inline bool Graph::insertQueryBlockAndBuild(const string& newBlock,
     relocatedBreaks.insert(*iter >= atIndex ? *iter + 1 : *iter);
   }
   m_forcedBreaks = relocatedBreaks;
+  const bool walkReusable = m_walkCache.reusable;
   build(filter);
+  // nodes ending before atIndex were kept as they were
+  m_walkCache.reusable = walkReusable;
+  limitWalkReuse(atIndex - 1, atIndex == 0);
   m_buildTime = benchmark.elapsedSeconds();
   return true;
 }
@@ -1044,6 +1353,7 @@ inline bool Graph::insertQueryBlockAndBuild(const string& newBlock,
 inline pair<bool, string> Graph::shiftNodeAndMaintainPathWalk(
     const Node& targetNode, const Node& refNextNode, const string& shownText,
     const string& refNextText) {
+  invalidateWalk();
   Location location = targetNode.location();
   NodeSet::iterator ni = FindNodeWithNode(m_nodes, targetNode);
   if (ni == m_nodes.end()) return pair<bool, string>(false, "");
@@ -1121,6 +1431,7 @@ inline pair<bool, string> Graph::shiftNodeAndMaintainPathWalk(
 // highest score
 inline pair<bool, string> Graph::shiftNodeAndMaintainPathWalk(
     const Node& targetNode) {
+  invalidateWalk();
   Location location = targetNode.location();
   NodeSet::iterator ni = FindNodeWithNode(m_nodes, targetNode);
   if (ni == m_nodes.end()) return pair<bool, string>(false, "");
@@ -1228,7 +1539,6 @@ inline bool Graph::removeQueryBlockAndBuild(size_t atIndex,
   // the range of (atIndex - 3, atIndex + 3), then we relocate every node whose
   // location.first >= atIndex by -1
 
-  NodeSet newNodes;
   // size_t removeLength = m_queryGenerationSpan <= 1 ? 1 :
   // m_queryGenerationSpan - 1;
   size_t removeLength = 1;
@@ -1240,8 +1550,8 @@ inline bool Graph::removeQueryBlockAndBuild(size_t atIndex,
   // cerr << "Removed nodes within the range (" << from << ", " << to << ")" <<
   // endl;
 
-  for (NodeSet::iterator iter = m_nodes.begin(); iter != m_nodes.end();
-       ++iter) {
+  // edited in place, as in insertQueryBlockAndBuild()
+  for (NodeSet::iterator iter = m_nodes.begin(); iter != m_nodes.end();) {
     Location location = (*iter).location();
     size_t x1 = location.first;
     size_t x2 = location.first + location.second;
@@ -1252,12 +1562,15 @@ inline bool Graph::removeQueryBlockAndBuild(size_t atIndex,
         !(*iter).isBypassableOverridden()) {
       // cerr << "removed node at (" << location.first << ", " <<
       // location.second << ")" << endl;
+      iter = m_nodes.erase(iter);
       continue;
     }
 
-    if (location.first == atIndex) continue;
+    if (location.first == atIndex) {
+      iter = m_nodes.erase(iter);
+      continue;
+    }
 
-    Node newNode(*iter);
     if (location.first > atIndex) {
       // cerr << "relocating old node at (" << location.first << ", " <<
       // location.second << ")";
@@ -1265,12 +1578,11 @@ inline bool Graph::removeQueryBlockAndBuild(size_t atIndex,
       if (location.first) --location.first;
       // cerr << " to (" << location.first << ", " << location.second << ")" <<
       // endl;
-      newNode.relocate(location);
+      const_cast<Node&>(*iter).relocate(location);
     }
-    newNodes.insert(newNode);
+    ++iter;
   }
 
-  m_nodes = newNodes;
   m_source.erase(m_source.begin() + atIndex);
   set<size_t> relocatedBreaks;
   for (set<size_t>::const_iterator iter = m_forcedBreaks.begin();
@@ -1279,7 +1591,11 @@ inline bool Graph::removeQueryBlockAndBuild(size_t atIndex,
     relocatedBreaks.insert(*iter > atIndex ? *iter - 1 : *iter);
   }
   m_forcedBreaks = relocatedBreaks;
+  const bool walkReusable = m_walkCache.reusable;
   build(filter);
+  // nodes ending before atIndex - 1 were kept as they were
+  m_walkCache.reusable = walkReusable;
+  limitWalkReuse(atIndex - 2, atIndex < 2);
   m_buildTime = benchmark.elapsedSeconds();
   return true;
 }
