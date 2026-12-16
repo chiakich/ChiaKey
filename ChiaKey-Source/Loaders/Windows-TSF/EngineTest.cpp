@@ -971,6 +971,35 @@ void TestRuntimeLetGo(const std::string& writable) {
     Check(RuntimeGoneWithin(20000), "once that learning is saved the runtime goes");
 }
 
+void TestBundledLexiconFallback(const std::string& writable) {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::u8path(writable) / "bundled-fallback";
+    fs::remove_all(root);
+    const fs::path old = root / "2.0.0-old";
+    const fs::path installed = root / "2.0.0-new";
+    fs::create_directories(old / "x86");
+    fs::create_directories(installed / "x86");
+    fs::create_directories(installed / "LexiconV2");
+    std::ofstream(installed / "LexiconV2" / "lexicon.db") << "placeholder";
+    const std::wstring installedLexicon = (installed / "LexiconV2" / "lexicon.db").wstring();
+    Check(BundledLexiconPath((old / "x86").wstring(), (installed / "x86").wstring()) == installedLexicon,
+          "a 32-bit build whose folder is gone uses the installed version's lexicon");
+    Check(BundledLexiconPath(old.wstring(), installed.wstring()) == installedLexicon,
+          "a 64-bit build whose folder is gone uses the installed version's lexicon");
+    fs::create_directories(old / "LexiconV2");
+    std::ofstream(old / "LexiconV2" / "lexicon.db") << "placeholder";
+    Check(BundledLexiconPath((old / "x86").wstring(), (installed / "x86").wstring()) ==
+              (old / "LexiconV2" / "lexicon.db").wstring(),
+          "a build keeps its own lexicon while it is there");
+    fs::remove_all(installed / "LexiconV2");
+    fs::remove_all(old / "LexiconV2");
+    Check(BundledLexiconPath(old.wstring(), installed.wstring()) == (old / "LexiconV2" / "lexicon.db").wstring(),
+          "with no lexicon anywhere the missing one is named, as before");
+    Check(BundledLexiconPath(old.wstring(), L"") == (old / "LexiconV2" / "lexicon.db").wstring(),
+          "nothing published leaves the build's own path");
+    fs::remove_all(root);
+}
+
 int main(int argc, char* argv[]) {
     if (argc == 3 && std::string(argv[1]) == "--history-child") {
         const std::string scope(argv[2]);
@@ -1030,6 +1059,7 @@ int main(int argc, char* argv[]) {
     TestReverseLookup(paths);
     TestPhraseCompletion();
     TestRuntimeLetGo(argv[2]);
+    TestBundledLexiconFallback(argv[2]);
     if (failures) return 1;
     std::cout << "chiakey_tsf_engine_test: OK" << std::endl;
     return 0;

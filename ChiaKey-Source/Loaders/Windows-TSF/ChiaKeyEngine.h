@@ -123,6 +123,10 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
                                        ChiaKey::EngineConfig config);
 FrontendSettings ReadFrontendSettings(const std::string& preferencesPath);
 std::wstring SettingsAppPath();
+// the lexicon shipped with this version, or with the installed one when this version's folder is
+// gone; publishedDirectory is the folder of the backend the loader publishes
+std::wstring BundledLexiconPath(const std::wstring& moduleDirectory,
+                                const std::wstring& publishedDirectory);
 
 struct SymbolEntry {
     std::wstring text;

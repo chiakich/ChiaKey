@@ -203,6 +203,33 @@ int wmain(int argc, wchar_t** argv) {
         registry.publish(argv[3]); PumpFor(1500);
         version(1, TF_TMAE_UIELEMENTENABLEDONLY);
         Check(count1() == 0 && count2() == 0, "inactive TIP does not reactivate on timer");
+        // An update that fails, rolled back to a backend that cannot restore its state either
+        // (in an app left on a version whose folder an upgrade removed: no lexicon, no engine),
+        // must not keep every later version out of that app.
+        Ok(tip->ActivateEx(manager, 1, TF_TMAE_UIELEMENTENABLEDONLY), "activate before a failed rollback");
+        version(2, TF_TMAE_UIELEMENTENABLEDONLY);
+        fail(TRUE); failRestore(TRUE); registry.publish(argv[2]); PumpFor(1500);
+        Check(count1() == 0 && count2() == 1, "failed update and failed rollback keep the old backend");
+        wchar_t temp[MAX_PATH]{};
+        Check(GetTempPathW(MAX_PATH, temp) != 0, "temp directory");
+        const std::wstring laterDirectory = std::wstring(temp) + L"chiakey-reload-later-" +
+                                            std::to_wstring(GetCurrentProcessId());
+        const std::wstring later = laterDirectory + L"\\ChiaKeyTsf.dll";
+        Check(CreateDirectoryW(laterDirectory.c_str(), nullptr) != 0, "later version directory");
+        Check(CopyFileW(argv[2], later.c_str(), TRUE) != 0, "later version");
+        const HMODULE third = LoadLibraryW(later.c_str());
+        const auto count3 = third ? reinterpret_cast<Count>(GetProcAddress(third, "ActiveCount")) : nullptr;
+        Check(count3 != nullptr, "later version fixture");
+        registry.publish(later.c_str());
+        const auto deadline = GetTickCount64() + 12000;
+        while (count3() == 0 && GetTickCount64() < deadline) PumpFor(100);
+        Check(count3() == 1 && count1() + count2() == 0,
+              "a later version replaces a backend whose state could not be restored");
+        fail(FALSE); failRestore(FALSE);
+        Ok(tip->Deactivate(), "deactivate the later version");
+        FreeLibrary(third);
+        DeleteFileW(later.c_str());
+        RemoveDirectoryW(laterDirectory.c_str());
         FreeLibrary(first); FreeLibrary(second);
         std::cout << "Manual and automatic same-process reload, deferral, state and rollback passed\n";
     } catch (const std::exception& error) {
