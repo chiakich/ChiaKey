@@ -41,7 +41,7 @@ def assemble(directory, tag):
         if extra:
             notes += "\n\n" + extra
         if platform == "windows":
-            notes += "\n\nWindows 安裝檔沒有程式碼簽章；ARM64 尚未支援。早期同名重發的 win-v0.1.0-beta.1 測試版可直接追蹤 v* 更新；重發前的原建置需手動安裝一次新版。"
+            notes += "\n\nWindows 安裝檔沒有程式碼簽章；ARM64 需 Windows 11，尚未在實機上測試。早期同名重發的 win-v0.1.0-beta.1 測試版可直接追蹤 v* 更新；重發前的原建置需手動安裝一次新版。"
         (root / f"release-notes-{platform}.md").write_text(notes + "\n", encoding="utf-8")
         sections.append(f"## {label}\n\n{notes}\n")
     sections.append("macOS 請下載 `.pkg`；Windows 請下載 `ChiaKey-Windows-" + version + "-Setup.exe`。\n")

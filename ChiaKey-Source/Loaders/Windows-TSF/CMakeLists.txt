@@ -114,6 +114,56 @@ target_link_libraries(ChiaKeyTsf PRIVATE chiakey_tsf_engine comctl32 gdi32 msimg
                                          uuid uxtheme)
 set_target_properties(ChiaKeyTsf PROPERTIES PREFIX "")
 
+# ARM64 Windows: native and emulated x64 applications share one COM registration, so this
+# build is ChiaKeyTsfArm64.dll, the x64 build ships beside it as ChiaKeyTsfX64.dll, and
+# ChiaKeyTsf.dll is an ARM64X forwarder that sends each to its own (ComServer.cpp,
+# ComServerPath). Building it needs the ARM64EC tools as well as the ARM64 ones.
+string(TOUPPER "${CMAKE_VS_PLATFORM_NAME}" chiakey_vs_platform)
+if(chiakey_vs_platform STREQUAL "ARM64")
+    set_target_properties(ChiaKeyTsf PROPERTIES OUTPUT_NAME ChiaKeyTsfArm64)
+    # the forwarder .def files below are written at configure time
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ChiaKeyTsf.def)
+    file(STRINGS ChiaKeyTsf.def definitions)
+    set(arm64_exports "EXPORTS\n")
+    set(x64_exports "EXPORTS\n")
+    foreach(line IN LISTS definitions)
+        # link drops a forwarded export marked PRIVATE, so none is (warning LNK4104)
+        if(line MATCHES "^[ \t]+([A-Za-z0-9_]+)")
+            string(APPEND arm64_exports "    ${CMAKE_MATCH_1}=ChiaKeyTsfArm64.${CMAKE_MATCH_1}\n")
+            string(APPEND x64_exports "    ${CMAKE_MATCH_1}=ChiaKeyTsfX64.${CMAKE_MATCH_1}\n")
+        endif()
+    endforeach()
+    set(forwarder_dir "${CMAKE_CURRENT_BINARY_DIR}/forwarder")
+    file(WRITE "${forwarder_dir}/arm64.def" "${arm64_exports}")
+    file(WRITE "${forwarder_dir}/x64.def" "${x64_exports}")
+    file(WRITE "${forwarder_dir}/empty.c" "/* a pure forwarder has no code */\n")
+    set(forwarder "$<TARGET_FILE_DIR:ChiaKeyTsf>/ChiaKeyTsf.dll")
+    # LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: the targets load from the forwarder's own folder,
+    # which an AppContainer (Start search, Settings) otherwise does not search
+    add_custom_command(
+        OUTPUT "${forwarder_dir}/ChiaKeyTsf.dll"
+        COMMAND "${CMAKE_C_COMPILER}" /nologo /c /Zl /GS- "/Fo${forwarder_dir}/empty_arm64.obj" "${forwarder_dir}/empty.c"
+        COMMAND "${CMAKE_C_COMPILER}" /nologo /c /Zl /GS- /arm64EC "/Fo${forwarder_dir}/empty_x64.obj" "${forwarder_dir}/empty.c"
+        # the forwarded exports resolve against import libraries of the two targets
+        COMMAND "${CMAKE_LINKER}" /lib /nologo /machine:arm64 /ignore:4104 "/def:${forwarder_dir}/arm64.def"
+                "/out:${forwarder_dir}/ChiaKeyTsfArm64.lib"
+        COMMAND "${CMAKE_LINKER}" /lib /nologo /machine:x64 /ignore:4104 "/def:${forwarder_dir}/x64.def"
+                "/out:${forwarder_dir}/ChiaKeyTsfX64.lib"
+        COMMAND "${CMAKE_LINKER}" /nologo /dll /noentry /machine:arm64x /DEPENDENTLOADFLAG:0x100 /ignore:4104
+                "/defArm64Native:${forwarder_dir}/arm64.def" "/def:${forwarder_dir}/x64.def"
+                "${forwarder_dir}/empty_arm64.obj" "${forwarder_dir}/empty_x64.obj"
+                "${forwarder_dir}/ChiaKeyTsfArm64.lib" "${forwarder_dir}/ChiaKeyTsfX64.lib"
+                "/out:${forwarder_dir}/ChiaKeyTsf.dll"
+        DEPENDS ChiaKeyTsf.def
+        WORKING_DIRECTORY "${forwarder_dir}"
+        COMMENT "Linking the ARM64X forwarder ChiaKeyTsf.dll"
+        VERBATIM)
+    add_custom_target(ChiaKeyTsfForwarder ALL
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${forwarder_dir}/ChiaKeyTsf.dll" "${forwarder}"
+        DEPENDS "${forwarder_dir}/ChiaKeyTsf.dll" VERBATIM)
+    add_dependencies(ChiaKeyTsfForwarder ChiaKeyTsf)
+endif()
+
 # the package's lexicon.db, with bigrams.ckb beside it: the DLL's bundled lexicon;
 # a format 3 package also has its context stores there
 get_filename_component(CHIAKEY_LEXICON_PACKAGE "${CHIAKEY_LEXICON_DATABASE}" DIRECTORY)
@@ -296,6 +346,10 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:ChiaKeyTsf>" "$<TARGET_FILE:chiakey_reload_backend_1>"
         "$<TARGET_FILE:chiakey_reload_backend_2>")
     set_tests_properties(chiakey_windows_reload PROPERTIES TIMEOUT 60)
+    add_test(NAME chiakey_windows_reload_forwarded COMMAND chiakey_reload_test --forwarded
+        "$<TARGET_FILE:ChiaKeyTsf>" "$<TARGET_FILE:chiakey_reload_backend_1>"
+        "$<TARGET_FILE:chiakey_reload_backend_2>")
+    set_tests_properties(chiakey_windows_reload_forwarded PROPERTIES TIMEOUT 60)
     add_executable(chiakey_phrase_completion_test
         "${CHIAKEY_SOURCE}/Frameworks/Manjusri/Tests/TestPhraseCompletion.cpp")
     target_include_directories(chiakey_phrase_completion_test PRIVATE

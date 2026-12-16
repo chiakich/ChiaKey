@@ -18,10 +18,41 @@ std::atomic<long> ChiaKey::WindowsTsf::g_serverLocks{0};
 
 namespace {
 
-HRESULT CreateLocalService(ITfTextInputProcessorEx** service, std::wstring* revision) {
+std::wstring ModulePath() {
     wchar_t path[32768]{};
-    const DWORD length = GetModuleFileNameW(g_module, path, static_cast<DWORD>(std::size(path)));
-    if (revision) *revision = length && length < std::size(path) ? path : L"";
+    const DWORD length =
+        GetModuleFileNameW(g_module, path, static_cast<DWORD>(std::size(path)));
+    return length && length < std::size(path) ? std::wstring(path, length) : std::wstring();
+}
+
+// On ARM64 Windows ChiaKeyTsf.dll is an ARM64X forwarder to ChiaKeyTsfArm64.dll and
+// ChiaKeyTsfX64.dll, so that native and emulated x64 applications, which share one COM
+// registration, each load their own build. This is that build's file name when this module
+// is one of the two, and empty otherwise.
+std::wstring ForwardedName(const std::wstring& path) {
+    const size_t separator = path.find_last_of(L'\\');
+    const std::wstring name = separator == std::wstring::npos ? path : path.substr(separator + 1);
+    return _wcsicmp(name.c_str(), L"ChiaKeyTsfArm64.dll") && _wcsicmp(name.c_str(), L"ChiaKeyTsfX64.dll")
+        ? std::wstring() : name;
+}
+
+bool FileExists(const std::wstring& path) {
+    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+// The path COM and BackendPathV1 name for this module: the forwarder beside a forwarded
+// build (registering through the forwarder runs this in one of the two), else the module.
+std::wstring ComServerPath() {
+    const std::wstring modulePath = ModulePath();
+    if (ForwardedName(modulePath).empty()) return modulePath;
+    const std::wstring forwarder =
+        modulePath.substr(0, modulePath.find_last_of(L'\\') + 1) + L"ChiaKeyTsf.dll";
+    return FileExists(forwarder) ? forwarder : modulePath;
+}
+
+HRESULT CreateLocalService(ITfTextInputProcessorEx** service, std::wstring* revision) {
+    // compared with BackendPathV1, so the forwarder's path when that is how it was reached
+    if (revision) *revision = ComServerPath();
     // Window classes and outstanding TSF objects can outlive an activation.
     // Keep their code mapped; upgrades release sessions, not executable pages.
     HMODULE pinned = nullptr;
@@ -52,12 +83,21 @@ HRESULT CreateLatestService(ITfTextInputProcessorEx** service, std::wstring* rev
     *service = nullptr;
     const auto path = PublishedBackendPath();
     if (path.empty()) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+    // A forwarder reaches its target by name, and a module of that name (this version's,
+    // pinned) is already loaded here, so loading the new forwarder would give the old code.
+    // Load the new version's own build by its full path instead.
+    std::wstring target = path;
+    const std::wstring forwarded = ForwardedName(ModulePath());
+    if (!forwarded.empty()) {
+        const std::wstring sibling = path.substr(0, path.find_last_of(L'\\') + 1) + forwarded;
+        if (FileExists(sibling)) target = sibling;
+    }
     // A removed volume / interrupted update must not display a loader error
     // dialog inside the typing application's UI thread.
     DWORD previousMode = 0;
     const BOOL modeChanged = SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS,
                                                 &previousMode);
-    HMODULE module = LoadLibraryExW(path.c_str(), nullptr,
+    HMODULE module = LoadLibraryExW(target.c_str(), nullptr,
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     const DWORD loadError = GetLastError();
     if (modeChanged) SetThreadErrorMode(previousMode, nullptr);
@@ -124,15 +164,8 @@ HRESULT SetRegistryString(HKEY root, const std::wstring& keyPath,
     return HRESULT_FROM_WIN32(written);
 }
 
-std::wstring ModulePath() {
-    wchar_t path[32768]{};
-    const DWORD length =
-        GetModuleFileNameW(g_module, path, static_cast<DWORD>(std::size(path)));
-    return length && length < std::size(path) ? std::wstring(path, length) : std::wstring();
-}
-
 HRESULT RegisterComServer() {
-    const std::wstring modulePath = ModulePath();
+    const std::wstring modulePath = ComServerPath();
     if (modulePath.empty()) return HRESULT_FROM_WIN32(GetLastError());
 
     const std::wstring classKey = L"CLSID\\" + GuidString(kTextServiceClsid);
