@@ -294,6 +294,9 @@ jobs:
   notes:
     needs: prepare
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Checkout (full history for tags)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -315,8 +318,9 @@ jobs:
           git checkout --detach "$BUILT_SHA"
           test "$(git rev-parse HEAD)" = "$BUILT_SHA"
 
-      - name: Collect platform commit messages
+      - name: Collect the notes written in each pull request
         env:
+          GH_TOKEN: ${{ github.token }}
           PREV: ${{ needs.prepare.outputs.notes_base }}
           NOTES_MACOS: ${{ inputs.notes_macos }}
           NOTES_WINDOWS: ${{ inputs.notes_windows }}
@@ -327,30 +331,41 @@ jobs:
           printf '%s\n' "$NOTES_WINDOWS" > release-notes/extra-windows.md
           args=()
           [[ -z "$PREV" ]] || args=(--since "$PREV")
+          python3 Scripts/generate-release-notes.py --output numbers ${args[@]+"${args[@]}"} > numbers.txt
+          while read -r number; do
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$number" \
+              --jq '{number, title, body, html_url, author_association}'
+          done < numbers.txt | jq -s . > pulls.json
+          args+=(--pulls pulls.json)
           for platform in macos windows; do
-            python3 Scripts/generate-release-notes.py --platform "$platform" ${args[@]+"${args[@]}"} > "release-notes/notes-$platform.md"
-            {
-              printf '你是千秋輸入法的 %s 發版助理。請以繁體中文整理以下該平台變更；只輸出條列，不加入其他平台或未提到的功能。保留新功能、修正與相容性要求；略過內部實作。\n<changes>\n' "$platform"
-              cat "release-notes/notes-$platform.md"
-              printf '</changes>\n'
-            } > "release-notes/prompt-$platform.txt"
+            notes() { python3 Scripts/generate-release-notes.py --platform "$platform" "${args[@]}" --output "$1"; }
+            notes full > "release-notes/notes-$platform.md"
+            notes written > "release-notes/written-$platform.md"
+            notes prompt > "release-notes/prompt-$platform.txt"
+            notes unwritten > unwritten.md
+            if [[ -s unwritten.md ]]; then
+              { echo "### $platform: no 更新說明, summarized from the description"; cat unwritten.md; } >> "$GITHUB_STEP_SUMMARY"
+            fi
           done
 
+      # also in a dry run: a real release publishes without a pause to read it
       - name: Summarize macOS notes
-        if: ${{ inputs.dry_run == false }}
         continue-on-error: true
         timeout-minutes: 10
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: Scripts/gemini-summarize.sh release-notes/prompt-macos.txt release-notes/summary-macos.md
+        run: |
+          # nothing to summarize: an empty prompt only invites the model to make something up
+          [[ ! -s release-notes/written-macos.md ]] || Scripts/gemini-summarize.sh release-notes/prompt-macos.txt release-notes/summary-macos.md
 
       - name: Summarize Windows notes
-        if: ${{ inputs.dry_run == false }}
         continue-on-error: true
         timeout-minutes: 10
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: Scripts/gemini-summarize.sh release-notes/prompt-windows.txt release-notes/summary-windows.md
+        run: |
+          # nothing to summarize: an empty prompt only invites the model to make something up
+          [[ ! -s release-notes/written-windows.md ]] || Scripts/gemini-summarize.sh release-notes/prompt-windows.txt release-notes/summary-windows.md
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

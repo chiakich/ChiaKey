@@ -29,7 +29,12 @@ def assemble(directory, tag):
         raw = (root / f"notes-{platform}.md").read_text(encoding="utf-8").strip()
         summary_path = root / f"summary-{platform}.md"
         summary = summary_path.read_text(encoding="utf-8").strip() if summary_path.exists() else ""
-        notes = summary or raw or "- 此平台沒有額外的使用者可見變更。"
+        written_path = root / f"written-{platform}.md"
+        nothing = "- 此平台沒有額外的使用者可見變更。"
+        # what the authors wrote, when the AI returned nothing
+        if not summary and written_path.exists():
+            summary = written_path.read_text(encoding="utf-8").strip() or nothing
+        notes = summary or raw or nothing
         if summary and raw:
             notes += f"\n\n<details>\n<summary>完整變更</summary>\n\n{raw}\n\n</details>"
         extra_path = root / f"extra-{platform}.md"

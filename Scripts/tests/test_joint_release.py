@@ -95,6 +95,13 @@ class JointReleaseTests(unittest.TestCase):
             self.assertIn('Windows', (root / 'RELEASE_NOTES.md').read_text(encoding='utf-8'))
             self.assertIn('Windows 安裝檔', (root / 'release-notes-windows.md').read_text(encoding='utf-8'))
             self.assertNotIn('- windows', (root / 'release-notes-macos.md').read_text(encoding='utf-8'))
+            (root / 'summary-macos.md').unlink()
+            for written, shown in [('- Author note', '- Author note'), ('', '沒有額外的使用者可見變更')]:
+                (root / 'written-macos.md').write_text(written, encoding='utf-8')
+                assembly.assemble(root, 'v1.2.7')
+                notes = (root / 'release-notes-macos.md').read_text(encoding='utf-8')
+                self.assertIn(shown, notes.split('<details>')[0])
+                self.assertNotIn('- macos', notes.split('<details>')[0])
             self.assertEqual(len((root / 'SHA256SUMS.txt').read_text(encoding='utf-8').splitlines()), 2)
 
 

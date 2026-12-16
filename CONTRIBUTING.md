@@ -289,7 +289,19 @@ refactor: share GDI text measurement helper
 docs: document Windows development workflow
 ```
 
-Release notes 由 [generate-release-notes.py](Scripts/generate-release-notes.py) 收集 `feat`／`fix`／`perf`／`revert`，其他 type 不會收錄。明確的 `win`／`mac` scope 優先決定平台；未指定平台時會依 Windows 關鍵字與變更檔案路徑判斷，共用核心變更通常列入兩平台。因此請用 `fix` 描述使用者可感受到的錯誤修正，純內部整理使用 `refactor`／`chore`。
+## Pull request 的更新說明
+
+每個 PR 的描述都要有 `## 更新說明` 一段，[PR 範本](.github/pull_request_template.md)已經附上，發版時會直接取用。用一般使用者看得懂的話寫他們會感受到的改變，一項一行，並標明平台：
+
+```markdown
+## 更新說明
+- 全平台：選字更準確，會參考前後更多字詞
+- Windows：修正模式切換通知的中文變成方框
+```
+
+平台只能是 `全平台`、`macOS` 或 `Windows`。使用者感受不到的改動（內部重構、CI、文件、只在開發版啟用的功能）整段只寫「無」。`Pull request notes` 檢查會擋下漏寫或格式不對的描述。合併後仍可修改，發版時會讀取當下的內容。
+
+發版時由 [generate-release-notes.py](Scripts/generate-release-notes.py) 收集，AI 只合併重複項目並統一語氣。沒有這一段的 PR 與直接推送的提交，只有 `feat`／`fix`／`perf`／`revert` 會收錄，並依 `win`／`mac` scope、Windows 關鍵字與變更檔案路徑判斷平台。外部貢獻者的描述合併後仍可能被本人修改，所以只採用合併當下的標題；需要說明時，請在發版時用 `notes_macos`／`notes_windows` 補上。
 
 ## Release package
 
