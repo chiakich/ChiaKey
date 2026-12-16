@@ -32,7 +32,7 @@
 	<key>CFBundleVersion</key>
 	<string>2.0.0</string>
 	<key>ChiaKeyReleaseTag</key>
-	<string>v2.0.0-beta.3</string>
+	<string>v2.0.0-beta.4</string>
 	<key>ComponentInputModeDict</key>
 	<dict>
 		<key>tsInputModeListKey</key>
