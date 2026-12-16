@@ -191,12 +191,19 @@ fi
 # Sandboxed apps keep their own input source cache and rebuild it only after a
 # reboot, so LINE or Safari would not find a new ChiaKey even after a logout
 # (issues #6 and #122). Caches that already list the app are left alone.
+# "$2" is the account to delete as when this runs as root.
 clear_stale_input_source_caches() {
-  for kbdx in "$1"/*/com.apple.IntlDataCache.le.kbdx \
-              "$1"/*/*/com.apple.IntlDataCache.le.kbdx; do
-    [ -f "${kbdx}" ] || continue
+  if [ -z "$1" ] || [ ! -d "$1" ]; then
+    echo "ChiaKey postinstall: no user cache directory; leaving app caches alone" >&2
+    return 0
+  fi
+  # find does not follow symlinks, so nothing outside the directory is touched.
+  /usr/bin/find "$1" -mindepth 2 -maxdepth 3 -type f \
+    -name com.apple.IntlDataCache.le.kbdx 2>/dev/null |
+  while IFS= read -r kbdx; do
     /usr/bin/grep -aqF "/ChiaKey.app" "${kbdx}" && continue
-    /bin/rm -f "${kbdx}" "${kbdx%.kbdx}" 2>/dev/null ||
+    ${2:+/usr/bin/sudo -u "$2"} /bin/rm -f "${kbdx}" "${kbdx%.kbdx}" \
+      </dev/null 2>/dev/null ||
       echo "ChiaKey postinstall: could not clear ${kbdx}" >&2
   done
 }
@@ -204,10 +211,12 @@ clear_stale_input_source_caches() {
 if [ -n "${SANDBOX_DIR}" ]; then
   clear_stale_input_source_caches "${console_home}/DarwinUserCache"
 elif [ "$(/usr/bin/id -u)" != "0" ]; then
-  clear_stale_input_source_caches "$(/usr/bin/getconf DARWIN_USER_CACHE_DIR)"
+  clear_stale_input_source_caches \
+    "$(/usr/bin/getconf DARWIN_USER_CACHE_DIR || true)"
 elif [ -n "${console_uid}" ]; then
   clear_stale_input_source_caches \
-    "$(/usr/bin/sudo -u "${console_user}" /usr/bin/getconf DARWIN_USER_CACHE_DIR)"
+    "$(/usr/bin/sudo -u "${console_user}" /usr/bin/getconf DARWIN_USER_CACHE_DIR || true)" \
+    "${console_user}"
 fi
 
 app_bin="${keep_app}/Contents/MacOS/ChiaKey"
