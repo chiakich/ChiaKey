@@ -527,6 +527,8 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
       loaderService->beep();
     }
   } else if (isReadingKey) {
+    // composing can commit the head of the buffer and leave the mark past its end
+    m_markMode = false;
     CHIAKEY_TYPING_LOG(const BPMF readingBefore = m_BPMFReading.syllable();)
     m_BPMFReading.combineKey(key->keyCode());
     CHIAKEY_TYPING_LOG(m_typingRepairTracker.readingKey(
@@ -1493,6 +1495,8 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
   // dbPath << endl;
 
   OVSQLiteConnection* userDB = OVSQLiteConnection::Open(dbPath);
+  // another process saving right now would otherwise turn learning off here
+  if (userDB) userDB->setBusyTimeout(1000);
 
   // attempt to open the DB clear, if it's readable, we must rekey it
   //     if (userDB) {
@@ -1532,6 +1536,7 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
     } else {
       delete userDB;
       userDB = OVSQLiteConnection::Open(dbPath);
+      if (userDB) userDB->setBusyTimeout(1000);
       // loaderService->logger(OVIMMANDARIN_IDENTIFIER) << "DB is not openable,
       // retrying with the old key" << endl;
 

@@ -26,6 +26,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -34,6 +35,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -2019,6 +2021,108 @@ int RunTeardownLearningSmoke(const std::string& repoRoot,
   return 0;
 }
 
+std::vector<std::string> CodePoints(const std::string& text) {
+  std::vector<std::string> points;
+  for (char byte : text) {
+    if ((byte & 0xC0) != 0x80) points.push_back(std::string());
+    if (!points.empty()) points.back() += byte;
+  }
+  return points;
+}
+
+int RunComposingEditSmoke(const std::string& repoRoot,
+                          const std::string& writableDir,
+                          const std::string& lexiconDatabasePath) {
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = repoRoot + "/ChiaKey-Source";
+  paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = writableDir + "/composing-edit";
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  std::string errorMessage;
+  std::unique_ptr<ChiaKey::Engine> engine =
+      ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &errorMessage);
+  if (!engine) return Fail("failed to create engine: " + errorMessage);
+
+  ChiaKey::KeyEvent left, backspace;
+  left.keyCode = 28;
+  backspace.keyCode = 8;
+  if (!TypeKeys(engine.get(), "ai4au/6fu6aul4"))
+    return Fail("engine rejected a four-syllable word");
+  engine->handleKey(left);
+  engine->handleKey(backspace);
+  if (CodePoints(engine->snapshot().composingText).size() != 3)
+    return Fail("deleting inside a four-character word left: " +
+                engine->snapshot().composingText);
+  engine->reset();
+
+  // Marking, then typing until the full buffer commits its head: the mark must
+  // not outlive the text it pointed at.
+  ChiaKey::KeyEvent mark = left;
+  mark.modifiers.shift = true;
+  for (int i = 0; i < 20; ++i)
+    if (!TypeKeys(engine.get(), i % 2 ? "y94" : "ji3"))
+      return Fail("engine rejected a syllable");
+  engine->handleKey(mark);
+  if (!TypeKeys(engine.get(), "xu3")) return Fail("engine rejected a syllable");
+  engine->handleKey(mark);
+  const ChiaKey::EngineState state = engine->snapshot();
+  const std::vector<std::string> composed = CodePoints(state.composingText);
+  const std::string& tip = state.tooltip;
+  const std::string::size_type colon = tip.find("\xef\xbc\x9a");
+  if (colon == std::string::npos || state.cursorPosition >= composed.size() ||
+      tip.compare(colon + 3, tip.find("\xef\xbc\x8c") - colon - 3,
+                  composed[state.cursorPosition]) != 0)
+    return Fail("the mark does not match the text on screen: " + tip);
+  return 0;
+}
+
+// Another process saving its learning while this one starts must not leave
+// this one without user phrases and learning.
+int RunBusyLearningDatabaseSmoke(const std::string& repoRoot,
+                                 const std::string& writableDir,
+                                 const std::string& lexiconDatabasePath) {
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = repoRoot + "/ChiaKey-Source";
+  paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = writableDir + "/busy-learning";
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  std::string errorMessage;
+  if (!ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &errorMessage))
+    return Fail("failed to create engine: " + errorMessage);
+
+  const std::string database = paths.writablePath + "/SmartMandarinUserData.db";
+  sqlite3* writer = nullptr;
+  if (sqlite3_open(database.c_str(), &writer) != SQLITE_OK ||
+      sqlite3_exec(writer, "BEGIN EXCLUSIVE", nullptr, nullptr, nullptr) !=
+          SQLITE_OK) {
+    sqlite3_close(writer);
+    return Fail("could not lock the learning database");
+  }
+  std::thread release([writer] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    sqlite3_exec(writer, "COMMIT", nullptr, nullptr, nullptr);
+  });
+  std::unique_ptr<ChiaKey::Engine> engine =
+      ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &errorMessage);
+  release.join();
+  sqlite3_close(writer);
+  if (!engine) return Fail("failed to create engine: " + errorMessage);
+
+  if (!TypeKeys(engine.get(), "su3cl3 ")) return Fail("engine rejected a word");
+  const ChiaKey::EngineState state = engine->snapshot();
+  std::size_t pick = 0;
+  for (std::size_t i = 1; i < state.candidateState.candidates.size() && !pick; ++i)
+    if (state.candidateState.candidates[i].size() == 3) pick = i;
+  if (!pick || !engine->selectCandidate(pick)) return Fail("cannot pick a candidate");
+  ChiaKey::KeyEvent returnKey;
+  returnKey.keyCode = 13;
+  engine->handleKey(returnKey);
+  engine.reset();
+  if (TableRows(database, "user_bigram_cache") < 1)
+    return Fail("starting while another process saves turned learning off");
+  return 0;
+}
+
 int LearningRows(const std::string& database) {
   int total = 0;
   for (std::size_t i = 0; i < Manjusri::kLearningCacheTableCount; ++i) {
@@ -2549,6 +2653,12 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result =
           RunTeardownLearningSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result =
+          RunComposingEditSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result = RunBusyLearningDatabaseSmoke(repoRoot, writableDir,
+                                                lexiconDatabasePath))
     return result;
   if (int result =
           RunLearningPauseSmoke(repoRoot, writableDir, lexiconDatabasePath))

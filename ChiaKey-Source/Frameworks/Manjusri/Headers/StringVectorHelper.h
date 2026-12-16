@@ -47,6 +47,8 @@ inline const StringVector StringVectorHelper::SubVector(
 inline const StringVector StringVectorHelper::SubVector(const StringVector& vec,
                                                         size_t from,
                                                         size_t size) {
+  if (from > vec.size()) from = vec.size();
+  if (size > vec.size() - from) size = vec.size() - from;
   return SubVector(vec.begin() + from, vec.begin() + from + size);
 }
 
