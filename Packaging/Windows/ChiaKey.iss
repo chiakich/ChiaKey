@@ -119,6 +119,12 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 ; Every account's login installs the shipped lexicon for that account when it has no usable one;
 ; the installer's own run above only covers the account that installed.
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ChiaKeyLexicon"; ValueData: """{app}\{#Version}\ChiaKeySettings.exe"" /install-lexicon"; Flags: uninsdeletevalue
+; The input method opens settings through this link from sandboxed apps (Start search), which
+; cannot start programs themselves. The settings program takes only a page name from it.
+Root: HKLM; Subkey: "Software\Classes\chiakey-settings"; ValueType: string; ValueName: ""; ValueData: "URL:ChiaKey Settings"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "Software\Classes\chiakey-settings"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKLM; Subkey: "Software\Classes\chiakey-settings\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#Version}\ChiaKeySettings.exe"",0"
+Root: HKLM; Subkey: "Software\Classes\chiakey-settings\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#Version}\ChiaKeySettings.exe"" /link ""%1"""
 
 [UninstallDelete]
 Type: dirifempty; Name: "{app}"

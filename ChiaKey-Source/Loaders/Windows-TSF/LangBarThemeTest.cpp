@@ -99,11 +99,33 @@ void Pump() {
     }
 }
 
+void TestMenuAnchor() {
+    const RECT work{0, 0, 1920, 1032}; // taskbar at the bottom, 48 pixels
+    UINT flags = 0;
+    POINT anchor = MenuAnchor({1700, 1060}, work, &flags);
+    Check(anchor.x == 1700 && anchor.y == 1032 && flags == (TPM_LEFTALIGN | TPM_BOTTOMALIGN),
+          "menu from a bottom taskbar opens above it");
+    const RECT belowTop{0, 48, 1920, 1080};
+    anchor = MenuAnchor({1700, 20}, belowTop, &flags);
+    Check(anchor.y == 48 && flags == (TPM_LEFTALIGN | TPM_TOPALIGN), "menu from a top taskbar opens below it");
+    const RECT leftOfRight{0, 0, 1872, 1080};
+    anchor = MenuAnchor({1900, 1000}, leftOfRight, &flags);
+    Check(anchor.x == 1872 && anchor.y == 1000 && flags == (TPM_RIGHTALIGN | TPM_BOTTOMALIGN),
+          "menu from a right taskbar opens left of it");
+    const RECT rightOfLeft{48, 0, 1920, 1080};
+    anchor = MenuAnchor({20, 1000}, rightOfLeft, &flags);
+    Check(anchor.x == 48 && flags == (TPM_LEFTALIGN | TPM_BOTTOMALIGN), "menu from a left taskbar opens right of it");
+    anchor = MenuAnchor({500, 400}, work, &flags);
+    Check(anchor.x == 500 && anchor.y == 400 && flags == (TPM_LEFTALIGN | TPM_BOTTOMALIGN),
+          "a floating language bar keeps the click point");
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc != 2) return 2;
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     int result = 0;
     try {
+        TestMenuAnchor();
         ThemeRegistry theme;
         theme.set(1);
         g_module = LoadLibraryExW(argv[1], nullptr, LOAD_LIBRARY_AS_DATAFILE);

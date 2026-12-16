@@ -5,6 +5,7 @@
 #include <iterator>
 #include <new>
 #include <shellapi.h>
+#include <windows.system.h>
 #include <utility>
 
 #include "Diagnostics.h"
@@ -758,10 +759,63 @@ void TextService::unadviseFunctionProvider() {
     }
 }
 
+static bool InAppContainer() {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    DWORD isAppContainer = 0, size = 0;
+    const BOOL read = GetTokenInformation(token, TokenIsAppContainer, &isAppContainer,
+                                          sizeof(isAppContainer), &size);
+    CloseHandle(token);
+    return read && isAppContainer;
+}
+
+// Windows.System.Launcher.LaunchUriAsync, the way a sandboxed app opens a link: ShellExecute
+// there finds no handler for chiakey-settings:. combase is called through GetProcAddress so
+// that nothing outside a sandboxed app, which always has WinRT running, depends on it.
+static HRESULT LaunchLink(const std::wstring& link) {
+    using Activate = HRESULT(WINAPI*)(HSTRING, REFIID, void**);
+    using Create = HRESULT(WINAPI*)(PCNZWCH, UINT32, HSTRING*);
+    using Delete = HRESULT(WINAPI*)(HSTRING);
+    HMODULE combase = GetModuleHandleW(L"combase.dll");
+    if (!combase) return HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND);
+    const auto activate = reinterpret_cast<Activate>(GetProcAddress(combase, "RoGetActivationFactory"));
+    const auto create = reinterpret_cast<Create>(GetProcAddress(combase, "WindowsCreateString"));
+    const auto remove = reinterpret_cast<Delete>(GetProcAddress(combase, "WindowsDeleteString"));
+    if (!activate || !create || !remove) return HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND);
+    auto makeString = [&](const wchar_t* text, HSTRING* value) {
+        return create(text, static_cast<UINT32>(wcslen(text)), value);
+    };
+    HSTRING uriClass = nullptr, launcherClass = nullptr, value = nullptr;
+    HRESULT result = makeString(RuntimeClass_Windows_Foundation_Uri, &uriClass);
+    if (SUCCEEDED(result)) result = makeString(RuntimeClass_Windows_System_Launcher, &launcherClass);
+    if (SUCCEEDED(result)) result = makeString(link.c_str(), &value);
+    ComPtr<ABI::Windows::Foundation::IUriRuntimeClassFactory> uriFactory;
+    ComPtr<ABI::Windows::Foundation::IUriRuntimeClass> uri;
+    ComPtr<ABI::Windows::System::ILauncherStatics> launcher;
+    ComPtr<ABI::Windows::Foundation::IAsyncOperation<bool>> operation;
+    if (SUCCEEDED(result)) result = activate(uriClass, IID_PPV_ARGS(&uriFactory));
+    if (SUCCEEDED(result)) result = uriFactory->CreateUri(value, &uri);
+    if (SUCCEEDED(result)) result = activate(launcherClass, IID_PPV_ARGS(&launcher));
+    if (SUCCEEDED(result)) result = launcher->LaunchUriAsync(uri.Get(), &operation);
+    for (HSTRING text : {uriClass, launcherClass, value})
+        if (text) remove(text);
+    return result;
+}
+
 HRESULT TextService::openSettings(HWND parent, const wchar_t* arguments) const {
     ReloadActivity activity(reloadActivity_);
-    const HINSTANCE launched = ShellExecuteW(parent, L"open", SettingsAppPath().c_str(), arguments,
-                                             nullptr, SW_SHOWNORMAL);
+    // A sandboxed app (Start search, Store apps) cannot start the settings program, so it
+    // opens the chiakey-settings: link the installer registers, which starts the program
+    // outside the sandbox. The link names the page by the argument without its slash.
+    if (InAppContainer()) {
+        const std::wstring link = std::wstring(L"chiakey-settings:") +
+                                  (arguments && *arguments == L'/' ? arguments + 1 : L"");
+        const HRESULT result = LaunchLink(link);
+        Trace("openSettings sandboxed hr=0x%08lX", static_cast<unsigned long>(result));
+        return result;
+    }
+    const HINSTANCE launched =
+        ShellExecuteW(parent, L"open", SettingsAppPath().c_str(), arguments, nullptr, SW_SHOWNORMAL);
     const INT_PTR code = reinterpret_cast<INT_PTR>(launched);
     return code > 32 ? S_OK : HRESULT_FROM_WIN32(static_cast<DWORD>(code));
 }

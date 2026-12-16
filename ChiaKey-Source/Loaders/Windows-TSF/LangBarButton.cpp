@@ -6,6 +6,7 @@
 #include <commctrl.h>
 
 #include "ChiaKeyEngine.h"
+#include "Diagnostics.h"
 #include "Guids.h"
 #include "IconIds.h"
 #include "ModuleState.h"
@@ -170,6 +171,25 @@ std::vector<LangBarButton::MenuItem> LangBarButton::menuItems() {
     return items;
 }
 
+POINT MenuAnchor(POINT click, const RECT& work, UINT* alignment) {
+    POINT anchor = click;
+    UINT flags = TPM_LEFTALIGN | TPM_BOTTOMALIGN;
+    if (click.y >= work.bottom) {
+        anchor.y = work.bottom;
+    } else if (click.y < work.top) {
+        anchor.y = work.top;
+        flags = (flags & ~TPM_BOTTOMALIGN) | TPM_TOPALIGN;
+    }
+    if (click.x >= work.right) {
+        anchor.x = work.right;
+        flags = (flags & ~TPM_LEFTALIGN) | TPM_RIGHTALIGN;
+    } else if (click.x < work.left) {
+        anchor.x = work.left;
+    }
+    if (alignment) *alignment = flags;
+    return anchor;
+}
+
 STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT point, const RECT*) {
     auto activity = service_->deferReload(); // TrackPopupMenu pumps a nested message loop
     if (click == TF_LBI_CLK_RIGHT) {
@@ -183,11 +203,23 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT point, const RECT*) 
                             item.label.c_str());
             }
         }
-        HWND owner = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, HWND_DESKTOP,
-                                     nullptr, nullptr, nullptr);
+        // Own the menu by the app's focused window, as other input methods do: Start search
+        // shows its window above ordinary ones, and a menu owned by a window of our own opens
+        // behind it. Only without one does the menu get a window of its own.
+        const HWND focused = GetFocus();
+        HWND owner = focused ? nullptr
+                             : CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 0, 0,
+                                               HWND_DESKTOP, nullptr, nullptr, nullptr);
+        UINT alignment = TPM_LEFTALIGN | TPM_BOTTOMALIGN;
+        POINT anchor = point;
+        MONITORINFO monitor{sizeof(monitor)};
+        if (GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &monitor))
+            anchor = MenuAnchor(point, monitor.rcWork, &alignment);
         const UINT chosen = TrackPopupMenu(
-            menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_BOTTOMALIGN, point.x,
-            point.y, 0, owner ? owner : GetDesktopWindow(), nullptr);
+            menu, TPM_RETURNCMD | TPM_NONOTIFY | alignment, anchor.x, anchor.y, 0,
+            focused ? focused : owner ? owner : GetDesktopWindow(), nullptr);
+        Trace("menu focused=%d chosen=%u error=%lu", focused ? 1 : 0, chosen,
+              chosen ? 0ul : GetLastError());
         if (chosen) OnMenuSelect(chosen);
         if (owner) DestroyWindow(owner);
         DestroyMenu(menu);

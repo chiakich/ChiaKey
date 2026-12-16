@@ -497,6 +497,24 @@ namespace ChiaKey.Settings
 
         internal const string FromShellArgument = "/from-shell";
 
+        // The installer registers chiakey-settings: to run "ChiaKeySettings.exe /link <link>",
+        // so the input method can open settings from a sandboxed (AppContainer) app such as
+        // Start search, which cannot start the program itself. Anything can open such a link,
+        // so it only ever picks one of the pages.
+        internal const string LinkArgument = "/link";
+
+        internal static string[] LinkArguments(string link)
+        {
+            const string scheme = "chiakey-settings:";
+            string page = link ?? "";
+            if (page.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)) page = page.Substring(scheme.Length);
+            page = page.Trim('/', ' ').ToLowerInvariant();
+            if (page == "phrases") return new[] { "/phrases" };
+            if (page == "dictionary") return new[] { "/dictionary" };
+            if (page == "about") return new[] { "/about" };
+            return new string[0];
+        }
+
         [DllImport("advapi32.dll", SetLastError = true)]
         private static extern bool GetTokenInformation(IntPtr token, int infoClass, out int info, int length, out int returned);
 

@@ -407,6 +407,18 @@ namespace ChiaKey.Settings
             return base.ProcessMnemonic(charCode);
         }
 
+        // a second launch asks the window already open for its page
+        protected override void WndProc(ref Message message)
+        {
+            if (ShowPaneMessage != 0 && message.Msg == ShowPaneMessage)
+            {
+                int index = message.WParam.ToInt32();
+                if (index >= 0 && index < panes.Count) ShowPane(index);
+                return;
+            }
+            base.WndProc(ref message);
+        }
+
         private void ShowPane(int index)
         {
             for (int i = 0; i < panes.Count; ++i)
@@ -1176,6 +1188,15 @@ namespace ChiaKey.Settings
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr window);
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int RegisterWindowMessage(string name);
+
+        [DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+        private static readonly int ShowPaneMessage = RegisterWindowMessage("ChiaKey.Settings.ShowPane");
+        private const int AboutPane = 8;
+
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
 
@@ -1188,6 +1209,9 @@ namespace ChiaKey.Settings
             // the working folder. As long as one runs, the next upgrade cannot remove the folder.
             try { Environment.CurrentDirectory = Environment.SystemDirectory; }
             catch (Exception) { }
+            // chiakey-settings: links name only a page; nothing else on that command line counts
+            if (args.Length > 0 && args[0] == UpdateService.LinkArgument)
+                args = UpdateService.LinkArguments(args.Length > 1 ? args[1] : "");
             if (args.Length > 0 && args[0] == "/update-background")
             {
                 UpdateService.RunBackground(args.Length > 1 && args[1] == UpdateService.FromShellArgument);
@@ -1250,6 +1274,7 @@ namespace ChiaKey.Settings
             bool phrases = args.Length > 0 &&
                            string.Equals(args[0], PhraseEditorArgument, StringComparison.OrdinalIgnoreCase);
             bool dictionary = args.Length > 0 && string.Equals(args[0], "/dictionary", StringComparison.OrdinalIgnoreCase);
+            bool about = args.Length > 0 && string.Equals(args[0], "/about", StringComparison.OrdinalIgnoreCase);
             // These windows share an EXE, but the shell must match each to its own
             // shortcut/icon instead of grouping the phrase editor with settings.
             SetCurrentProcessExplicitAppUserModelID(dictionary ? "ChiaKey.Dictionary" :
@@ -1267,7 +1292,10 @@ namespace ChiaKey.Settings
                     foreach (string locale in new[] { "zh-TW", "zh-CN", "en" })
                         if (existing == IntPtr.Zero) existing = FindWindow(null, Ui.Translate(canonicalTitle, locale));
                     if (existing != IntPtr.Zero)
+                    {
+                        if (about) PostMessage(existing, ShowPaneMessage, new IntPtr(AboutPane), IntPtr.Zero);
                         SetForegroundWindow(existing);
+                    }
                     return;
                 }
                 Application.EnableVisualStyles();
@@ -1284,8 +1312,7 @@ namespace ChiaKey.Settings
                 }
                 string data = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ChiaKey");
-                bool about = args.Length > 0 && string.Equals(args[0], "/about", StringComparison.OrdinalIgnoreCase);
-                Application.Run(new SettingsForm(data, about ? 8 : 0));
+                Application.Run(new SettingsForm(data, about ? AboutPane : 0));
             }
         }
     }

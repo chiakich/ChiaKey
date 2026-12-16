@@ -87,6 +87,13 @@ namespace ChiaKey.Settings
             foreach (string bad in new[] { "../escape", "..", "a\\b", "CON.db", "version.", "a:b", "a\nsecond" })
                 Reject(delegate { UpdateService.Component(bad); }, "unsafe component accepted: " + bad);
             Check(UpdateService.Component("2026.10.2-abc") == "2026.10.2-abc", "safe component");
+            Check(UpdateService.LinkArguments("chiakey-settings:").Length == 0, "a bare link opens settings");
+            Check(UpdateService.LinkArguments("chiakey-settings://Phrases/")[0] == "/phrases", "a link opens the phrase editor");
+            Check(UpdateService.LinkArguments("chiakey-settings:dictionary")[0] == "/dictionary", "a link opens the dictionary");
+            Check(UpdateService.LinkArguments("chiakey-settings:about")[0] == "/about", "a link opens About");
+            foreach (string other in new[] { "chiakey-settings:/remove-input-list", "chiakey-settings:\" /update-background",
+                "/install-lexicon", "chiakey-settings:update-prompt", null })
+                Check(UpdateService.LinkArguments(other).Length == 0, "a link reaches nothing but a page: " + other);
             foreach (string bad in new[] { "http://github.com/chiakich/ChiaKey/releases/download/v1/a", "https://github.com.evil/chiakich/ChiaKey/releases/download/v1/a",
                 "https://github.com/chiakich/ChiaKey/releases/download/../evil", "https://github.com/chiakich/ChiaKey/releases/download/%2e%2e/a" })
                 Reject(delegate { UpdateService.AllowedUrl(bad, UpdateService.AppRepository); }, "unsafe URL accepted");
