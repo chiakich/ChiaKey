@@ -87,6 +87,21 @@ int main(void) {
           @"the current Windows preview sorts below macOS for legacy comparison");
     Check([ChiaKeyUpdateService compareVersion:@"win-v99.0.0-beta.1" toVersion:@"v1.2.6"] == NSOrderedDescending,
           @"a future higher Windows version shows why legacy beta clients need care");
+    // the Preferences update pane and the updater both ask a bundle for this
+    NSString *bundlePath = [NSTemporaryDirectory()
+        stringByAppendingPathComponent:[[NSProcessInfo processInfo] globallyUniqueString]];
+    NSString *contents = [bundlePath stringByAppendingPathComponent:@"Contents"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:contents
+                              withIntermediateDirectories:YES attributes:nil error:NULL];
+    [@{@"CFBundleVersion": @"2.0.0", @"ChiaKeyReleaseTag": @"v2.0.0-beta.3"}
+        writeToFile:[contents stringByAppendingPathComponent:@"Info.plist"] atomically:YES];
+    NSString *installed =
+        [ChiaKeyUpdateService releaseVersionOfBundle:[NSBundle bundleWithPath:bundlePath]];
+    [[NSFileManager defaultManager] removeItemAtPath:bundlePath error:NULL];
+    Check([installed isEqual:@"v2.0.0-beta.3"] &&
+              [ChiaKeyUpdateService compareVersion:installed toVersion:@"v2.0.0-beta.4"] == NSOrderedAscending &&
+              [ChiaKeyUpdateService compareVersion:installed toVersion:@"v2.0.0"] == NSOrderedAscending,
+          @"an installed beta sees the next beta and the final release");
     puts("Mac release selection: OK");
   }
   return 0;

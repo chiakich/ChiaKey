@@ -57,6 +57,7 @@ extern NSString *const ChiaKeyIncludeBetaReleasesDefaultsKey;
 // Version of the installed input method, not of whatever bundle is running
 // this code (the Updater lives inside the IME bundle's SharedSupport).
 + (NSString *)installedApplicationVersion;
++ (NSString *)releaseVersionOfBundle:(NSBundle *)bundle;
 
 + (NSComparisonResult)compareVersion:(NSString *)lhs
                            toVersion:(NSString *)rhs;
