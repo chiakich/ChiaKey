@@ -136,15 +136,16 @@ manifest 雜湊與簽章；2.0 起沒有 V1 詞庫，也沒有用本機 DB 打�
 2. 同步調整 macOS 的兩份 plist、Windows CMake 版號，保存確切提交的 Git bundle。
 3. 建置並驗證 macOS `.pkg`；Windows reusable workflow 從同一 bundle 建置 x64／x86
    DLL、設定程式、離線測試與 Inno Setup installer。任一失敗都不發布。
-4. 從上次共同 tag 的 conventional commit messages 依平台收集變更，分別產生 AI 摘要。
-   `feat(win)`／`fix(win)` 僅 Windows，`feat(mac)`／`fix(mac)` 僅 macOS；未指定平台
-   的使用者變更預設共用，既有無 scope 提交依 Windows 關鍵字與檔案路徑分流。
-   收集 feat／fix／perf／revert，略過 docs／ci／test／refactor／chore 等內部提交。
+4. 從上次共同 tag 之後合併的 PR 收集描述中的 `## 更新說明`，依平台照原文條列（格式見
+   `CONTRIBUTING.md`），AI 只根據這些條列替每個平台寫一小段摘要，
+   放在條列上方，App 的更新視窗會先看到它。
+   「完整變更」列出 PR 標題與連結。沒有這一段的 PR 與直接推送的提交只會出現在那裡，
+   並記在 notes job 的 summary，請確認。
    可用 `notes_macos`／`notes_windows` 在 workflow 輸入補充 Markdown，原文追加至
    平台 notes 與 CDN notes，不經 AI 改寫；無須維護每項變更的額外文件。
-   stable 版的基準是上次 stable，包含整個 Beta 系列；AI 失敗使用平台原始清單。
+   stable 版的基準是上次 stable，包含整個 Beta 系列；AI 失敗時只少了摘要。
 5. 合併兩平台 SHA256SUMS.txt 與 notes，確認產物版號；dry_run 在此上傳完整
-   artifacts 與 notes 預覽，不推送版號提交、tag，不建立 release，也不寫入 CDN。
+   artifacts 與 notes 預覽（含 AI 摘要），不推送版號提交、tag，不建立 release，也不寫入 CDN。
 6. 實際發布時推送兩平台確實建置的提交與共同 tag。原分支若已移動則中止，不 rebase。
 7. 完整產物先上傳 GitHub draft，完成後才公開為共同 release。只有 stable 設為 Latest。
 8. 發布兩個平台 CDN feed 與專屬 notes，並維持既有 macOS `/chiakey/appcast.json`
