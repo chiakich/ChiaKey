@@ -1719,6 +1719,9 @@ static void TestDownload(const fs::path& base) {
   Store store(base / "download");
   const fs::path remote = base / "download-remote";
   FakeFetcher fetcher;
+  const string root = store.root.u8string();
+  CHECK(LatestKnownVersion(root, "2027.01.1").empty());
+  CHECK(LastCheckTime(root) == 0);
 
   // nothing installed: a day-old release is taken at once
   const Published first = Publish(remote / "a", Version("2027.01.3"));
@@ -1750,6 +1753,17 @@ static void TestDownload(const fs::path& base) {
   report = RunUpdate(&store, &fetcher);
   CHECK(report.result == UpdateResult::TooRecent);
   CHECK(!fetcher.asked(c_release));
+  CHECK(LatestKnownVersion(root, "2027.01.3") == "2027.01.10");
+  CHECK(LatestKnownVersion(root, "2027.01.11") == "2027.01.11");
+  CHECK(LatestKnownVersion(root, "dev") == "2027.01.10");
+  // a round no source answers keeps what the last one learned
+  FakeFetcher offline;
+  const std::int64_t checked = store.now;
+  CHECK(LastCheckTime(root) == checked);
+  store.now += c_day / 24;
+  CHECK(RunUpdate(&store, &offline).result == UpdateResult::Failed);
+  CHECK(LastCheckTime(root) == checked);
+  CHECK(LatestKnownVersion(root, "2027.01.3") == "2027.01.10");
   store.now = c_published + 10 * c_day;
 
   // the CDN's pointer is missing and its lexicon.db is damaged: GitHub

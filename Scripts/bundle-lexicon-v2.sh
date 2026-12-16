@@ -38,13 +38,11 @@ TOOL="$WORK/build/chiakey_lexicon_package_tool"
 
 PACKAGE="$WORK/package"
 mkdir -p "$PACKAGE"
-if [[ -n "$FROM" ]]; then
-  cp "$FROM/manifest.json" "$FROM/manifest.json.sig" "$PACKAGE/"
-else
-  echo "Fetching ${LEXICON_V2_REPO} ${LEXICON_V2_TAG}"
-  gh release download "$LEXICON_V2_TAG" -R "$LEXICON_V2_REPO" \
-    -p manifest.json -p manifest.json.sig -D "$PACKAGE"
+if [[ -z "$FROM" ]]; then
+  FROM="$WORK/fetched"
+  "$ROOT_DIR/Scripts/fetch-lexicon-v2.sh" "$FROM"
 fi
+cp "$FROM/manifest.json" "$FROM/manifest.json.sig" "$PACKAGE/"
 actual="$(shasum -a 256 "$PACKAGE/manifest.json" | cut -d' ' -f1)"
 if [[ "$actual" != "$LEXICON_V2_MANIFEST_SHA256" ]]; then
   echo "manifest.json is not the pinned one: $actual" >&2
@@ -54,11 +52,7 @@ fi
 names="$(/usr/bin/plutil -extract files json -o - "$PACKAGE/manifest.json" |
   /usr/bin/ruby -rjson -e 'JSON.parse(STDIN.read).each { |f| n = f.fetch("name"); abort "bad name #{n}" unless n =~ /\A[A-Za-z0-9._-]+\z/; puts n }')"
 for name in $names; do
-  if [[ -n "$FROM" ]]; then
-    cp "$FROM/$name" "$PACKAGE/"
-  else
-    gh release download "$LEXICON_V2_TAG" -R "$LEXICON_V2_REPO" -p "$name" -D "$PACKAGE"
-  fi
+  cp "$FROM/$name" "$PACKAGE/"
 done
 
 # The same install the app will do, into an empty root: signature, hashes,
