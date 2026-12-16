@@ -1262,7 +1262,6 @@ bool HasHanIdeograph(const std::string& utf8) {
 void NoteV2Typed(const ChiaKey::Runtime& runtime, const std::string& committed) {
     static std::atomic<bool> noted{false};
     if (noted.load() || runtime.primaryInputMethod() != "SmartMandarin" || !HasHanIdeograph(committed)) return;
-    noted = true;
     std::string writable;
     {
         RuntimeHolder& holder = Holder();
@@ -1273,7 +1272,9 @@ void NoteV2Typed(const ChiaKey::Runtime& runtime, const std::string& committed) 
     if (writable.empty()) return;
     const std::wstring marker = Utf8ToWide(OVPathHelper::PathCat(writable, kV2TypedMarker));
     HANDLE file = CreateFileW(marker.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    if (file == INVALID_HANDLE_VALUE) return;
+    CloseHandle(file);
+    noted = true;
 }
 }  // namespace
 

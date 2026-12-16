@@ -30,6 +30,7 @@ const std::uint64_t c_signatureLimit = c_maxSignatureSize;
 const char* const c_stateDirectory = "update-state";
 const char* const c_lastCheckName = "last-check";
 const char* const c_lastAttemptName = "last-attempt";
+const char* const c_latestVersionName = "latest-version";
 const char* const c_validatorsName = "validators";
 // manifest hash of a newer bundle the installer refused, so it is not retried
 const char* const c_rejectedBundleName = "rejected-bundle";
@@ -415,6 +416,18 @@ bool UpdateIsDue(const UpdateOptions& options) {
                  options.minimumIntervalSeconds / 4);
 }
 
+std::string LatestKnownVersion(const std::string& root,
+                               const std::string& installed) {
+  std::string version;
+  if (!ReadBytes(fs::u8path(root) / c_stateDirectory / c_latestVersionName, 64,
+                 &version))
+    return std::string();
+  version = version.substr(0, version.find('\n'));
+  int order = 0;
+  return CompareVersions(version, installed, &order) && order < 0 ? installed
+                                                                  : version;
+}
+
 UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
   UpdateReport report;
   std::string error;
@@ -442,6 +455,9 @@ UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
   }
   RunRound(options, installer.get(), &report);
   RecordTime(options, c_lastAttemptName);
+  if (!report.version.empty())
+    WriteBytes(StateDirectory(options) / c_latestVersionName,
+               report.version + "\n");
   if (report.result == UpdateResult::Installed ||
       report.result == UpdateResult::UpToDate ||
       report.result == UpdateResult::TooRecent)

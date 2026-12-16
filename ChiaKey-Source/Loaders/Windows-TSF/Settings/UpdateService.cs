@@ -723,16 +723,27 @@ namespace ChiaKey.Settings
         }
 
         // The update pane's button checks now, past the tool's daily throttle and random delay.
-        internal int UpdateLexiconPackageNow()
+        internal int UpdateLexiconPackageNow(out bool tooRecent)
         {
             string output;
-            return RunLexiconPackageToolNow(LexiconPackageUpdateArguments("0", "0"), out output);
+            int status = RunLexiconPackageToolNow(LexiconPackageUpdateArguments("0", "0"), out output);
+            tooRecent = output.Contains("is not old enough yet");
+            return status;
         }
 
         internal string LexiconPackageVersion()
         {
+            string latest;
+            return LexiconPackageVersion(out latest);
+        }
+
+        // latest: what the last check that got an answer saw, "" before the first one
+        internal string LexiconPackageVersion(out string latest)
+        {
             string output;
+            latest = "";
             if (RunLexiconPackageToolNow("status --root " + Quote(LexiconPackageRoot), out output) != 0) return "0";
+            latest = Regex.Match(output, @"^latest (\S+)", RegexOptions.Multiline).Groups[1].Value;
             Match version = Regex.Match(output, @"\(version ([^)]+)\)");
             return version.Success ? version.Groups[1].Value : "0";
         }

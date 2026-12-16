@@ -67,8 +67,39 @@ static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
   return [version length] ? version : nil;
 }
 
-- (NSString *)_currentLexiconDisplayVersion {
-  return [self _runningDatabaseVersion];
+// First capture of the pattern in what the tool's status command prints.
+- (NSString *)_capture:(NSString *)pattern in:(NSString *)output {
+  NSRegularExpression *expression = [NSRegularExpression
+      regularExpressionWithPattern:pattern
+                           options:NSRegularExpressionAnchorsMatchLines
+                             error:NULL];
+  NSTextCheckingResult *match =
+      [expression firstMatchInString:output
+                             options:0
+                               range:NSMakeRange(0, [output length])];
+  return match ? [output substringWithRange:[match rangeAtIndex:1]] : nil;
+}
+
+- (NSString *)_lexiconPackageStatus {
+  NSString *tool = [self _lexiconPackageToolPath];
+  if (!tool) return @"";
+  NSTask *task = [[[NSTask alloc] init] autorelease];
+  NSPipe *pipe = [NSPipe pipe];
+  [task setLaunchPath:tool];
+  [task setArguments:@[ @"status", @"--root", [self _lexiconPackageRoot] ]];
+  [task setStandardOutput:pipe];
+  [task setStandardError:[NSFileHandle fileHandleWithNullDevice]];
+  @try {
+    [task launch];
+  } @catch (NSException *exception) {
+    return @"";
+  }
+  NSData *data = [[pipe fileHandleForReading] readDataToEndOfFile];
+  [task waitUntilExit];
+  NSString *output =
+      [[[NSString alloc] initWithData:data
+                             encoding:NSUTF8StringEncoding] autorelease];
+  return output ? output : @"";
 }
 
 - (NSString *)_currentApplicationVersion {
@@ -201,11 +232,13 @@ static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
 
 - (void)_getLexiconVersionInfo {
   NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-  NSString *currentVersion = [self _currentLexiconDisplayVersion];
+  NSString *status = [self _lexiconPackageStatus];
+  NSString *currentVersion = [self _runningDatabaseVersion];
+  if (!currentVersion)
+    currentVersion = [self _capture:@"\\(version ([^)]+)\\)" in:status];
   NSString *latestCheck =
       [defaults stringForKey:ChiaKeyLatestLexiconCheckDefaultsKey];
-  // a package check installs whatever is newer, so once checked, current is latest
-  NSString *latestVersion = [latestCheck length] ? currentVersion : nil;
+  NSString *latestVersion = [self _capture:@"^latest (\\S+)" in:status];
 
   [_lexiconCurrentVersionTextField
       setStringValue:[self _displayString:currentVersion
@@ -289,9 +322,11 @@ static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
   BOOL hasBundle = [[NSFileManager defaultManager]
       fileExistsAtPath:[bundled stringByAppendingPathComponent:@"manifest.json"]];
   NSMutableArray *arguments;
+  BOOL checks = YES;
   if (!showAlerts && ![self _isAutomaticLexiconUpdateEnabled]) {
     // opening the pane must not download for a user who turned updates off
     if (!hasBundle) return;
+    checks = NO;
     arguments = [NSMutableArray arrayWithArray:@[
       @"install-bundled", @"--root", root, @"--from", bundled, @"--resources",
       resources, @"--scratch", scratch
@@ -330,14 +365,19 @@ static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
     NSString *message = [output copy];
     dispatch_async(dispatch_get_main_queue(), ^{
       [self _setLexiconBusy:NO];
-      NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-      [defaults setObject:[self _formatDate:[NSDate date]]
-                   forKey:ChiaKeyLatestLexiconCheckDefaultsKey];
-      [defaults synchronize];
+      if (checks)
+        [[NSUserDefaults standardUserDefaults]
+            setObject:[self _formatDate:[NSDate date]]
+               forKey:ChiaKeyLatestLexiconCheckDefaultsKey];
       if (showAlerts) {
         if (status == 0) {
           [self _showAlertWithTitle:LFLSTR(@"Lexicon updated")
                             message:[self _displayString:message fallback:@""]];
+        } else if (status == 3 &&
+                   [message rangeOfString:@"is not old enough yet"].location !=
+                       NSNotFound) {
+          [self _showAlertWithTitle:LFLSTR(@"A newer lexicon is waiting")
+                            message:LFLSTR(@"It was released less than three days ago and installs after that.")];
         } else if (status == 3) {
           [self _showAlertWithTitle:LFLSTR(@"You are now using the newest version.")
                             message:LFLSTR(@"You need not to update your lexicon")];

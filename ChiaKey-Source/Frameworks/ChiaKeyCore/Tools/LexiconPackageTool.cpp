@@ -271,6 +271,9 @@ int main(int argc, char* argv[]) {
               << ")\n"
               << package->pathForRole(kRoleLexiconDatabase) << "\n"
               << package->pathForRole(kRoleBigramStore) << std::endl;
+    const std::string latest =
+        LatestKnownVersion(root, package->manifest().version);
+    if (!latest.empty()) std::cout << "latest " << latest << std::endl;
     if (!args["--probe"].empty()) {
       if (args["--resources"].empty() || args["--scratch"].empty())
         return Usage();
