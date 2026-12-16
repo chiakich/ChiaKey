@@ -160,11 +160,12 @@ namespace ChiaKey.Settings
         {
             try
             {
-                string latest = "";
-                string version = await Task.Run(delegate { return service.LexiconPackageVersion(out latest); });
+                string latest = "", checkedAt = "";
+                string version = await Task.Run(delegate { return service.LexiconPackageVersion(out latest, out checkedAt); });
                 if (IsDisposed) return;
                 section.current.Text = version;
                 if (latest != "") section.latest.Text = latest;
+                if (checkedAt != "") section.checkedAt.Text = checkedAt;
             }
             catch (Exception error) { if (!IsDisposed) section.status.Text = Ui.Text("無法讀取詞庫：") + error.Message; }
         }
@@ -178,13 +179,13 @@ namespace ChiaKey.Settings
             try
             {
                 bool tooRecent = false;
-                string latest = "";
+                string latest = "", checkedAt = "";
                 int status = await Task.Run(delegate { return service.UpdateLexiconPackageNow(out tooRecent); });
-                string version = await Task.Run(delegate { return service.LexiconPackageVersion(out latest); });
+                string version = await Task.Run(delegate { return service.LexiconPackageVersion(out latest, out checkedAt); });
                 if (IsDisposed) return;
                 section.current.Text = version;
                 if (latest != "") section.latest.Text = latest;
-                section.checkedAt.Text = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+                if (checkedAt != "") section.checkedAt.Text = checkedAt;
                 section.status.Text = status == 0 ? Ui.Text("詞庫已更新。") :
                     status == 3 && tooRecent ? Ui.Text("新版詞庫發佈未滿三天，滿三天後才會安裝。") :
                     status == 3 ? Ui.Text("已是最新版本。") :

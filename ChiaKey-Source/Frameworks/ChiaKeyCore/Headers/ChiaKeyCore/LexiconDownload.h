@@ -127,6 +127,9 @@ bool UpdateIsDue(const UpdateOptions& options);
 std::string LatestKnownVersion(const std::string& root,
                                const std::string& installed);
 
+// When a check last completed, epoch seconds; 0 before the first one.
+std::int64_t LastCheckTime(const std::string& root);
+
 // Installs the signed package the app ships when nothing installed is usable
 // (before the first release is published, or after an install broke) or the
 // installed release is older than the bundle (an app update). Usable means

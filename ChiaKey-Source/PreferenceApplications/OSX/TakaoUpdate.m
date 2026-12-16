@@ -25,8 +25,6 @@ static NSString *const ChiaKeyLatestApplicationDefaultsKey =
 static NSString *const ChiaKeyLatestApplicationCheckDefaultsKey =
     @"ChiaKeyLatestApplicationCheck";
 
-static NSString *const ChiaKeyLatestLexiconCheckDefaultsKey =
-    @"ChiaKeyLatestLexiconCheck";
 static NSString *const ChiaKeyLexiconAutoUpdateEnabledPreferenceKey =
     @"ShouldAutoUpdateLexicon";
 static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
@@ -231,13 +229,16 @@ static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
 }
 
 - (void)_getLexiconVersionInfo {
-  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
   NSString *status = [self _lexiconPackageStatus];
-  NSString *currentVersion = [self _runningDatabaseVersion];
-  if (!currentVersion)
-    currentVersion = [self _capture:@"\\(version ([^)]+)\\)" in:status];
+  // the running input method takes a while to load a package just installed
+  NSString *currentVersion =
+      [self _capture:@"\\(version ([^)]+)\\)" in:status];
+  if (!currentVersion) currentVersion = [self _runningDatabaseVersion];
+  NSString *checked = [self _capture:@"^checked (\\d+)" in:status];
   NSString *latestCheck =
-      [defaults stringForKey:ChiaKeyLatestLexiconCheckDefaultsKey];
+      checked ? [self _formatDate:[NSDate dateWithTimeIntervalSince1970:
+                                              [checked doubleValue]]]
+              : nil;
   NSString *latestVersion = [self _capture:@"^latest (\\S+)" in:status];
 
   [_lexiconCurrentVersionTextField
@@ -322,11 +323,9 @@ static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
   BOOL hasBundle = [[NSFileManager defaultManager]
       fileExistsAtPath:[bundled stringByAppendingPathComponent:@"manifest.json"]];
   NSMutableArray *arguments;
-  BOOL checks = YES;
   if (!showAlerts && ![self _isAutomaticLexiconUpdateEnabled]) {
     // opening the pane must not download for a user who turned updates off
     if (!hasBundle) return;
-    checks = NO;
     arguments = [NSMutableArray arrayWithArray:@[
       @"install-bundled", @"--root", root, @"--from", bundled, @"--resources",
       resources, @"--scratch", scratch
@@ -365,15 +364,11 @@ static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
     NSString *message = [output copy];
     dispatch_async(dispatch_get_main_queue(), ^{
       [self _setLexiconBusy:NO];
-      if (checks)
-        [[NSUserDefaults standardUserDefaults]
-            setObject:[self _formatDate:[NSDate date]]
-               forKey:ChiaKeyLatestLexiconCheckDefaultsKey];
       if (showAlerts) {
         if (status == 0) {
           [self _showAlertWithTitle:LFLSTR(@"Lexicon updated")
                             message:[self _displayString:message fallback:@""]];
-        } else if (status == 3 &&
+        } else if (status == 3 && message &&
                    [message rangeOfString:@"is not old enough yet"].location !=
                        NSNotFound) {
           [self _showAlertWithTitle:LFLSTR(@"A newer lexicon is waiting")

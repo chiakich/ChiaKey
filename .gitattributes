@@ -1,0 +1,3 @@
+# Git Bash cannot run scripts checked out with CRLF
+*.sh text eol=lf
+*.env text eol=lf

@@ -733,17 +733,20 @@ namespace ChiaKey.Settings
 
         internal string LexiconPackageVersion()
         {
-            string latest;
-            return LexiconPackageVersion(out latest);
+            string latest, checkedAt;
+            return LexiconPackageVersion(out latest, out checkedAt);
         }
 
-        // latest: what the last check that got an answer saw, "" before the first one
-        internal string LexiconPackageVersion(out string latest)
+        // latest and checkedAt: what the last completed check saw and when, "" before the first one
+        internal string LexiconPackageVersion(out string latest, out string checkedAt)
         {
             string output;
-            latest = "";
-            if (RunLexiconPackageToolNow("status --root " + Quote(LexiconPackageRoot), out output) != 0) return "0";
+            int status = RunLexiconPackageToolNow("status --root " + Quote(LexiconPackageRoot), out output);
+            long seconds;
+            checkedAt = long.TryParse(Regex.Match(output, @"^checked (\d+)", RegexOptions.Multiline).Groups[1].Value, out seconds)
+                ? new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(seconds).ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "";
             latest = Regex.Match(output, @"^latest (\S+)", RegexOptions.Multiline).Groups[1].Value;
+            if (status != 0) return "0";
             Match version = Regex.Match(output, @"\(version ([^)]+)\)");
             return version.Success ? version.Groups[1].Value : "0";
         }

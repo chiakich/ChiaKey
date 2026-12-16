@@ -428,6 +428,18 @@ std::string LatestKnownVersion(const std::string& root,
                                                                   : version;
 }
 
+std::int64_t LastCheckTime(const std::string& root) {
+  std::string text;
+  if (!ReadBytes(fs::u8path(root) / c_stateDirectory / c_lastCheckName, 64,
+                 &text))
+    return 0;
+  try {
+    return std::stoll(text);
+  } catch (...) {
+    return 0;
+  }
+}
+
 UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
   UpdateReport report;
   std::string error;

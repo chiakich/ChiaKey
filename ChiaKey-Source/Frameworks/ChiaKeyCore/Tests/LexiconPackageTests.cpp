@@ -1721,6 +1721,7 @@ static void TestDownload(const fs::path& base) {
   FakeFetcher fetcher;
   const string root = store.root.u8string();
   CHECK(LatestKnownVersion(root, "2027.01.1").empty());
+  CHECK(LastCheckTime(root) == 0);
 
   // nothing installed: a day-old release is taken at once
   const Published first = Publish(remote / "a", Version("2027.01.3"));
@@ -1757,7 +1758,11 @@ static void TestDownload(const fs::path& base) {
   CHECK(LatestKnownVersion(root, "dev") == "2027.01.10");
   // a round no source answers keeps what the last one learned
   FakeFetcher offline;
+  const std::int64_t checked = store.now;
+  CHECK(LastCheckTime(root) == checked);
+  store.now += c_day / 24;
   CHECK(RunUpdate(&store, &offline).result == UpdateResult::Failed);
+  CHECK(LastCheckTime(root) == checked);
   CHECK(LatestKnownVersion(root, "2027.01.3") == "2027.01.10");
   store.now = c_published + 10 * c_day;
 

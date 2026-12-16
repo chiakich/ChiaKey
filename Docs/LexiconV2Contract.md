@@ -271,6 +271,7 @@ LexiconV2/
       <每次安裝一個隨機名稱的子目錄>
   update-state/
     last-check
+    latest-version
     f2/
       manifest.json
       manifest.json.sig

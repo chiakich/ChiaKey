@@ -224,7 +224,7 @@ iOS app + keyboard extension 可放在獨立 repo，並透過 `ChiaKeyCore` 接�
 以下指令從 repo 根目錄，在可使用 MSVC 的 PowerShell 執行。需要兩種詞庫，請替換範例路徑：
 
 - 跑測試用 V1 的 `ChiaKeySource.db`，測試裡的字詞是照它寫的，用 V2 詞庫會失敗。在 macOS 或 Linux 用 `Scripts/install-lexicon-release.sh --dry-run --keep-downloads` 下載，或從 Core MSVC build workflow 的 `lexicon` artifact 取得（保留一天）。
-- 實機打字用釘住的 V2 套件，以 `Scripts/fetch-lexicon-v2.sh C:\path\to\package` 下載（需要 `gh`，可在 Git Bash 執行）。
+- 實機打字用釘住的 V2 套件，在 Git Bash 以 `Scripts/fetch-lexicon-v2.sh /c/path/to/package` 下載（需要 `gh`）。
 
 ### 建置 TSF 前端與測試
 
