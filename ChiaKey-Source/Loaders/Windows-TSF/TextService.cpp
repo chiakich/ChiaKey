@@ -196,6 +196,55 @@ constexpr DisplayAttributeSpec kDisplayAttributes[] = {
     {&kFocusedDisplayAttributeGuid, TF_LS_SOLID, L"千秋輸入法目前詞段"},
 };
 
+// The touch keyboard asks for this when ChiaKey becomes active. Its phonetic layout labels
+// the keys of the standard Bopomofo keyboard and its Changjie layout the radicals Cangjie and
+// Simplex share; other Bopomofo keyboards and user tables get the plain layout.
+class TouchKeyboardLayout final : public ITfFnGetPreferredTouchKeyboardLayout {
+public:
+    TouchKeyboardLayout() { ++g_objectCount; }
+    STDMETHODIMP QueryInterface(REFIID iid, void** object) override {
+        if (!object) return E_INVALIDARG;
+        *object = nullptr;
+        if (iid == IID_IUnknown || iid == IID_ITfFunction ||
+            iid == IID_ITfFnGetPreferredTouchKeyboardLayout) {
+            *object = static_cast<ITfFnGetPreferredTouchKeyboardLayout*>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return ++references_; }
+    STDMETHODIMP_(ULONG) Release() override {
+        const ULONG remaining = --references_;
+        if (!remaining) delete this;
+        return remaining;
+    }
+    STDMETHODIMP GetDisplayName(BSTR* name) override {
+        if (!name) return E_INVALIDARG;
+        *name = SysAllocString(L"千秋輸入法觸控鍵盤");
+        return *name ? S_OK : E_OUTOFMEMORY;
+    }
+    STDMETHODIMP GetLayout(TKBLayoutType* type, WORD* layout) override {
+        if (!type || !layout) return E_INVALIDARG;
+        const std::string method = CurrentInputMethod();
+        if (method == "Generic-cj-cin" || method == "Generic-simplex-cin") {
+            *type = TKBLT_CLASSIC;
+            *layout = TKBL_CLASSIC_TRADITIONAL_CHINESE_CHANGJIE;
+        } else if (TypesStandardBopomofo(method)) {
+            *type = TKBLT_OPTIMIZED;
+            *layout = TKBL_OPT_TRADITIONAL_CHINESE_PHONETIC;
+        } else {
+            *type = TKBLT_CLASSIC;
+            *layout = TKBL_UNDEFINED;
+        }
+        return S_OK;
+    }
+
+private:
+    ~TouchKeyboardLayout() { --g_objectCount; }
+    std::atomic<ULONG> references_{1};
+};
+
 class DisplayAttributeInfo final : public ITfDisplayAttributeInfo {
 public:
     explicit DisplayAttributeInfo(const DisplayAttributeSpec& spec) : spec_(spec) {
@@ -503,6 +552,22 @@ STDMETHODIMP TextService::Activate(ITfThreadMgr* threadManager, TfClientId clien
     return ActivateEx(threadManager, clientId, 0);
 }
 
+// The TIP is registered COM-less, so it may run on a thread that never initialized COM;
+// msctf, already loaded by then, hands out the category manager without CoCreateInstance.
+static ComPtr<ITfCategoryMgr> CreateCategoryManager() {
+    using Create = HRESULT(WINAPI*)(ITfCategoryMgr**);
+    ComPtr<ITfCategoryMgr> manager;
+    HMODULE msctf = GetModuleHandleW(L"msctf.dll");
+    // a test host may not have it loaded yet; a TIP always has
+    if (!msctf) msctf = LoadLibraryExW(L"msctf.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (msctf) {
+        if (const auto create = reinterpret_cast<Create>(GetProcAddress(msctf, "TF_CreateCategoryMgr")))
+            create(&manager);
+    }
+    if (!manager) Trace("TF_CreateCategoryMgr unavailable");
+    return manager;
+}
+
 STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadManager, TfClientId clientId,
                                      DWORD flags) {
     ReloadActivity activity(reloadActivity_);
@@ -515,9 +580,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadManager, TfClientId cli
     Trace("Activate flags=0x%08lX uiLess=%d uiManager=%d", flags, uiLessMode_, uiElementManager_ != nullptr);
     threadManager_ = threadManager;
     clientId_ = clientId;
-    ComPtr<ITfCategoryMgr> categoryManager;
-    if (SUCCEEDED(CoCreateInstance(CLSID_TF_CategoryMgr, nullptr, CLSCTX_INPROC_SERVER,
-                                   IID_PPV_ARGS(&categoryManager)))) {
+    if (const ComPtr<ITfCategoryMgr> categoryManager = CreateCategoryManager()) {
         categoryManager->RegisterGUID(kInputDisplayAttributeGuid, &inputAttributeAtom_);
         categoryManager->RegisterGUID(kFocusedDisplayAttributeGuid, &focusedAttributeAtom_);
     }
@@ -838,7 +901,14 @@ STDMETHODIMP TextService::GetFunction(REFGUID guid, REFIID iid, IUnknown** objec
     ReloadActivity activity(reloadActivity_);
     if (!object) return E_INVALIDARG;
     *object = nullptr;
-    if (guid != GUID_NULL || iid != IID_ITfFnConfigure) return E_NOINTERFACE;
+    if (guid != GUID_NULL) return E_NOINTERFACE;
+    if (iid == IID_ITfFnGetPreferredTouchKeyboardLayout) {
+        auto* layout = new (std::nothrow) TouchKeyboardLayout();
+        if (!layout) return E_OUTOFMEMORY;
+        *object = static_cast<ITfFnGetPreferredTouchKeyboardLayout*>(layout);
+        return S_OK;
+    }
+    if (iid != IID_ITfFnConfigure) return E_NOINTERFACE;
     return QueryInterface(iid, reinterpret_cast<void**>(object));
 }
 

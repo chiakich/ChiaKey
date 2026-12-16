@@ -115,8 +115,13 @@ public:
     STDMETHODIMP GetFunction(REFGUID guid, REFIID iid, IUnknown** object) override {
         if (!object) return E_INVALIDARG;
         *object = nullptr;
-        if (guid != GUID_NULL || iid != IID_ITfFnConfigure) return E_NOINTERFACE;
-        return QueryInterface(iid, reinterpret_cast<void**>(object));
+        if (guid != GUID_NULL) return E_NOINTERFACE;
+        if (iid == IID_ITfFnConfigure) return QueryInterface(iid, reinterpret_cast<void**>(object));
+        // the rest (the touch keyboard layout) are objects of their own, made by the backend
+        ReloadActivity operation(activity_);
+        ComPtr<ITfFunctionProvider> provider;
+        const HRESULT hr = backend_.As(&provider);
+        return FAILED(hr) ? hr : provider->GetFunction(guid, iid, object);
     }
     STDMETHODIMP GetDisplayName(BSTR* name) override {
         ReloadActivity operation(activity_);
