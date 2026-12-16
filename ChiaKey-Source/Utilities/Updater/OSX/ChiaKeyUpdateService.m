@@ -237,6 +237,10 @@ static const NSUInteger kChiaKeyReleaseNotesMaxBytes = 64 * 1024;
 + (NSString *)installedApplicationVersion {
   NSString *path = [self installedApplicationBundlePath];
   NSBundle *bundle = [path length] ? [NSBundle bundleWithPath:path] : nil;
+  return [self releaseVersionOfBundle:bundle];
+}
+
++ (NSString *)releaseVersionOfBundle:(NSBundle *)bundle {
   if (!bundle) return nil;
 
   // CFBundleVersion must stay purely numeric, so the release tag -- which may

@@ -101,13 +101,7 @@ static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
 }
 
 - (NSString *)_currentApplicationVersion {
-  NSString *version =
-      [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"];
-  if (![version length]) {
-    version = [[NSBundle mainBundle]
-        objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-  }
-  return version;
+  return [ChiaKeyUpdateService releaseVersionOfBundle:[NSBundle mainBundle]];
 }
 
 - (NSString *)_displayString:(NSString *)string fallback:(NSString *)fallback {
@@ -336,7 +330,9 @@ static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
       scratch, @"--min-interval", showAlerts ? @"0" : @"72000",
       @"--max-delay", @"0"
     ]];
-    NSString *version = [self _currentApplicationVersion];
+    // the same number the input method's own checks send
+    NSString *version =
+        [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"];
     if ([version length])
       [arguments addObjectsFromArray:@[ @"--app-version", version ]];
     if (hasBundle) [arguments addObjectsFromArray:@[ @"--bundled", bundled ]];
