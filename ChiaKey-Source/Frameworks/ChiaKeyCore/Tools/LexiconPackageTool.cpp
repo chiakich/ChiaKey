@@ -263,6 +263,12 @@ int main(int argc, char* argv[]) {
     std::string error;
     std::unique_ptr<ActivePackage> package =
         ActivePackage::Open(root, SupportedFormats(), &error);
+    // the update panes show these, with or without a usable package
+    const std::string latest = LatestKnownVersion(
+        root, package ? package->manifest().version : std::string());
+    if (!latest.empty()) std::cout << "latest " << latest << std::endl;
+    if (const std::int64_t checked = LastCheckTime(root))
+      std::cout << "checked " << checked << std::endl;
     if (!package) {
       std::cout << "no usable package: " << error << std::endl;
       return 1;

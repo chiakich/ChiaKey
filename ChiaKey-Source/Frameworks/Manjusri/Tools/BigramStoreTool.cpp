@@ -114,7 +114,8 @@ int Verify(const vector<string>& args) {
 
   const double scoreMin = atof(ArgValue(args, "--score-min", "-12").c_str());
   const double scoreMax = atof(ArgValue(args, "--score-max", "0").c_str());
-  const double tolerance = (scoreMax - scoreMin) / 255.0 / 2.0 + 1e-6;
+  const double tolerance =
+      (scoreMax - scoreMin) / ((1u << BigramStore::c_scoreBits) - 1) / 2.0 + 1e-6;
 
   sqlite3_stmt* statement = 0;
   if (sqlite3_prepare_v2(
