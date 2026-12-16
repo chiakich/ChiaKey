@@ -1049,7 +1049,7 @@ static void TestInterruptedInstalls(const fs::path& base) {
   const string current = store.current();
   const fs::path staging = store.formatDirectory() / "staging";
 
-  // died while downloading: one leftover from long ago, one from just now
+  // died while downloading: the lock is free, so even a fresh one is dead
   BuildPackage(staging / "old-download", Version("2027.02.1"));
   BuildPackage(staging / "fresh-download", Version("2027.02.1"));
   Age(staging / "old-download", 25);
@@ -1088,7 +1088,7 @@ static void TestInterruptedInstalls(const fs::path& base) {
   CHECK(store.packages().size() == 1);
   CHECK(report.removed.size() == 2 && report.inUse.empty());
   CHECK(!fs::exists(staging / "old-download"));
-  CHECK(fs::exists(staging / "fresh-download"));
+  CHECK(!fs::exists(staging / "fresh-download"));
   CHECK(!fs::exists(staging / "trash-0011"));
   CHECK(!fs::exists(store.formatDirectory() / "current.json.tmp-0011"));
   CHECK(fs::exists(store.formatDirectory() / "high-water.json.tmp-0022"));
@@ -1928,6 +1928,41 @@ static void TestDownloadConditional(const fs::path& base) {
   CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::NotDue);
   store.now += c_day / 4;
   CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::UpToDate);
+  // a round killed while downloading leaves the same record, and the next
+  // clears what it had staged
+  {
+    struct Killed {};
+    struct KilledFetcher : FakeFetcher {
+      bool get(const string& url, std::uint64_t maxBytes, const Sink& sink,
+               string* error) override {
+        if (Contains(url, "lexicon.db")) throw Killed();
+        return FakeFetcher::get(url, maxBytes, sink, error);
+      }
+    };
+    Store broken(base / "download-killed");
+    KilledFetcher killer;
+    killer.files = fetcher.files;
+    broken.now = store.now;
+    bool killed = false;
+    try {
+      RunUpdate(&broken, &killer, {}, c_day);
+    } catch (const Killed&) {
+      killed = true;
+    }
+    CHECK(killed);
+    const fs::path leftover = broken.formatDirectory() / "staging" / "killed";
+    fs::create_directories(leftover);
+    WriteAll(leftover / "lexicon.db", "half");
+    CHECK(RunUpdate(&broken, &fetcher, {}, c_day).result ==
+          UpdateResult::NotDue);
+    CHECK(fetcher.requested.empty());
+    broken.now += c_day / 4;
+    fetcher.files.clear();
+    CHECK(RunUpdate(&broken, &fetcher, {}, c_day).result ==
+          UpdateResult::Failed);
+    CHECK(!fs::exists(leftover));
+    Serve(&fetcher, "2027.01.11", third, true, true);
+  }
   // an unreadable record is no record
   WriteAll(store.root / "update-state" / "last-check", "soon");
   CHECK(RunUpdate(&store, &fetcher, {}, c_day).result == UpdateResult::NotDue);

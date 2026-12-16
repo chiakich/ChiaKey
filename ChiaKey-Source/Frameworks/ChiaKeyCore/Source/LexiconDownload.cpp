@@ -478,8 +478,11 @@ UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
     Note(&report, error);
     return report;
   }
-  RunRound(options, installer.get(), &report);
+  // both before the download: a round that is killed still counts as one, and
+  // the next clears what it left
   RecordTime(options, c_lastAttemptName);
+  installer->cleanup();
+  RunRound(options, installer.get(), &report);
   if (!report.version.empty())
     ReplaceBytes(StateDirectory(options) / c_latestVersionName,
                  report.version + "\n");
@@ -562,6 +565,8 @@ UpdateResult InstallBundledPackage(const InstallerOptions& options,
   }
   // another installer may have finished while this one waited
   if (usable()) return UpdateResult::UpToDate;
+  // what a killed install left
+  installer->cleanup();
 
   const std::string stagingPath =
       installer->createStagingDirectory(manifest.format, &error);

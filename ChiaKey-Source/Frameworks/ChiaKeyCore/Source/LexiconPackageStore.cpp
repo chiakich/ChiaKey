@@ -913,17 +913,15 @@ class Installer::Impl {
       }
     }
 
-    // Trash is always ours to finish; anything else under staging/, and any
-    // temporary of an interrupted atomic write, only once it is a day old.
+    // install.lock is ours, so whatever is staged by no one here is a dead
+    // installer's. A temporary of an interrupted atomic write may belong to a
+    // process without the lock: only once it is a day old.
     const fs::path staging = directory / c_stagingName;
     const std::vector<std::string> leftovers = ListDirectory(staging);
     for (std::size_t i = 0; i < leftovers.size(); ++i) {
       const fs::path entry = staging / ToPath(leftovers[i]);
       if (staged.count(ToUTF8(entry))) continue;
-      if (leftovers[i].compare(0, std::strlen(c_trashPrefix), c_trashPrefix) ==
-              0 ||
-          OlderThan(entry, c_secondsPerDay))
-        RemoveTree(entry);
+      RemoveTree(entry);
     }
     const std::vector<std::string> entries = ListDirectory(directory);
     for (std::size_t i = 0; i < entries.size(); ++i) {
