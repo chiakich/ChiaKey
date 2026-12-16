@@ -186,8 +186,9 @@ namespace ChiaKey.Settings
                 section.current.Text = version;
                 if (latest != "") section.latest.Text = latest;
                 if (checkedAt != "") section.checkedAt.Text = checkedAt;
-                section.status.Text = status == 0 ? Ui.Text("詞庫已更新。") :
-                    status == 3 && tooRecent ? Ui.Text("新版詞庫發佈未滿三天，滿三天後才會安裝。") :
+                // also after the bundled package was installed, which exits 0
+                section.status.Text = tooRecent ? Ui.Text("新版詞庫發佈未滿三天，滿三天後才會安裝。") :
+                    status == 0 ? Ui.Text("詞庫已更新。") :
                     status == 3 ? Ui.Text("已是最新版本。") :
                     status == 4 ? Ui.Text("另一個詞庫更新正在進行，請稍後再試。") :
                     Ui.Text("檢查失敗：") + "exit " + status;

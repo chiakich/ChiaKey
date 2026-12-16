@@ -27,9 +27,12 @@ if [[ "$actual" != "$LEXICON_V2_MANIFEST_SHA256" ]]; then
 fi
 
 # "name" and "sha256" of each entry of files, in the order the manifest writes them
-files="$(tr -d '\n' <"$DIR/manifest.json" | sed 's/.*"files" *: *\[\([^]]*\)\].*/\1/' | tr '}' '\n' |
-  sed -n 's/.*"name" *: *"\([A-Za-z0-9._-]*\)".*"sha256" *: *"\([0-9a-f]\{64\}\)".*/\1 \2/p')"
-[[ -n "$files" ]] || { echo "manifest.json lists no files" >&2; exit 1; }
+entries="$(tr -d '\n' <"$DIR/manifest.json" | sed 's/.*"files" *: *\[\([^]]*\)\].*/\1/' | tr '}' '\n')"
+files="$(sed -n 's/.*"name" *: *"\([A-Za-z0-9._-]*\)".*"sha256" *: *"\([0-9a-f]\{64\}\)".*/\1 \2/p' <<<"$entries")"
+if [[ -z "$files" || "$(grep -c . <<<"$files")" -ne "$(grep -c '"sha256"' <<<"$entries")" ]]; then
+  echo "cannot read the file list in manifest.json" >&2
+  exit 1
+fi
 while read -r name expected; do
   download "$name" </dev/null
   if [[ "$(sha256 "$DIR/$name")" != "$expected" ]]; then

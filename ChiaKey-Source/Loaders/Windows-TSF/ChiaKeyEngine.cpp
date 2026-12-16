@@ -1266,7 +1266,8 @@ void NoteV2Typed(const ChiaKey::Runtime& runtime, const std::string& committed) 
     {
         RuntimeHolder& holder = Holder();
         std::lock_guard<std::mutex> lock(holder.mutex);
-        if (holder.privateFallback) return;
+        // a session can outlive the private runtime it typed on
+        if (holder.privateFallback || holder.runtime.get() != &runtime) return;
         writable = holder.writablePath;
     }
     if (writable.empty()) return;

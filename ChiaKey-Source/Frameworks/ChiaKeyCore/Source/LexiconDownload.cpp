@@ -108,6 +108,19 @@ bool WriteBytes(const fs::path& path, const std::string& bytes) {
   return out.good();
 }
 
+// For what `status` reads without the install lock, which every writer holds.
+bool ReplaceBytes(const fs::path& path, const std::string& bytes) {
+  fs::path temporary = path;
+  temporary += ".tmp";
+  std::error_code failed;
+  if (WriteBytes(temporary, bytes)) {
+    fs::rename(temporary, path, failed);
+    if (!failed) return true;
+  }
+  fs::remove(temporary, failed);
+  return false;
+}
+
 // Hashes while writing, so a 100 MB file is not read back to check it.
 bool FetchFile(HttpFetcher* fetcher, const std::string& url,
                const ManifestFile& file, const fs::path& path,
@@ -216,8 +229,8 @@ class ManifestCache {
 void RecordTime(const UpdateOptions& options, const char* name) {
   std::error_code ignored;
   fs::create_directories(StateDirectory(options), ignored);
-  WriteBytes(StateDirectory(options) / name,
-             std::to_string(Now(options)) + "\n");
+  ReplaceBytes(StateDirectory(options) / name,
+               std::to_string(Now(options)) + "\n");
 }
 
 // False while the time recorded in `name` is younger than `interval`.
@@ -468,8 +481,8 @@ UpdateReport UpdateLexiconPackage(const UpdateOptions& options) {
   RunRound(options, installer.get(), &report);
   RecordTime(options, c_lastAttemptName);
   if (!report.version.empty())
-    WriteBytes(StateDirectory(options) / c_latestVersionName,
-               report.version + "\n");
+    ReplaceBytes(StateDirectory(options) / c_latestVersionName,
+                 report.version + "\n");
   if (report.result == UpdateResult::Installed ||
       report.result == UpdateResult::UpToDate ||
       report.result == UpdateResult::TooRecent)

@@ -365,14 +365,15 @@ static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
     dispatch_async(dispatch_get_main_queue(), ^{
       [self _setLexiconBusy:NO];
       if (showAlerts) {
-        if (status == 0) {
-          [self _showAlertWithTitle:LFLSTR(@"Lexicon updated")
-                            message:[self _displayString:message fallback:@""]];
-        } else if (status == 3 && message &&
-                   [message rangeOfString:@"is not old enough yet"].location !=
-                       NSNotFound) {
+        // also after the bundled package was installed, which exits 0
+        if (message &&
+            [message rangeOfString:@"is not old enough yet"].location !=
+                NSNotFound) {
           [self _showAlertWithTitle:LFLSTR(@"A newer lexicon is waiting")
                             message:LFLSTR(@"It was released less than three days ago and installs after that.")];
+        } else if (status == 0) {
+          [self _showAlertWithTitle:LFLSTR(@"Lexicon updated")
+                            message:[self _displayString:message fallback:@""]];
         } else if (status == 3) {
           [self _showAlertWithTitle:LFLSTR(@"You are now using the newest version.")
                             message:LFLSTR(@"You need not to update your lexicon")];
