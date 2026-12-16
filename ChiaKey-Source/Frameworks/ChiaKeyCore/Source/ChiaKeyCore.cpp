@@ -19,6 +19,7 @@
 #endif
 #include "OVIMMandarinPackage.h"
 #include "OVIMSmartMandarin.h"
+#include "MappedFile.h"
 
 #if defined(WIN32)
 #include <process.h>
@@ -26,11 +27,14 @@
 #include <unistd.h>
 #endif
 
+#include <atomic>
 #include <cstdio>
 #include <fstream>
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <system_error>
+#include <thread>
 #include <utility>
 
 namespace ChiaKey {
@@ -359,6 +363,14 @@ class CoreContext : public PVLoaderContext {
 
 class Runtime::Impl {
  public:
+  ~Impl() { stopPrefetching(); }
+
+  // the prefetch only speeds up typing, so nothing waits for the rest of it
+  void stopPrefetching() {
+    stopPrefetch = true;
+    if (prefetcher.joinable()) prefetcher.join();
+  }
+
   bool initialize(const RuntimePaths& runtimePaths,
                   const EngineConfig& engineConfig, std::string* errorMessage) {
     paths = runtimePaths;
@@ -540,7 +552,35 @@ class Runtime::Impl {
       }
       return false;
     }
+    prefetchLexicon();
     return true;
+  }
+
+  // After loading, and off this thread: read-ahead queued earlier competes
+  // with the reads the load waits on, and asking for it blocks for a while.
+  // The small stores first: the large bigram store would hold them back.
+  void prefetchLexicon() {
+    std::vector<std::string> files{paths.lexiconDatabasePath};
+    if (package) {
+      for (const char* role : {LexiconV2::kRoleCharPairStore,
+                               LexiconV2::kRoleTrigramStore,
+                               LexiconV2::kRoleBigramStore}) {
+        const std::string path = package->pathForRole(role);
+        if (!path.empty()) files.push_back(path);
+      }
+    }
+    stopPrefetching();
+    stopPrefetch = false;
+    // only a speed-up, so a process out of threads goes on without it
+    try {
+      prefetcher = std::thread([this, files] {
+        for (const std::string& file : files) {
+          if (stopPrefetch) break;
+          Manjusri::MappedFile::Prefetch(file, &stopPrefetch);
+        }
+      });
+    } catch (const std::system_error&) {
+    }
   }
 
   // Anything wrong with the installed package leaves lexiconDatabasePath, the
@@ -596,6 +636,10 @@ class Runtime::Impl {
   }
 
   mutable std::recursive_mutex mutex;
+  // set to end the prefetch early
+  std::atomic<bool> stopPrefetch{false};
+  // joined before the runtime goes: on Windows its code lives in a DLL
+  std::thread prefetcher;
   RuntimePaths paths;
   EngineConfig config;
 

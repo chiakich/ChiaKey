@@ -221,18 +221,21 @@ iOS app + keyboard extension 可放在獨立 repo，並透過 `ChiaKeyCore` 接�
 
 請安裝 Visual Studio／Build Tools 的「使用 C++ 的桌面開發」工作負載（含 MSVC 與 Windows SDK），以及 CMake 3.21 以上。設定程式使用 .NET Framework 4.x 的 `csc.exe`，不需要另裝 .NET SDK；字典使用 WebView2，CMake 會從 Microsoft NuGet 下載固定版本並校驗 SHA-256 的 SDK（首次 configure 需網路），其授權與 loader 隨安裝包提供。內嵌字典另外需要 Evergreen WebView2 Runtime；未安裝時可使用字典的瀏覽器開啟功能。若 CMake 顯示找不到 `csc.exe`，設定程式與更新測試不會建置，請先補齊環境。
 
-以下指令從 repo 根目錄，在可使用 MSVC 的 PowerShell 執行。先用 `Scripts/fetch-lexicon-v2.sh C:\path\to\package`（需要 `gh`，可在 Git Bash 執行）取得釘住的 V2 套件，並替換範例路徑。
+以下指令從 repo 根目錄，在可使用 MSVC 的 PowerShell 執行。需要兩種詞庫，請替換範例路徑：
+
+- 跑測試用 V1 的 `ChiaKeySource.db`，測試裡的字詞是照它寫的，用 V2 詞庫會失敗。在 macOS 或 Linux 用 `Scripts/install-lexicon-release.sh --dry-run --keep-downloads` 下載，或從 Core MSVC build workflow 的 `lexicon` artifact 取得（保留一天）。
+- 實機打字用釘住的 V2 套件，在 Git Bash 以 `Scripts/fetch-lexicon-v2.sh /c/path/to/package` 下載（需要 `gh`）。
 
 ### 建置 TSF 前端與測試
 
 ```powershell
-$db = (Resolve-Path 'C:\path\to\package\lexicon.db').Path
+$db = (Resolve-Path 'C:\path\to\ChiaKeySource.db').Path
 cmake -S ChiaKey-Source/Loaders/Windows-TSF -B build/tsf-x64 -A x64 "-DCHIAKEY_LEXICON_DATABASE=$db"
 cmake --build build/tsf-x64 --config Release
 ctest --test-dir build/tsf-x64 -C Release --output-on-failure
 ```
 
-這個入口會一起建置共用核心、`ChiaKeyTsf.dll`、圖示與 `ChiaKeySettings.exe`，並把套件的 `lexicon.db` 與 `bigrams.ckb` 複製到 `build/tsf-x64/Release/LexiconV2/` 作為內附詞庫。CTest 涵蓋核心 smoke test、TSF 引擎測試與離線更新測試；它不會註冊輸入法。請確認詞庫路徑有效，否則相關測試不會註冊，不能只以 CTest 結束成功判定驗證完成。
+這個入口會一起建置共用核心、`ChiaKeyTsf.dll`、圖示與 `ChiaKeySettings.exe`，但不含內附詞庫：實機測試前，請把 V2 套件的所有檔案複製到 `build/tsf-x64/Release/LexiconV2/`。CTest 涵蓋核心 smoke test、TSF 引擎測試與離線更新測試；它不會註冊輸入法。請確認詞庫路徑有效，否則相關測試不會註冊，不能只以 CTest 結束成功判定驗證完成。
 
 要驗證 32 位元宿主，使用另一個 build 目錄並指定 `-A Win32`：
 
@@ -289,7 +292,19 @@ refactor: share GDI text measurement helper
 docs: document Windows development workflow
 ```
 
-Release notes 由 [generate-release-notes.py](Scripts/generate-release-notes.py) 收集 `feat`／`fix`／`perf`／`revert`，其他 type 不會收錄。明確的 `win`／`mac` scope 優先決定平台；未指定平台時會依 Windows 關鍵字與變更檔案路徑判斷，共用核心變更通常列入兩平台。因此請用 `fix` 描述使用者可感受到的錯誤修正，純內部整理使用 `refactor`／`chore`。
+## Pull request 的更新說明
+
+每個 PR 的描述都要有 `## 更新說明` 一段，[PR 範本](.github/pull_request_template.md)已經附上，發版時會直接取用。用一般使用者看得懂的話寫他們會感受到的改變，一項一行，並標明平台：
+
+```markdown
+## 更新說明
+- 全平台：選字更準確，會參考前後更多字詞
+- Windows：修正模式切換通知的中文變成方框
+```
+
+平台只能是 `全平台`、`macOS` 或 `Windows`。使用者感受不到的改動（內部重構、CI、文件、只在開發版啟用的功能）整段只寫「無」。`Pull request notes` 檢查會擋下漏寫或格式不對的描述。合併後仍可修改，發版時會讀取當下的內容。
+
+發版時由 [generate-release-notes.py](Scripts/generate-release-notes.py) 收集，條列照原文發佈；AI 只根據這些條列替每個平台寫一小段摘要，放在條列上方，App 的更新視窗會先看到它。沒有這一段的 PR 與直接推送的提交，只有 `feat`／`fix`／`perf`／`revert` 會列在「完整變更」，並依 `win`／`mac` scope、Windows 關鍵字與變更檔案路徑判斷平台。外部貢獻者的描述合併後仍可能被本人修改，所以只採用合併當下的標題；需要說明時，請在發版時用 `notes_macos`／`notes_windows` 補上。
 
 ## Release package
 

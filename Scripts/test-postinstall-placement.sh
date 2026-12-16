@@ -313,6 +313,41 @@ else
   echo "skip - root system-wide install needs passwordless sudo"
 fi
 
+echo "== only app caches that do not list ChiaKey are cleared =="
+reset_world
+make_app "${HOME_DIR}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+CACHE_ROOT="${HOME_DIR}/DarwinUserCache"
+CACHE_NAME="com.apple.IntlDataCache.le"
+make_cache() { # <dir> <body>
+  mkdir -p "$1"
+  printf 'header' >"$1/${CACHE_NAME}"
+  printf '\0%s\0' "$2" >"$1/${CACHE_NAME}.kbdx"
+}
+make_cache "${CACHE_ROOT}" "Other.app"
+make_cache "${CACHE_ROOT}/stale app" "/Input Methods/ChiaKeyDev.app"
+make_cache "${CACHE_ROOT}/group/nested" "Other.app"
+make_cache "${CACHE_ROOT}/current" "/Input Methods/ChiaKey.app"
+touch "${CACHE_ROOT}/stale app/unrelated"
+make_cache "${SANDBOX}/outside" "Other.app"
+ln -s "${CACHE_ROOT}" "${CACHE_ROOT}/loop"
+ln -s "${SANDBOX}/outside" "${CACHE_ROOT}/group/link"
+run_postinstall "${HOME_DIR}" "${EXPECTED_VERSION}"
+expect_status 0 "install with stale app caches succeeds"
+expect_missing "${CACHE_ROOT}/stale app/${CACHE_NAME}.kbdx" "clears a stale app cache"
+expect_missing "${CACHE_ROOT}/stale app/${CACHE_NAME}" "clears its header"
+expect_missing "${CACHE_ROOT}/group/nested/${CACHE_NAME}.kbdx" "clears a nested stale cache"
+expect_exists "${CACHE_ROOT}/stale app/unrelated" "leaves the app's other files"
+expect_exists "${CACHE_ROOT}/current/${CACHE_NAME}.kbdx" "keeps a cache that lists ChiaKey"
+expect_exists "${CACHE_ROOT}/${CACHE_NAME}.kbdx" "leaves the shared cache to macOS"
+expect_exists "${SANDBOX}/outside/${CACHE_NAME}.kbdx" "does not follow symlinks out of the cache directory"
+
+echo "== a missing cache directory is skipped =="
+reset_world
+make_app "${HOME_DIR}" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+run_postinstall "${HOME_DIR}" "${EXPECTED_VERSION}"
+expect_status 0 "install without a cache directory succeeds"
+expect_output "no user cache directory" "says the cleanup was skipped"
+
 echo "== the sandbox hook is not readable from the environment =="
 if /usr/bin/grep -q 'CHIAKEY_POSTINSTALL_SANDBOX_DIR' "${POSTINSTALL_TEMPLATE}"; then
   report not-ok "postinstall takes no sandbox path from the environment" \

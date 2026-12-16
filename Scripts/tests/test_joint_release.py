@@ -80,11 +80,12 @@ class JointReleaseTests(unittest.TestCase):
             (root / 'ChiaKey-1.2.7.pkg').write_bytes(b'mac')
             for platform in ['macos', 'windows']:
                 (root / f'notes-{platform}.md').write_text('- ' + platform)
+                (root / f'written-{platform}.md').write_text('- note for ' + platform)
             with self.assertRaises(ValueError):
                 assembly.assemble(root, 'v1.2.7')
             (root / 'ChiaKey-Windows-1.2.7-Setup.exe').write_bytes(b'MZwin')
             (root / 'extra-macos.md').write_text('- Manual Mac reminder')
-            (root / 'summary-macos.md').write_text('- AI summary')
+            (root / 'summary-macos.md').write_text('AI summary')
             env = dict(os.environ, PYTHONUTF8='0', PYTHONCOERCECLOCALE='0',
                        PYTHONWARNDEFAULTENCODING='1', PYTHONWARNINGS='error::EncodingWarning')
             subprocess.run([sys.executable, str(ROOT / 'Scripts/assemble-joint-release.py'),
@@ -95,6 +96,19 @@ class JointReleaseTests(unittest.TestCase):
             self.assertIn('Windows', (root / 'RELEASE_NOTES.md').read_text(encoding='utf-8'))
             self.assertIn('Windows 安裝檔', (root / 'release-notes-windows.md').read_text(encoding='utf-8'))
             self.assertNotIn('- windows', (root / 'release-notes-macos.md').read_text(encoding='utf-8'))
+            release = (root / 'RELEASE_NOTES.md').read_text(encoding='utf-8')
+            self.assertIn('## macOS\n\nAI summary\n\n- note for macos', release)
+            self.assertTrue((root / 'release-notes-macos.md').read_text(encoding='utf-8').startswith('AI summary\n'))
+            self.assertTrue((root / 'release-notes-windows.md').read_text(encoding='utf-8').startswith('- note for windows'))
+            (root / 'summary-macos.md').unlink()
+            (root / 'written-macos.md').write_text('')
+            assembly.assemble(root, 'v1.2.7')
+            notes = (root / 'release-notes-macos.md').read_text(encoding='utf-8').split('<details>')[0]
+            self.assertIn('請見 GitHub 發佈頁', notes)
+            self.assertNotIn('- macos', notes)
+            (root / 'notes-macos.md').write_text('')
+            assembly.assemble(root, 'v1.2.7')
+            self.assertIn('沒有額外的使用者可見變更', (root / 'release-notes-macos.md').read_text(encoding='utf-8'))
             self.assertEqual(len((root / 'SHA256SUMS.txt').read_text(encoding='utf-8').splitlines()), 2)
 
 

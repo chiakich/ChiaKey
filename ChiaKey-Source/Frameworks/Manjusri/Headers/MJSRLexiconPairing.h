@@ -20,14 +20,28 @@
 
 namespace Manjusri {
 
-inline std::string PairedBigramStorePath(const std::string& lexiconPath) {
+// A file of the package that sits beside its lexicon.db.
+inline std::string PackageSiblingPath(const std::string& lexiconPath,
+                                      const char* name) {
   const size_t slash = lexiconPath.find_last_of("/\\");
   return (slash == std::string::npos ? std::string()
                                      : lexiconPath.substr(0, slash + 1)) +
-         "bigrams.ckb";
+         name;
 }
 
-inline bool BigramStoreBelongsToLexicon(sqlite3* db, const BigramStore& store) {
+inline std::string PairedBigramStorePath(const std::string& lexiconPath) {
+  return PackageSiblingPath(lexiconPath, "bigrams.ckb");
+}
+
+inline std::string PairedCharPairStorePath(const std::string& lexiconPath) {
+  return PackageSiblingPath(lexiconPath, "chars.ckc");
+}
+
+inline std::string PairedTrigramStorePath(const std::string& lexiconPath) {
+  return PackageSiblingPath(lexiconPath, "trigrams.ckt");
+}
+
+inline std::string LexiconPairingHex(sqlite3* db) {
   std::string expected;
   sqlite3_stmt* select = NULL;
   if (sqlite3_prepare_v2(
@@ -38,15 +52,28 @@ inline bool BigramStoreBelongsToLexicon(sqlite3* db, const BigramStore& store) {
     if (value) expected = reinterpret_cast<const char*>(value);
   }
   sqlite3_finalize(select);
+  return expected;
+}
 
+inline std::string PairingHex(const std::string& raw) {
   static const char digits[] = "0123456789abcdef";
-  const std::string raw = store.pairingID();
-  std::string actual;
+  std::string hex;
   for (size_t i = 0; i < raw.size(); ++i) {
-    actual += digits[((unsigned char)raw[i]) >> 4];
-    actual += digits[((unsigned char)raw[i]) & 15];
+    hex += digits[((unsigned char)raw[i]) >> 4];
+    hex += digits[((unsigned char)raw[i]) & 15];
   }
-  return !expected.empty() && expected == actual;
+  return hex;
+}
+
+// Works for any store with pairingID(): bigrams.ckb, chars.ckc, trigrams.ckt.
+template <typename Store>
+inline bool StoreBelongsToLexicon(sqlite3* db, const Store& store) {
+  const std::string expected = LexiconPairingHex(db);
+  return !expected.empty() && expected == PairingHex(store.pairingID());
+}
+
+inline bool BigramStoreBelongsToLexicon(sqlite3* db, const BigramStore& store) {
+  return StoreBelongsToLexicon(db, store);
 }
 
 // For a loader deciding whether a V2 lexicon is usable at all.

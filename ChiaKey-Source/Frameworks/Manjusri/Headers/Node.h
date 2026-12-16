@@ -49,6 +49,12 @@ class Node {
     return promotion;
   }
   static void SetUnigramPromotion(Score promotion);
+  // bumped by every setter of the scores above, so a walk that kept scores
+  // from an earlier one can tell they changed
+  static unsigned& ScoringGeneration() {
+    static unsigned generation = 0;
+    return generation;
+  }
 
  public:
   Node(const Location& location = Location(0, 0),
@@ -91,9 +97,13 @@ class Node {
   const vector<pair<string, bool> > candidatesForContext(
       const string& previous) const;
   const StringScorePair findHighestScorePair(const string& previous = "") const;
+  // True when the walk tries only the first text after previous: a correction
+  // must not compete with the texts it replaced.
+  bool keepsOneCandidate(const string& previous) const;
   // the walk tries these so a later bigram can revise this node's text
-  const StringScorePairVector scoredCandidates(const string& previous,
-                                               size_t limit) const;
+  const StringScorePairVector scoredCandidates(
+      const string& previous, size_t limit,
+      const ContextScoring* scoring = 0) const;
 
   // Length prior credit per extra syllable (0 for single-syllable/overridden); lets a phrase outscore a char-split.
   Score lengthPrior() const;
@@ -498,15 +508,17 @@ inline const StringScorePair Node::findHighestScorePair(
   return result;
 }
 
+inline bool Node::keepsOneCandidate(const string& previous) const {
+  return m_overridden || m_hasLearnedSelection ||
+         m_contextPicks.find(previous) != m_contextPicks.end();
+}
+
 inline const StringScorePairVector Node::scoredCandidates(
-    const string& previous, size_t limit) const {
+    const string& previous, size_t limit, const ContextScoring* scoring) const {
   StringScorePairVector results;
   results.push_back(findHighestScorePair(previous));
 
-  // a correction must not compete with the texts it replaced
-  if (m_overridden || m_hasLearnedSelection ||
-      m_contextPicks.find(previous) != m_contextPicks.end())
-    return results;
+  if (keepsOneCandidate(previous)) return results;
 
   Score backoffWeight = Node::c_defaultUNKBackoff;
   StringScoreMap::const_iterator siter =
@@ -534,6 +546,22 @@ inline const StringScorePairVector Node::scoredCandidates(
     results.push_back(entry);
   }
 
+  // The character pair stands in for a word pair the bigram store lacks, so a
+  // score a stored bigram set is left alone.
+  if (scoring && scoring->charsOn()) {
+    for (StringScorePairVector::iterator r = results.begin();
+         r != results.end(); ++r) {
+      bool fromBigram = false;
+      if (miter != m_bigramMap.end())
+        for (StringScorePairVector::const_iterator b = (*miter).second.begin();
+             b != (*miter).second.end(); ++b)
+          if ((*b).first == (*r).first) {
+            fromBigram = (*b).second >= (*r).second - 1e-9;
+            break;
+          }
+      if (!fromBigram) (*r).second += scoring->charScore(previous, (*r).first);
+    }
+  }
   return results;
 }
 
@@ -599,10 +627,12 @@ inline bool Node::isOverlapping(const Location& location) const {
 inline void Node::SetUNK(Score probability, Score backoff) {
   c_defaultUNKProbability = probability;
   c_defaultUNKBackoff = backoff;
+  ++ScoringGeneration();
 }
 
 inline void Node::SetUnigramPromotion(Score promotion) {
   UnigramPromotion() = promotion;
+  ++ScoringGeneration();
 }
 
 inline void Node::ApplyLexiconParameters(const LexiconParameters& parameters) {
@@ -613,6 +643,7 @@ inline void Node::ApplyLexiconParameters(const LexiconParameters& parameters) {
 
 inline void Node::SetPhraseLengthBonus(Score bonusPerExtraSyllable) {
   c_phraseLengthBonus = bonusPerExtraSyllable;
+  ++ScoringGeneration();
 }
 
 inline bool Node::unigramScore(const string& text, Score* score) const {
