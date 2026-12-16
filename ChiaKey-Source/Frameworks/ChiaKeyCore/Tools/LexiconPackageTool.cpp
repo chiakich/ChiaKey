@@ -241,7 +241,7 @@ static int Update(std::map<std::string, std::string>& args,
   return 1;
 }
 
-int main(int argc, char* argv[]) {
+static int Run(int argc, char* argv[]) {
   if (argc < 2) return Usage();
   const std::string command = argv[1];
   std::map<std::string, std::string> args;
@@ -400,3 +400,19 @@ int main(int argc, char* argv[]) {
             << error << std::endl;
   return 1;
 }
+
+#ifdef _WIN32
+// A narrow main gets its arguments in the system code page, and the paths
+// below are read as UTF-8: an account with a Chinese name would fail here.
+int wmain(int argc, wchar_t* argv[]) {
+  std::vector<std::string> arguments;
+  for (int i = 0; i < argc; ++i)
+    arguments.push_back(fs::path(argv[i]).u8string());
+  std::vector<char*> pointers;
+  for (std::string& argument : arguments) pointers.push_back(&argument[0]);
+  pointers.push_back(nullptr);
+  return Run(argc, pointers.data());
+}
+#else
+int main(int argc, char* argv[]) { return Run(argc, argv); }
+#endif

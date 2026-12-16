@@ -717,14 +717,14 @@ namespace ChiaKey.Settings
         }
 
         // Exit codes as the tool documents them: 0 installed, 3 nothing to do, 4 busy, else failed.
-        private int RunLexiconPackageToolNow(string arguments, out string output)
+        private int RunLexiconPackageToolNow(string arguments, out string output, int timeoutMinutes = 10)
         {
             using (Process run = Process.Start(LexiconPackageStart(arguments, true)))
             {
                 // drain both pipes while waiting: a full pipe would block the tool
                 Task<string> stdout = run.StandardOutput.ReadToEndAsync();
                 Task<string> stderr = run.StandardError.ReadToEndAsync();
-                if (!run.WaitForExit(600000))
+                if (!run.WaitForExit(timeoutMinutes * 60000))
                 {
                     try { run.Kill(); } catch (Exception) { }
                     output = "";
@@ -749,7 +749,8 @@ namespace ChiaKey.Settings
         internal int UpdateLexiconPackageNow(out bool tooRecent)
         {
             string output;
-            int status = RunLexiconPackageToolNow(LexiconPackageUpdateArguments("0", "0"), out output);
+            // a download of over 200 MB; the tool gives up by itself when the line stalls
+            int status = RunLexiconPackageToolNow(LexiconPackageUpdateArguments("0", "0"), out output, 60);
             tooRecent = output.Contains("is not old enough yet");
             return status;
         }
