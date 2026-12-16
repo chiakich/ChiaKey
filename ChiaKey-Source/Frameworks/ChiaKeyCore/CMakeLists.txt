@@ -251,7 +251,25 @@ if(BUILD_TESTING)
                     "${CMAKE_CURRENT_BINARY_DIR}/smoke-writable"
                     "${CHIAKEY_LEXICON_DATABASE}")
         set_tests_properties(chiakey_core_smoke PROPERTIES
-            FIXTURES_REQUIRED chiakey_core_smoke_writable)
+            FIXTURES_REQUIRED chiakey_core_smoke_writable
+            FIXTURES_SETUP chiakey_core_smoke_packages)
+
+        # A Windows account with a Chinese name has one in every path the tool
+        # is given. Installs the smoke test's package, probes included.
+        set(profile "${CMAKE_CURRENT_BINARY_DIR}/smoke-writable/小明")
+        add_test(NAME chiakey_lexicon_tool_profile
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${profile}/scratch")
+        set_tests_properties(chiakey_lexicon_tool_profile PROPERTIES
+            FIXTURES_REQUIRED chiakey_core_smoke_packages
+            FIXTURES_SETUP chiakey_lexicon_tool_profile)
+        add_test(NAME chiakey_lexicon_tool_non_ascii_path
+            COMMAND chiakey_lexicon_package_tool install-dev
+                    --root "${profile}/LexiconV2"
+                    --from "${CMAKE_CURRENT_BINARY_DIR}/smoke-writable/dev-package"
+                    --resources "${CHIAKEY_SOURCE}"
+                    --scratch "${profile}/scratch")
+        set_tests_properties(chiakey_lexicon_tool_non_ascii_path PROPERTIES
+            FIXTURES_REQUIRED chiakey_lexicon_tool_profile)
     else()
         message(WARNING
             "ChiaKeySource.db not found, so the smoke test is built but not "
