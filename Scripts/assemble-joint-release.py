@@ -28,7 +28,7 @@ def assemble(directory, tag):
     for platform, label in [("macos", "macOS"), ("windows", "Windows")]:
         full = (root / f"notes-{platform}.md").read_text(encoding="utf-8").strip()
         written = (root / f"written-{platform}.md").read_text(encoding="utf-8").strip()
-        notes = written or "- 此平台沒有額外的使用者可見變更。"
+        notes = written or ("- 這一版的變更請見 GitHub 發佈頁的「完整變更」。" if full else "- 此平台沒有額外的使用者可見變更。")
         # first, so the app's small update window opens on it
         summary_path = root / f"summary-{platform}.md"
         summary = summary_path.read_text(encoding="utf-8").strip() if summary_path.exists() else ""

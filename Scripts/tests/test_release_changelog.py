@@ -120,7 +120,7 @@ class ReleaseChangelogTests(unittest.TestCase):
         windows = self.pull_notes("windows", "written", pulls)
         self.assertIn("- 選字更準確\n", windows)
         self.assertIn("- fix(win): tofu ([#3]", self.pull_notes("windows", "unwritten", pulls))
-        self.assertIn("- fix(win): tofu ([#3]", self.pull_notes("windows", "written", pulls[1:]))
+        self.assertEqual(self.pull_notes("windows", "written", pulls[1:]), "")
         for omitted in ["更省電", "tofu", "not a note", "bot text", "log sentences", "step inside"]:
             self.assertNotIn(omitted, windows)
         self.assertIn("<notes>\n- 選字更準確\n- 更省電\n</notes>", self.pull_notes("macos", "prompt", pulls))
@@ -132,11 +132,27 @@ class ReleaseChangelogTests(unittest.TestCase):
         self.assertNotIn("tofu", self.pull_notes("macos", "full", pulls))
         self.assertNotIn("log sentences", self.pull_notes("windows", "unwritten", pulls))
 
+    def test_pull_requests_merged_into_a_merged_branch_are_found_once(self):
+        self.git("checkout", "-qb", "long-branch")
+        self.commit("fix: step on the long branch", "shared.cpp")
+        self.merge(5, "feat: inner", "inner.cpp")
+        self.commit("fix: last step on the long branch", "shared.cpp")
+        self.git("checkout", "-q", "-B", "trunk", "v1.2.6")
+        self.commit("fix: direct push", "other.cpp")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge pull request #6 from someone/long-branch", "-m", "feat: outer", "long-branch")
+        pulls = [{"number": 5, "body": "## 更新說明\n- 全平台：內層"}, {"number": 6, "body": "## 更新說明\n- 全平台：外層"}]
+        self.assertEqual(sorted(self.pull_notes("macos", "written", pulls).splitlines()), ["- 內層", "- 外層"])
+        full = self.pull_notes("macos", "full", pulls)
+        self.assertEqual(len(full.splitlines()), 3)
+        self.assertIn("direct push", full)
+        self.assertNotIn("step", full)
+
     def test_outside_author_description_is_not_published(self):
         self.merge(4, "fix: title at merge time", "shared.cpp")
         pulls = [{"number": 4, "title": "edited later", "body": "## 更新說明\n- 全平台：edited later",
                   "author_association": "CONTRIBUTOR"}]
-        for output in ["written", "full", "unwritten"]:
+        self.assertEqual(self.pull_notes("macos", "written", pulls), "")
+        for output in ["full", "unwritten"]:
             notes = self.pull_notes("macos", output, pulls)
             self.assertIn("title at merge time", notes)
             self.assertNotIn("edited later", notes)
@@ -146,7 +162,7 @@ class ReleaseChangelogTests(unittest.TestCase):
         cases = {
             "## 更新說明\n- 全平台：改善\n": True, "## 更新說明\n無\n## Summary": True, "## 更新說明\n- 無": True,
             "## Summary\nx": False, "": False, template: False, "## 更新說明\n- Linux：改善": False,
-            "## 更新說明\n改善選字": False, "## 更新說明\n- macOS：": False, "## 更新說明\n無\n- macOS：改善": False,
+            "## 更新說明\n改善選字": False, "## 更新說明\n- macOS：": False, "## 更新說明\n- macOS：`<details>` 標籤": False, "## 更新說明\n無\n- macOS：改善": False,
         }
         for body, valid in cases.items():
             with self.subTest(body=body):

@@ -83,6 +83,8 @@ def written_notes(body):
         match = re.fullmatch(r"[-*]\s*([^：:]+?)\s*[：:]\s*(.+)", line)
         if not match or match.group(1).lower() not in LABELS:
             raise ValueError(f"not 「- 全平台：…」, 「- macOS：…」 or 「- Windows：…」: {line}")
+        if re.search(r"</?details", line, re.I):
+            raise ValueError(f"the update windows drop everything from a details tag on: {line}")
         notes.append((LABELS[match.group(1).lower()], match.group(2)))
     if not notes:
         raise ValueError("the 更新說明 section is empty; write 無 when users will not notice the change")
@@ -90,25 +92,27 @@ def written_notes(body):
 
 
 def changes(since):
+    """(pull request number or None, title, paths), oldest first; covers pull requests merged into merged branches."""
     revision = "HEAD"
     if since:
         base = git("rev-parse", "--verify", since + "^{commit}")
         revision = base + "..HEAD"
-    for record in git("log", "--first-parent", "--reverse", "-z", "--format=%H%x1f%P%x1f%s%x1f%b", revision).split("\0"):
+    found, inside = [], set()
+    for record in git("log", "--reverse", "--topo-order", "-z", "--format=%H%x1f%P%x1f%s%x1f%b", revision).split("\0"):
         if not record:
             continue
         commit, parents, subject, body = record.split("\x1f")
         parents = parents.split()
-        number = None
         merge = re.match(r"Merge pull request #(\d+) from ", subject)
-        if merge:
-            number = int(merge.group(1))
+        if merge and len(parents) > 1:
+            inside.update(git("rev-list", "--no-merges", parents[0] + ".." + parents[1]).split())
             subject = next((line.strip() for line in body.splitlines() if line.strip()), subject)
-        elif len(parents) > 1:
-            continue
-        diff = ["diff", "--name-only", parents[0], commit] if parents else \
-            ["diff-tree", "--root", "--no-commit-id", "--name-only", "-r", commit]
-        yield number, subject, git(*diff).splitlines()
+            found.append((commit, int(merge.group(1)), subject, ["diff", "--name-only", parents[0], commit]))
+        elif len(parents) < 2:
+            found.append((commit, None, subject, ["diff-tree", "--root", "--no-commit-id", "--name-only", "-r", commit]))
+    for commit, number, subject, diff in found:
+        if commit not in inside:
+            yield number, subject, git(*diff).splitlines()
 
 
 def collect(platform, since=None, pulls=None):
@@ -186,6 +190,5 @@ if __name__ == "__main__":
     if not args.platform:
         parser.error("--platform is required")
     written, unwritten, full = collect(args.platform, args.since, pulls)
-    # bare titles only when there is nothing better; they are always in the full list
-    emit({"full": full, "written": ["- " + line for line in written] or unwritten, "unwritten": unwritten,
+    emit({"full": full, "written": ["- " + line for line in written], "unwritten": unwritten,
           "prompt": prompt(args.platform, written)}[args.output])

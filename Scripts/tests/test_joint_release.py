@@ -104,8 +104,11 @@ class JointReleaseTests(unittest.TestCase):
             (root / 'written-macos.md').write_text('')
             assembly.assemble(root, 'v1.2.7')
             notes = (root / 'release-notes-macos.md').read_text(encoding='utf-8').split('<details>')[0]
-            self.assertIn('沒有額外的使用者可見變更', notes)
+            self.assertIn('請見 GitHub 發佈頁', notes)
             self.assertNotIn('- macos', notes)
+            (root / 'notes-macos.md').write_text('')
+            assembly.assemble(root, 'v1.2.7')
+            self.assertIn('沒有額外的使用者可見變更', (root / 'release-notes-macos.md').read_text(encoding='utf-8'))
             self.assertEqual(len((root / 'SHA256SUMS.txt').read_text(encoding='utf-8').splitlines()), 2)
 
 
