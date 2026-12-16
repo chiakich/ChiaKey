@@ -123,8 +123,8 @@ class ReleaseChangelogTests(unittest.TestCase):
         self.assertIn("- fix(win): tofu ([#3]", self.pull_notes("windows", "written", pulls[1:]))
         for omitted in ["更省電", "tofu", "not a note", "bot text", "log sentences", "step inside"]:
             self.assertNotIn(omitted, windows)
-        prompt = self.pull_notes("windows", "prompt", pulls)
-        self.assertIn("- 全平台：選字更準確\n- macOS：更省電\n</notes>", prompt)
+        self.assertIn("<notes>\n- 選字更準確\n- 更省電\n</notes>", self.pull_notes("macos", "prompt", pulls))
+        self.assertIn("<notes>\n- 選字更準確\n</notes>", self.pull_notes("windows", "prompt", pulls))
         self.assertEqual(self.pull_notes("macos", "prompt", pulls[1:]), "")
         full = self.pull_notes("windows", "full", pulls)
         self.assertIn("- chore: pin the lexicon ([#1](https://example.invalid/1))", full)

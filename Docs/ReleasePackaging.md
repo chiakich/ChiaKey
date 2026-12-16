@@ -137,7 +137,8 @@ manifest 雜湊與簽章；2.0 起沒有 V1 詞庫，也沒有用本機 DB 打�
 3. 建置並驗證 macOS `.pkg`；Windows reusable workflow 從同一 bundle 建置 x64／x86
    DLL、設定程式、離線測試與 Inno Setup installer。任一失敗都不發布。
 4. 從上次共同 tag 之後合併的 PR 收集描述中的 `## 更新說明`，依平台照原文條列（格式見
-   `CONTRIBUTING.md`），AI 只根據這些條列寫一段兩平台共用的摘要，放在 release 最上方。
+   `CONTRIBUTING.md`），AI 只根據這些條列替每個平台寫一小段摘要，
+   放在條列上方，App 的更新視窗會先看到它。
    「完整變更」列出 PR 標題與連結。沒有這一段的 PR 與直接推送的提交只會出現在那裡，
    並記在 notes job 的 summary，請確認。
    可用 `notes_macos`／`notes_windows` 在 workflow 輸入補充 Markdown，原文追加至

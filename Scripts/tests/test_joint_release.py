@@ -85,7 +85,7 @@ class JointReleaseTests(unittest.TestCase):
                 assembly.assemble(root, 'v1.2.7')
             (root / 'ChiaKey-Windows-1.2.7-Setup.exe').write_bytes(b'MZwin')
             (root / 'extra-macos.md').write_text('- Manual Mac reminder')
-            (root / 'summary.md').write_text('AI summary')
+            (root / 'summary-macos.md').write_text('AI summary')
             env = dict(os.environ, PYTHONUTF8='0', PYTHONCOERCECLOCALE='0',
                        PYTHONWARNDEFAULTENCODING='1', PYTHONWARNINGS='error::EncodingWarning')
             subprocess.run([sys.executable, str(ROOT / 'Scripts/assemble-joint-release.py'),
@@ -97,10 +97,10 @@ class JointReleaseTests(unittest.TestCase):
             self.assertIn('Windows 安裝檔', (root / 'release-notes-windows.md').read_text(encoding='utf-8'))
             self.assertNotIn('- windows', (root / 'release-notes-macos.md').read_text(encoding='utf-8'))
             release = (root / 'RELEASE_NOTES.md').read_text(encoding='utf-8')
-            self.assertLess(release.index('AI summary'), release.index('## macOS'))
-            self.assertIn('- note for macos', release)
-            self.assertNotIn('AI summary', (root / 'release-notes-macos.md').read_text(encoding='utf-8'))
-            (root / 'summary.md').unlink()
+            self.assertIn('## macOS\n\nAI summary\n\n- note for macos', release)
+            self.assertTrue((root / 'release-notes-macos.md').read_text(encoding='utf-8').startswith('AI summary\n'))
+            self.assertTrue((root / 'release-notes-windows.md').read_text(encoding='utf-8').startswith('- note for windows'))
+            (root / 'summary-macos.md').unlink()
             (root / 'written-macos.md').write_text('')
             assembly.assemble(root, 'v1.2.7')
             notes = (root / 'release-notes-macos.md').read_text(encoding='utf-8').split('<details>')[0]
