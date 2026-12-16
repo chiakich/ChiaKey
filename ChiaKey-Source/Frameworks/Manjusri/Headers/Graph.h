@@ -1558,7 +1558,8 @@ inline bool Graph::removeQueryBlockAndBuild(size_t atIndex,
 
     // cerr << "examing (" << location.first << ", " << location.second << ")"
     // << endl;
-    if (((x1 >= from && x1 <= to) || (x2 >= from && x2 <= to)) &&
+    if (((x1 >= from && x1 <= to) || (x2 >= from && x2 <= to) ||
+         (x1 < from && to < x2)) &&
         !(*iter).isBypassableOverridden()) {
       // cerr << "removed node at (" << location.first << ", " <<
       // location.second << ")" << endl;
