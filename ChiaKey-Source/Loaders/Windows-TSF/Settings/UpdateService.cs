@@ -51,6 +51,11 @@ namespace ChiaKey.Settings
             "0404:{25CF860B-9F43-4247-BF94-1077848E5D84}{6B099DE6-58BA-4E93-AE22-6483738FA15A}";
         // adds (or with remove, takes out) a profile in the current user's input list
         internal Func<string, bool, bool> ChangeInputList;
+        // the current user's input list: language tag to input method names
+        internal Func<Dictionary<string, List<string>>> ReadInputList = ReadUserInputList;
+        // the current user's TSF switch for ChiaKey's profile
+        internal Func<bool> ProfileEnabled = IsProfileEnabled;
+        internal Action EnableProfile = EnableUserProfile;
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
 
@@ -831,32 +836,152 @@ namespace ChiaKey.Settings
 
         // Registering the TSF profile only enables it: Settings and the modern input indicator
         // know an input method once it is in the user's input list, which adds Chinese (Taiwan)
-        // too if it is missing. Done once per account, so one the user removes stays removed.
+        // too if it is missing. Added once per account, so one the user removes stays removed.
         internal void AddToInputListOnce()
         {
-            if (File.Exists(InputListMarker)) return;
-            bool added;
-            try { added = ChangeInputList(InputProfile, false); }
-            catch (Exception) { return; }
-            if (!added) return;
+            if (!File.Exists(InputListMarker))
+            {
+                bool added;
+                try { added = ChangeInputList(InputProfile, false); }
+                catch (Exception) { added = false; }
+                if (added)
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(Root);
+                        File.WriteAllText(InputListMarker, "");
+                    }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+            EnableListedProfile();
+        }
+
+        // Removing ChiaKey in Settings leaves the account's own TSF switch off, and putting it
+        // back in the list does not turn that on again (seen with InstallLayoutOrTip): the list
+        // then shows ChiaKey while Win+Space and the input indicator leave it out. The list
+        // decides, so one switched off only in the old Text Services dialog comes back on.
+        private void EnableListedProfile()
+        {
             try
             {
-                Directory.CreateDirectory(Root);
-                File.WriteAllText(InputListMarker, "");
+                if (InputListLanguages(ReadInputList(), true).Count > 0 && !ProfileEnabled())
+                    EnableProfile();
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (Exception) { }
         }
 
         // Uninstalling: an entry left behind shows in Settings as an unavailable input method.
-        // A reinstall adds it again.
+        // A reinstall adds it again. Taking out a language's last input method takes the
+        // language out too, and Windows then may switch its display language, so ChiaKey stays
+        // where it is the only one. Removal covers every language at once, so it also stays
+        // when it is alone in one language and shares another.
         internal void RemoveFromInputList()
         {
-            try { ChangeInputList(InputProfile, true); }
+            try
+            {
+                Dictionary<string, List<string>> list = ReadInputList();
+                List<string> languages = InputListLanguages(list, true);
+                if (languages.Count > 0 && languages.Count == InputListLanguages(list, false).Count)
+                    ChangeInputList(InputProfile, true);
+            }
             catch (Exception) { }
             try { File.Delete(InputListMarker); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+        }
+
+        // the languages whose inputs include ChiaKey; when any is false, only those where
+        // another input method is there besides it
+        private static List<string> InputListLanguages(Dictionary<string, List<string>> list, bool any)
+        {
+            var languages = new List<string>();
+            foreach (KeyValuePair<string, List<string>> language in list)
+            {
+                bool ours = false, others = false;
+                foreach (string input in language.Value)
+                {
+                    if (string.Equals(input, InputProfile, StringComparison.OrdinalIgnoreCase)) ours = true;
+                    else others = true;
+                }
+                if (ours && (any || others)) languages.Add(language.Key);
+            }
+            return languages;
+        }
+
+        // HKCU\Control Panel\International\User Profile\<language> names each input method as a
+        // value "<langid>:<keyboard layout>" or "<langid>:{text service}{profile}"; its Languages
+        // value lists the languages in use, which a key left from a removed one is not part of
+        private static Dictionary<string, List<string>> ReadUserInputList()
+        {
+            var list = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            using (RegistryKey profile = Registry.CurrentUser.OpenSubKey(@"Control Panel\International\User Profile"))
+            {
+                if (profile == null) return list;
+                var languages = profile.GetValue("Languages") as string[];
+                foreach (string name in languages ?? profile.GetSubKeyNames())
+                {
+                    if (string.IsNullOrEmpty(name)) continue;
+                    using (RegistryKey language = profile.OpenSubKey(name))
+                    {
+                        if (language == null) continue;
+                        var inputs = new List<string>();
+                        foreach (string value in language.GetValueNames())
+                            if (Regex.IsMatch(value, @"\A[0-9A-Fa-f]{4}:")) inputs.Add(value);
+                        list[name] = inputs;
+                    }
+                }
+            }
+            return list;
+        }
+
+        private static readonly Guid TextServiceClsid = new Guid("25CF860B-9F43-4247-BF94-1077848E5D84");
+        private static readonly Guid TextServiceProfile = new Guid("6B099DE6-58BA-4E93-AE22-6483738FA15A");
+        private const ushort TraditionalChinese = 0x0404;
+
+        private static ITfInputProcessorProfiles InputProcessorProfiles()
+        {
+            return (ITfInputProcessorProfiles)Activator.CreateInstance(
+                Type.GetTypeFromCLSID(new Guid("33C53A50-F456-4884-B049-85FD643ECFED")));
+        }
+
+        private static bool IsProfileEnabled()
+        {
+            ITfInputProcessorProfiles profiles = InputProcessorProfiles();
+            try
+            {
+                Guid clsid = TextServiceClsid, profile = TextServiceProfile;
+                int enabled;
+                Marshal.ThrowExceptionForHR(profiles.IsEnabledLanguageProfile(ref clsid, TraditionalChinese, ref profile, out enabled));
+                return enabled != 0;
+            }
+            finally { Marshal.ReleaseComObject(profiles); }
+        }
+
+        // the account's own switch: value Enable under HKCU\Software\Microsoft\CTF\TIP\
+        // {clsid}\LanguageProfile\0x00000404\{profile}
+        private static void EnableUserProfile()
+        {
+            ITfInputProcessorProfiles profiles = InputProcessorProfiles();
+            try
+            {
+                Guid clsid = TextServiceClsid, profile = TextServiceProfile;
+                Marshal.ThrowExceptionForHR(profiles.EnableLanguageProfile(ref clsid, TraditionalChinese, ref profile, 1));
+            }
+            finally { Marshal.ReleaseComObject(profiles); }
+        }
+
+        // msctf.idl; the slots before the two used here are never called
+        [ComImport, Guid("1F02B6C5-7842-4EE6-8A0B-9A24183A95CA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface ITfInputProcessorProfiles
+        {
+            void Register(); void Unregister(); void AddLanguageProfile(); void RemoveLanguageProfile();
+            void EnumInputProcessorInfo(); void GetDefaultLanguageProfile(); void SetDefaultLanguageProfile();
+            void ActivateLanguageProfile(); void GetActiveLanguageProfile(); void GetLanguageProfileDescription();
+            void GetCurrentLanguage(); void ChangeCurrentLanguage(); void GetLanguageList(); void EnumLanguageProfiles();
+            [PreserveSig] int EnableLanguageProfile(ref Guid clsid, ushort language, ref Guid profile, int enable);
+            [PreserveSig] int IsEnabledLanguageProfile(ref Guid clsid, ushort language, ref Guid profile, out int enabled);
         }
 
         // What 1.x installed and 2.x never reads. A 1.x DLL still loaded in a running
