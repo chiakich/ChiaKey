@@ -116,12 +116,16 @@ class ReleaseChangelogTests(unittest.TestCase):
             {"number": 3, "body": "Arial has no Han glyphs.\n<!-- This is an auto-generated comment: x -->\n## Summary by bot\nbot text"},
         ]
         mac = self.pull_notes("macos", "written", pulls)
-        self.assertEqual(mac, "- 選字更準確\n- 更省電\n- fix: pushed without a pull request\n")
-        windows = self.pull_notes("windows", "prompt", pulls)
-        self.assertIn("選字更準確", windows)
-        self.assertIn("Arial has no Han glyphs.", windows)
-        for omitted in ["更省電", "not a note", "bot text", "log sentences", "step inside"]:
+        self.assertEqual(mac, "- 選字更準確\n- 更省電\n")
+        windows = self.pull_notes("windows", "written", pulls)
+        self.assertIn("- 選字更準確\n", windows)
+        self.assertIn("- fix(win): tofu ([#3]", self.pull_notes("windows", "unwritten", pulls))
+        self.assertIn("- fix(win): tofu ([#3]", self.pull_notes("windows", "written", pulls[1:]))
+        for omitted in ["更省電", "tofu", "not a note", "bot text", "log sentences", "step inside"]:
             self.assertNotIn(omitted, windows)
+        prompt = self.pull_notes("windows", "prompt", pulls)
+        self.assertIn("- 全平台：選字更準確\n- macOS：更省電\n</notes>", prompt)
+        self.assertEqual(self.pull_notes("macos", "prompt", pulls[1:]), "")
         full = self.pull_notes("windows", "full", pulls)
         self.assertIn("- chore: pin the lexicon ([#1](https://example.invalid/1))", full)
         self.assertIn("log sentences in dev builds", full)
@@ -132,7 +136,7 @@ class ReleaseChangelogTests(unittest.TestCase):
         self.merge(4, "fix: title at merge time", "shared.cpp")
         pulls = [{"number": 4, "title": "edited later", "body": "## 更新說明\n- 全平台：edited later",
                   "author_association": "CONTRIBUTOR"}]
-        for output in ["written", "prompt", "full", "unwritten"]:
+        for output in ["written", "full", "unwritten"]:
             notes = self.pull_notes("macos", output, pulls)
             self.assertIn("title at merge time", notes)
             self.assertNotIn("edited later", notes)

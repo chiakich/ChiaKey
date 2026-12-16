@@ -301,7 +301,7 @@ docs: document Windows development workflow
 
 平台只能是 `全平台`、`macOS` 或 `Windows`。使用者感受不到的改動（內部重構、CI、文件、只在開發版啟用的功能）整段只寫「無」。`Pull request notes` 檢查會擋下漏寫或格式不對的描述。合併後仍可修改，發版時會讀取當下的內容。
 
-發版時由 [generate-release-notes.py](Scripts/generate-release-notes.py) 收集，AI 只合併重複項目並統一語氣。沒有這一段的 PR 與直接推送的提交，只有 `feat`／`fix`／`perf`／`revert` 會收錄，並依 `win`／`mac` scope、Windows 關鍵字與變更檔案路徑判斷平台。外部貢獻者的描述合併後仍可能被本人修改，所以只採用合併當下的標題；需要說明時，請在發版時用 `notes_macos`／`notes_windows` 補上。
+發版時由 [generate-release-notes.py](Scripts/generate-release-notes.py) 收集，條列照原文發佈；AI 只根據這些條列寫一段兩平台共用的摘要，放在最上方。沒有這一段的 PR 與直接推送的提交，只有 `feat`／`fix`／`perf`／`revert` 會列在「完整變更」，並依 `win`／`mac` scope、Windows 關鍵字與變更檔案路徑判斷平台。外部貢獻者的描述合併後仍可能被本人修改，所以只採用合併當下的標題；需要說明時，請在發版時用 `notes_macos`／`notes_windows` 補上。
 
 ## Release package
 

@@ -136,12 +136,13 @@ manifest 雜湊與簽章；2.0 起沒有 V1 詞庫，也沒有用本機 DB 打�
 2. 同步調整 macOS 的兩份 plist、Windows CMake 版號，保存確切提交的 Git bundle。
 3. 建置並驗證 macOS `.pkg`；Windows reusable workflow 從同一 bundle 建置 x64／x86
    DLL、設定程式、離線測試與 Inno Setup installer。任一失敗都不發布。
-4. 從上次共同 tag 之後合併的 PR 收集描述中的 `## 更新說明`，依平台分別請 AI 合併重複項目
-   並統一語氣（格式見 `CONTRIBUTING.md`）。沒有這一段的 PR 交由 AI 依描述摘要，直接推送的
-   提交只有標題可用；這些都會列在 notes job 的 summary，請確認。「完整變更」列出 PR 標題與連結。
+4. 從上次共同 tag 之後合併的 PR 收集描述中的 `## 更新說明`，依平台照原文條列（格式見
+   `CONTRIBUTING.md`），AI 只根據這些條列寫一段兩平台共用的摘要，放在 release 最上方。
+   「完整變更」列出 PR 標題與連結。沒有這一段的 PR 與直接推送的提交只會出現在那裡，
+   並記在 notes job 的 summary，請確認。
    可用 `notes_macos`／`notes_windows` 在 workflow 輸入補充 Markdown，原文追加至
    平台 notes 與 CDN notes，不經 AI 改寫；無須維護每項變更的額外文件。
-   stable 版的基準是上次 stable，包含整個 Beta 系列；AI 失敗時直接使用 PR 裡寫好的說明。
+   stable 版的基準是上次 stable，包含整個 Beta 系列；AI 失敗時只少了摘要。
 5. 合併兩平台 SHA256SUMS.txt 與 notes，確認產物版號；dry_run 在此上傳完整
    artifacts 與 notes 預覽（含 AI 摘要），不推送版號提交、tag，不建立 release，也不寫入 CDN。
 6. 實際發布時推送兩平台確實建置的提交與共同 tag。原分支若已移動則中止，不 rebase。
