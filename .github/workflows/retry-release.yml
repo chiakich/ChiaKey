@@ -1,0 +1,49 @@
+name: Retry release without a Mac
+
+# Started by release.yml. A run can only be re-run once it has completed, so it cannot do this itself.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Release run that never got a macOS runner'
+        type: string
+        required: true
+      attempt:
+        description: 'The attempt that just ended'
+        type: string
+        required: true
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Re-run the failed jobs once the run has completed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          ATTEMPT: ${{ inputs.attempt }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$ATTEMPT" =~ ^[0-9]+$ ]] || { echo "::error::Not a run id and attempt."; exit 1; }
+          for _ in {1..60}; do
+            run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")"
+            if [[ "$(jq -r .path <<<"$run")" != .github/workflows/release.yml ]]; then
+              echo "::error::Run $RUN_ID is not a release run."; exit 1
+            fi
+            if [[ "$(jq -r .run_attempt <<<"$run")" != "$ATTEMPT" ]]; then
+              echo "Attempt $ATTEMPT is no longer the latest; someone re-ran it already."; exit 0
+            fi
+            if [[ "$(jq -r .status <<<"$run")" = completed ]]; then
+              if [[ "$(jq -r .conclusion <<<"$run")" != failure ]]; then
+                echo "The run did not end in failure; nothing to retry."; exit 0
+              fi
+              gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Run $RUN_ID did not complete in time."; exit 1
