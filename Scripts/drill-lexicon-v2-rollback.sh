@@ -227,6 +227,16 @@ echo "== 13. throttle: a second scheduled run sends nothing"
 grep -q "checked less than" "$WORK/last.log" && pass "throttled within --min-interval" ||
   fail "throttle: $(cat "$WORK/last.log")"
 
+echo "== 14. --due-only: says a check is due, sends nothing, does not wait"
+before="$(current)"; code=0
+"$TOOL" update "${COMMON[@]}" --drill-source "$WORK/nowhere" --min-interval 0 --max-delay 3600 --due-only >"$WORK/last.log" 2>&1 || code=$?
+[[ "$code" -eq 5 && "$(current)" == "$before" ]] && pass "due-only exits 5" ||
+  fail "due-only: exit $code; $(cat "$WORK/last.log")"
+code=0
+"$TOOL" update "${COMMON[@]}" --drill-source "$WORK/nowhere" --min-interval 72000 --due-only >"$WORK/last.log" 2>&1 || code=$?
+[[ "$code" -eq 3 ]] && pass "due-only exits 3 within --min-interval" ||
+  fail "due-only throttle: exit $code; $(cat "$WORK/last.log")"
+
 echo
 if [[ "$failures" -eq 0 ]]; then
   echo "Rollback drill passed."

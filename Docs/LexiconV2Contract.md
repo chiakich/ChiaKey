@@ -236,6 +236,8 @@ https://cdn.chiaki.ch/chiakey/lexicon-v2/f<F>/<version>/<name>
     以免排程打錯字等於關掉節流。`--max-delay`
     （建議 3600）是送出前隨機等待的上限，讓同時登入或同一整點觸發的機器錯開；
     節流檢查在等待之前，所以沒到期時不等。最後檢查時間存在 `update-state/last-check`。
+    `--due-only` 讓呼叫端自己等：到期時不送請求、立刻以 5 結束，呼叫端等完再執行一次
+    不帶這個旗標的 `update`，等待期間就沒有工具行程佔著記憶體。
 17. User-Agent 是 `ChiaKey/<App 版本> (<macOS|Windows>; f<F>)`，F 是支援的最高格式。
     不送機器 ID、使用者 ID 或任何能區分機器的值，也沒有計數端點、Worker 或遙測：
     安裝數只能從 Cloudflare 對 `f<F>/manifest.json` 的請求統計（200 加 304）粗估，
@@ -439,11 +441,12 @@ manifest 解析、簽章與套件驗證是內部實作。測試為
    條件式請求與節流。工具本身已有每日節流與隨機延遲（第 16 條）。
    排程（只有安裝者執行，引擎與 TSF 宿主行程從不執行）：
    - macOS：輸入法在啟動時與每小時的更新計時器執行
-     `update --min-interval 72000 --max-delay 3600 --bundled <app>/Contents/Resources/LexiconV2`，
+     `update --min-interval 72000 --due-only --bundled <app>/Contents/Resources/LexiconV2`，
+     回 5 時由輸入法隨機等待最多 3600 秒，再執行一次不帶 `--due-only` 的 `update`，
      同一時間只跑一個；偏好設定的「立即檢查」以 `--min-interval 0 --max-delay 0` 執行，
      開啟面板時的自動檢查仍用 72000。
    - Windows：背景更新程式（`ChiaKeySettings.exe /update-background`，每位使用者一個）
-     每小時執行一次附帶的 `LexiconPackageTool.exe`，參數相同。
+     每小時執行一次附帶的 `LexiconPackageTool.exe`，帶 `--min-interval 72000 --max-delay 3600`。
    - 兩者都傳 `--app-version`；使用者關掉詞庫自動更新時改跑 `install-bundled`，不連網。
    - 節流狀態在 `LexiconV2/update-state/`，所以同一使用者的正式版與開發版合起來一天一次。
    - 2.0 不再有 V1 詞庫的更新、回退與清理；`Lexicons/` 只在上一節的條件下整個刪除。
