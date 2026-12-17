@@ -448,13 +448,17 @@ int RunAssociatedPhraseSpaceSmoke(const std::string& repoRoot,
   if (!engine->handleAsciiKey(' ') || !engine->snapshot().candidateState.visible)
     return Fail("Space should page through the phrases by default");
 
+  const std::string plist =
+      paths.writablePath + "/Preferences/AssociatedPhrase.plist";
   {
-    std::ofstream out(paths.writablePath + "/Preferences/AssociatedPhrase.plist",
-                      std::ios::trunc);
+    std::ofstream out(plist, std::ios::trunc);
     out << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
            "<plist version=\"1.0\"><dict><key>SpaceInsertsSpace</key>"
            "<string>true</string></dict></plist>\n";
   }
+  // Windows file times tick about every 15 ms, longer than this test takes
+  std::filesystem::last_write_time(
+      plist, std::filesystem::last_write_time(plist) + std::chrono::seconds(2));
   engine->runtime()->setConfig(engine->runtime()->config());
   if (!showPhrases()) return Fail("expected associated phrases after the change");
   ChiaKey::KeyEvent pageDown;
