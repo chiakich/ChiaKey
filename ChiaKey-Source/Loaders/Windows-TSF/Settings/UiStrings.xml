@@ -969,6 +969,10 @@ Version </en>
     <en>&amp;Help</en>
   </string>
   <string>
+    <source>顯示聯想詞時，空白鍵直接輸出空格</source>
+    <en>Space types a space while associated phrases are shown</en>
+  </string>
+  <string>
     <source>輸入後顯示聯想詞</source>
     <en>Show associated phrases after committing</en>
   </string>

@@ -151,6 +151,7 @@ namespace ChiaKey.Settings
         private readonly Plist frontend;
         private readonly Plist smartMandarin;
         private readonly Plist traditionalMandarin;
+        private readonly Plist associatedPhrase;
         private readonly Plist cangjie;
         private readonly Plist simplex;
         private readonly string tablesPath;
@@ -192,6 +193,7 @@ namespace ChiaKey.Settings
         private CheckedListBox menuInputMethods;
         private CheckBox smartAllCharacters;
         private CheckBox traditionalAllCharacters;
+        private CheckBox associatedPhraseSpace;
         private CheckBox cangjieAllCharacters;
         private CheckBox simplexAllCharacters;
         private ComboBox cangjiePunctuation;
@@ -255,6 +257,7 @@ namespace ChiaKey.Settings
             frontend = new Plist(Path.Combine(preferencesPath, "Windows.plist"));
             smartMandarin = new Plist(Path.Combine(preferencesPath, "SmartMandarin.plist"));
             traditionalMandarin = new Plist(Path.Combine(preferencesPath, "TraditionalMandarin.plist"));
+            associatedPhrase = new Plist(Path.Combine(preferencesPath, "AssociatedPhrase.plist"));
             cangjie = new Plist(Path.Combine(preferencesPath, "Generic-cj-cin.plist"));
             simplex = new Plist(Path.Combine(preferencesPath, "Generic-simplex-cin.plist"));
 
@@ -552,6 +555,7 @@ namespace ChiaKey.Settings
             GroupBox traditional = Group(pane, "傳統注音");
             traditionalLayout = Combo(traditional, "鍵盤配置：", Layouts);
             traditionalAllCharacters = Check(traditional, AllCharacters);
+            associatedPhraseSpace = Check(traditional, "顯示聯想詞時，空白鍵直接輸出空格");
             return pane;
         }
 
@@ -1064,6 +1068,7 @@ namespace ChiaKey.Settings
             Select(traditionalLayout, Layouts,
                    CanonicalLayout(traditionalMandarin.GetString("KeyboardLayout", "Standard")));
             traditionalAllCharacters.Checked = AllowsAllCharacters(traditionalMandarin);
+            associatedPhraseSpace.Checked = associatedPhrase.GetBool("SpaceInsertsSpace", false);
 
             Select(highlightColor, HighlightColors, frontend.GetString("HighlightColor", "Purple"));
             Select(backgroundColor, BackgroundColors, frontend.GetString("BackgroundColor", "Black"));
@@ -1150,6 +1155,7 @@ namespace ChiaKey.Settings
 
             traditionalMandarin.SetString("KeyboardLayout", Selected(traditionalLayout));
             SetAllCharacters(traditionalMandarin, traditionalAllCharacters.Checked);
+            associatedPhrase.SetBool("SpaceInsertsSpace", associatedPhraseSpace.Checked);
 
             cangjie.SetBool("ShouldCommitAtMaximumRadicalLength", cangjieCommitAtMaximum.Checked);
             cangjie.SetBool("ComposeWhileTyping", cangjieComposeWhileTyping.Checked);
@@ -1167,6 +1173,7 @@ namespace ChiaKey.Settings
                 frontend.Save();
                 smartMandarin.Save();
                 traditionalMandarin.Save();
+                associatedPhrase.Save();
                 cangjie.Save();
                 simplex.Save();
                 foreach (Plist table in tablePlists.Values)

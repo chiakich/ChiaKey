@@ -23,6 +23,8 @@ file for terms.
         Traditional Phonetic Input Method.
 */
 #define PLIST_PHONETIC_FILENAME @"com.chiakey.ChiaKey.TraditionalMandarin.plist"
+#define PLIST_ASSOCIATED_PHRASE_FILENAME \
+  @"com.chiakey.ChiaKey.AssociatedPhrase.plist"
 /*!
         @define PLIST_SMARTPHONETIC_FILENAME
         @abstract The file name of the plist file for settings of the

@@ -56,6 +56,25 @@ file for terms.
   }  // end data
   [self setUI];
   [self writePreference:self];
+
+  NSDictionary *associatedPhrase = [NSDictionary
+      dictionaryWithContentsOfFile:[TakaoHelper plistFilePath:
+                                        PLIST_ASSOCIATED_PHRASE_FILENAME]];
+  [_associatedPhraseSpaceCheckBox
+      setIntValue:[[associatedPhrase valueForKey:@"SpaceInsertsSpace"]
+                      isEqual:@"true"]];
+}
+
+- (IBAction)writeAssociatedPhrasePreference:(id)sender {
+  NSString *path =
+      [TakaoHelper plistFilePath:PLIST_ASSOCIATED_PHRASE_FILENAME];
+  NSMutableDictionary *dictionary =
+      [NSMutableDictionary dictionaryWithContentsOfFile:path];
+  if (!dictionary) dictionary = [NSMutableDictionary dictionary];
+  [dictionary setValue:([_associatedPhraseSpaceCheckBox intValue] ? @"true"
+                                                                 : @"false")
+                forKey:@"SpaceInsertsSpace"];
+  [dictionary writeToFile:path atomically:YES];
 }
 
 - (void)updateDictionary {

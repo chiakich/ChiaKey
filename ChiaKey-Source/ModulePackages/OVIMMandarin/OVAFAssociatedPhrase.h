@@ -80,12 +80,17 @@ class OVAFAssociatedPhrase : public OVAroundFilter {
   virtual const string localizedName(const string& locale);
   virtual bool initialize(OVPathInfo* pathInfo, OVLoaderService* loaderService);
   virtual void finalize();
+  virtual void loadConfig(OVKeyValueMap* moduleConfig,
+                          OVLoaderService* loaderService);
+  virtual void saveConfig(OVKeyValueMap* moduleConfig,
+                          OVLoaderService* loaderService);
   friend class OVAFAssociatedPhraseContext;
 
   virtual int suggestedOrder() const { return -1; }
 
  protected:
   OVSQLiteConnection* m_phraseDB;
+  bool m_cfgSpaceInsertsSpace;
 };
 
 };  // namespace OpenVanilla

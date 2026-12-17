@@ -96,6 +96,7 @@ reset_user_state() {
 
   run /bin/rm -rf \
     "${USER_PREFERENCES_DIR}/com.chiakey.ChiaKey.plist" \
+    "${USER_PREFERENCES_DIR}/com.chiakey.ChiaKey.AssociatedPhrase.plist" \
     "${USER_PREFERENCES_DIR}/com.chiakey.ChiaKey.Evaluator.plist" \
     "${USER_PREFERENCES_DIR}/com.chiakey.ChiaKey.Generic-cj-cin.plist" \
     "${USER_PREFERENCES_DIR}/com.chiakey.ChiaKey.SmartMandarin.plist" \

@@ -81,7 +81,8 @@ bool OVAFAssociatedPhraseContext::handleKey(
   }
 
   if (key->keyCode() == OVKeyCode::PageDown ||
-      key->keyCode() == OVKeyCode::Space) {
+      (key->keyCode() == OVKeyCode::Space &&
+       !m_module->m_cfgSpaceInsertsSpace)) {
     panel->goToNextPage();
     panel->updateDisplay();
     return true;
@@ -205,7 +206,8 @@ bool OVAFAssociatedPhraseContext::handleDirectText(
   return false;
 }
 
-OVAFAssociatedPhrase::OVAFAssociatedPhrase() : m_phraseDB(0) {}
+OVAFAssociatedPhrase::OVAFAssociatedPhrase()
+    : m_phraseDB(0), m_cfgSpaceInsertsSpace(false) {}
 
 OVAFAssociatedPhrase::~OVAFAssociatedPhrase() {
   // DON'T DELETE THE DB FROM LOADER SERVICE HERE!
@@ -276,5 +278,15 @@ bool OVAFAssociatedPhrase::initialize(OVPathInfo* pathInfo,
 }
 
 void OVAFAssociatedPhrase::finalize() {}
+
+void OVAFAssociatedPhrase::loadConfig(OVKeyValueMap* moduleConfig,
+                                      OVLoaderService* loaderService) {
+  m_cfgSpaceInsertsSpace = moduleConfig->isKeyTrue("SpaceInsertsSpace");
+}
+
+void OVAFAssociatedPhrase::saveConfig(OVKeyValueMap* moduleConfig,
+                                      OVLoaderService* loaderService) {
+  moduleConfig->setKeyBoolValue("SpaceInsertsSpace", m_cfgSpaceInsertsSpace);
+}
 
 };  // namespace OpenVanilla
