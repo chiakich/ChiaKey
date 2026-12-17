@@ -1536,6 +1536,8 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
   NSMenuItem *menuItem = [sender objectForKey:@"IMKCommandMenuItem"];
   string identifier = [[menuItem representedObject] UTF8String];
   [OpenVanillaLoader sharedLoader]->toggleAroundFilter(identifier);
+  // A filter that was off missed any setting changed meanwhile.
+  [OpenVanillaLoader sharedLoader]->syncSandwichConfig();
   [self _resetUI];
 
   NSString *msg;

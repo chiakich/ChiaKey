@@ -470,8 +470,9 @@ int RunAssociatedPhraseSpaceSmoke(const std::string& repoRoot,
   const auto state = engine->snapshot();
   if (state.candidateState.visible)
     return Fail("Space should close the phrases when it types a space");
-  if (handled && state.committedText != " ")
-    return Fail("Space was swallowed, committed: " + state.committedText);
+  if (!handled || state.committedText != " ")
+    return Fail("Space should commit one space, got: [" + state.committedText +
+                "]");
   return 0;
 }
 
