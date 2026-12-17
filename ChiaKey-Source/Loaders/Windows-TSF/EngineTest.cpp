@@ -926,6 +926,169 @@ bool RuntimeGoneWithin(DWORD milliseconds) {
     return true;
 }
 
+// What the learning tables hold on disk, read as another app would. Empty while
+// they cannot be read.
+std::string LearnedOnDisk(const std::string& writable) {
+    sqlite3* database = nullptr;
+    std::string rows;
+    if (sqlite3_open_v2((writable + "\\SmartMandarinUserData.db").c_str(), &database, SQLITE_OPEN_READONLY, nullptr) ==
+        SQLITE_OK) {
+        sqlite3_busy_timeout(database, 2000);
+        for (const char* query :
+             {"SELECT qstring, current FROM user_candidate_override_cache ORDER BY 1",
+              "SELECT qstring, current FROM user_context_override_cache ORDER BY 1",
+              "SELECT store || qstring, selection_count FROM user_learning_stats ORDER BY 1"}) {
+            sqlite3_stmt* statement = nullptr;
+            if (sqlite3_prepare_v2(database, query, -1, &statement, nullptr) != SQLITE_OK) continue;
+            while (sqlite3_step(statement) == SQLITE_ROW) {
+                for (int column = 0; column < 2; ++column) {
+                    const auto* text = reinterpret_cast<const char*>(sqlite3_column_text(statement, column));
+                    rows += text ? text : "";
+                    rows += '\t';
+                }
+                rows += '\n';
+            }
+            sqlite3_finalize(statement);
+        }
+    }
+    if (database) sqlite3_close(database);
+    return rows;
+}
+
+bool LearnedChangesWithin(const std::string& writable, const std::string& before, DWORD milliseconds) {
+    const ULONGLONG until = GetTickCount64() + milliseconds;
+    while (LearnedOnDisk(writable) == before) {
+        if (GetTickCount64() > until) return false;
+        Sleep(10);
+    }
+    return true;
+}
+
+// Types 你好 and picks the second candidate, which is learned; left uncommitted.
+std::wstring PickSecond(EngineSession& session) {
+    Type(session, "su3cl3");
+    const EngineResult list = session.handleKey(Key(VK_DOWN));
+    Check(list.candidatesVisible && list.candidates.size() > 1, "a candidate list to pick from");
+    KeyEvent pick;
+    pick.candidateIndex = 1;
+    return session.handleKey(pick).compositionText;
+}
+
+// An app can end without deactivating the text service, so what it learned has
+// to reach the disk while its session is still open.
+void TestLearningSavedWhileActive(const std::string& writable) {
+    const std::string smart = writable + "\\Preferences\\SmartMandarin.plist";
+    const std::string running = Entry("KeyboardLayout", "Standard") + Entry("LearningPaused", "false");
+    WritePlist(smart, running);
+    SetLearningSaveDelaysForTests(200, 60000);
+    std::unique_ptr<EngineSession> session = EngineSession::Create();
+    if (!session || !session->ready()) {
+        Check(false, "a session to learn in");
+        return;
+    }
+
+    std::string before = LearnedOnDisk(writable);
+    const std::wstring picked = PickSecond(*session);
+    Check(LearnedChangesWithin(writable, before, 10000), "a pick is saved while its session is open");
+    Check(session->hasComposition() && session->handleKey(Key(VK_END)).compositionText == picked,
+          "a save in the middle of a composition leaves it alone");
+    Check(session->handleKey(Key(VK_RETURN)).committedText == picked, "and it still commits");
+
+    // once everything is saved the timer rests, and typing that learns nothing writes nothing
+    Sleep(1000);
+    before = LearnedOnDisk(writable);
+    unsigned checks = LearningChecksForTests();
+    Sleep(1500);
+    Check(LearningChecksForTests() == checks, "nothing wakes up while there is nothing to save");
+    Type(*session, "su3");
+    session->handleKey(Key(VK_RETURN));
+    Sleep(1500);
+    Check(LearnedOnDisk(writable) == before, "typing that learns nothing writes nothing");
+    Check(LearningChecksForTests() == checks + 1, "and is looked at once");
+
+    // typing that never pauses long enough for the idle save
+    SetLearningSaveDelaysForTests(60000, 500);
+    before = LearnedOnDisk(writable);
+    PickSecond(*session);
+    session->handleKey(Key(VK_RETURN));
+    bool saved = false;
+    for (int i = 0; i < 100 && !saved; ++i) {
+        Type(*session, "su3");
+        session->handleKey(Key(VK_RETURN));
+        Sleep(50);
+        saved = LearnedOnDisk(writable) != before;
+    }
+    Check(saved, "typing without a pause does not put the save off for good");
+
+    // leaving for another app does not wait for the idle delay
+    SetLearningSaveDelaysForTests(60000, 60000);
+    before = LearnedOnDisk(writable);
+    PickSecond(*session);
+    session->handleKey(Key(VK_RETURN));
+    session->saveLearningSoon();
+    Check(LearnedChangesWithin(writable, before, 10000), "losing the focus saves at once");
+    SetLearningSaveDelaysForTests(200, 60000);
+
+    // another app holds the write lock: keys go on, and a later try saves
+    sqlite3* other = nullptr;
+    sqlite3_open((writable + "\\SmartMandarinUserData.db").c_str(), &other);
+    before = LearnedOnDisk(writable);
+    PickSecond(*session);
+    Check(sqlite3_exec(other, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) == SQLITE_OK, "another app locks the database");
+    checks = LearningChecksForTests();
+    ULONGLONG slowest = 0;
+    const ULONGLONG lockedUntil = GetTickCount64() + 1500;
+    session->handleKey(Key(VK_END));
+    while (GetTickCount64() < lockedUntil) {
+        Sleep(20);
+        const ULONGLONG start = GetTickCount64();
+        session->hasComposition();
+        slowest = std::max(slowest, GetTickCount64() - start);
+    }
+    Check(LearningChecksForTests() > checks + 1, "a save that finds the database locked is tried again");
+    Check(slowest < 150, "keys do not wait for a lock another app holds");
+    Check(LearnedOnDisk(writable) == before, "nothing is written meanwhile");
+    // rows the other app learned, which this one has never read
+    sqlite3_exec(other,
+                 "INSERT OR REPLACE INTO user_candidate_override_cache VALUES ('other-app', 'x');"
+                 "COMMIT",
+                 nullptr, nullptr, nullptr);
+    before = LearnedOnDisk(writable);
+    Check(LearnedChangesWithin(writable, before, 20000), "once it is free the learning is saved without another key");
+    Check(LearnedOnDisk(writable).find("other-app\tx") != std::string::npos, "what the other app learned stays");
+    sqlite3_exec(other, "DELETE FROM user_candidate_override_cache WHERE qstring = 'other-app'", nullptr, nullptr, nullptr);
+    sqlite3_close(other);
+    session->handleKey(Key(VK_RETURN));
+
+    // the phrase editor's lock puts it off, then it is made up for
+    const std::string lock = writable + "\\SmartMandarinUserData.editing";
+    Sleep(1000);
+    CloseHandle(CreateFileA(lock.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr));
+    before = LearnedOnDisk(writable);
+    PickSecond(*session);
+    session->handleKey(Key(VK_RETURN));
+    Sleep(1000);
+    Check(LearnedOnDisk(writable) == before, "nothing is written while the phrase editor is open");
+    DeleteFileA(lock.c_str());
+    Check(LearnedChangesWithin(writable, before, 20000), "the save is made up for once it closes");
+
+    // paused learning writes nothing
+    WritePlist(smart, Entry("KeyboardLayout", "Standard") + Entry("LearningPaused", "true"));
+    session.reset();
+    session = EngineSession::Create();
+    before = LearnedOnDisk(writable);
+    PickSecond(*session);
+    session->handleKey(Key(VK_RETURN));
+    Sleep(1500);
+    Check(LearnedOnDisk(writable) == before, "paused learning writes nothing");
+    session.reset();
+    Check(LearnedOnDisk(writable) == before, "nor when the session ends");
+
+    WritePlist(smart, running);
+    RefreshSettings();
+    SetLearningSaveDelaysForTests(1000, 5000);
+}
+
 // An app's runtime and its lexicon caches go a while after its last session
 // ends, unless a session comes back first or learning is still waiting for a save.
 void TestRuntimeLetGo(const std::string& writable) {
@@ -1074,6 +1237,7 @@ int main(int argc, char* argv[]) {
     TestReverseLookup(paths);
     TestPhraseCompletion();
     TestRuntimeLetGo(argv[2]);
+    TestLearningSavedWhileActive(argv[2]);
     TestBundledLexiconFallback(argv[2]);
     if (failures) return 1;
     std::cout << "chiakey_tsf_engine_test: OK" << std::endl;

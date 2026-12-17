@@ -171,6 +171,10 @@ bool RuntimeLoaded();
 void SetRuntimeReleaseDelayForTests(unsigned milliseconds);
 // for tests: runtimes this process has opened so far
 unsigned RuntimesOpenedForTests();
+// for tests: how soon learning is saved after a key, and at the latest while typing (1 s and 5 s otherwise)
+void SetLearningSaveDelaysForTests(unsigned idleMilliseconds, unsigned maxMilliseconds);
+// for tests: times the save timer has looked for learning so far
+unsigned LearningChecksForTests();
 
 std::string CurrentInputMethod();
 bool SelectInputMethod(const std::string& identifier);
@@ -191,6 +195,9 @@ public:
     bool wantsShiftRelease() const;
     EngineResult handleKey(const KeyEvent& event);
     void reset();
+    // the user left for another app, which may be the last this one hears: what was
+    // learned is saved now, in the background
+    void saveLearningSoon();
 
 private:
     explicit EngineSession(std::unique_ptr<ChiaKey::Engine> engine)

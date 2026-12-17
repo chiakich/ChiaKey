@@ -16,6 +16,7 @@
 #include "OpenVanilla.h"
 #include "PlainVanilla.h"
 #include "Mandarin.h"
+#include <sqlite3.h>
 
 namespace ChiaKey::WindowsTsf {
 namespace {
@@ -30,6 +31,7 @@ constexpr char kSmartMandarinPlist[] = "SmartMandarin.plist";
 constexpr char kFrontendPlist[] = "Windows.plist";
 // the phrase editor advances it on every commit (ChiaKeyUserPhraseCoordination.h)
 constexpr char kUserPhrasesDirtyFlag[] = "SmartMandarinUserData.dirty";
+constexpr char kUserDatabase[] = "SmartMandarinUserData.db";
 // read by the settings app's background updater (UpdateService.V2TypedMarker)
 constexpr char kV2TypedMarker[] = "LexiconV2Typed";
 // in Preferences but not a module's: the rest are, user tables included
@@ -310,6 +312,18 @@ constexpr DWORD kRuntimeReleaseDelayMilliseconds = 30000;
 // while learning cannot be saved (the phrase editor holds its lock for up to 30 minutes)
 constexpr DWORD kRuntimeReleaseRetryMaxMilliseconds = 10 * 60 * 1000;
 
+// Learning is written this long after the last key, and at the latest at the
+// first key past the longer delay when typing never pauses. An app may end
+// without deactivating the text service, so nothing can wait for that.
+constexpr DWORD kLearningSaveIdleMilliseconds = 1000;
+constexpr DWORD kLearningSaveMaxMilliseconds = 5000;
+
+// a runtime that handled keys since its learning was last looked at
+struct LearningToSave {
+    std::weak_ptr<ChiaKey::Runtime> runtime;
+    std::string database;
+};
+
 struct RuntimeHolder {
     std::mutex mutex;
     std::shared_ptr<ChiaKey::Runtime> runtime;
@@ -340,6 +354,15 @@ struct RuntimeHolder {
     DWORD releaseDelay = kRuntimeReleaseDelayMilliseconds;
     DWORD releaseRetry = 0;  // grows while learning cannot be saved
     unsigned runtimesOpened = 0;  // for tests
+    PTP_TIMER learningTimer = nullptr;
+    // usually one; a session keeps the runtime it started on after a package switch
+    std::vector<LearningToSave> learning;
+    unsigned learningKeys = 0;     // tells a finished save whether more keys came meanwhile
+    ULONGLONG learningSince = 0;   // the first key since the last try, 0: none
+    DWORD learningRetry = 0;       // grows while a save cannot be written
+    DWORD learningIdle = kLearningSaveIdleMilliseconds;
+    DWORD learningMax = kLearningSaveMaxMilliseconds;
+    unsigned learningChecks = 0;  // for tests
 };
 
 // leaked on purpose: no teardown under the loader lock; each Engine saves its own learning
@@ -982,6 +1005,19 @@ void SetRuntimeReleaseDelayForTests(unsigned milliseconds) {
     holder.releaseDelay = milliseconds;
 }
 
+void SetLearningSaveDelaysForTests(unsigned idleMilliseconds, unsigned maxMilliseconds) {
+    RuntimeHolder& holder = Holder();
+    std::lock_guard<std::mutex> lock(holder.mutex);
+    holder.learningIdle = idleMilliseconds;
+    holder.learningMax = maxMilliseconds;
+}
+
+unsigned LearningChecksForTests() {
+    RuntimeHolder& holder = Holder();
+    std::lock_guard<std::mutex> lock(holder.mutex);
+    return holder.learningChecks;
+}
+
 unsigned RuntimesOpenedForTests() {
     RuntimeHolder& holder = Holder();
     std::lock_guard<std::mutex> lock(holder.mutex);
@@ -1139,6 +1175,15 @@ std::vector<std::pair<std::string, std::wstring>> InputMethods() {
     return result;
 }
 
+void SetTimerAfter(PTP_TIMER timer, DWORD delay) {
+    ULARGE_INTEGER relative;
+    relative.QuadPart = static_cast<ULONGLONG>(-static_cast<LONGLONG>(delay) * 10000);
+    FILETIME due;
+    due.dwLowDateTime = relative.LowPart;
+    due.dwHighDateTime = relative.HighPart;
+    SetThreadpoolTimer(timer, &due, 0, delay / 10);
+}
+
 void CALLBACK ReleaseTimerFired(PTP_CALLBACK_INSTANCE, PVOID, PTP_TIMER);
 
 // Under the holder's lock. Thread-pool timer: no thread of ours, and the
@@ -1154,12 +1199,7 @@ void ArmReleaseLocked(RuntimeHolder& holder, DWORD delay) {
         }
     }
     holder.releaseDue = GetTickCount64() + delay;
-    ULARGE_INTEGER relative;
-    relative.QuadPart = static_cast<ULONGLONG>(-static_cast<LONGLONG>(delay) * 10000);
-    FILETIME due;
-    due.dwLowDateTime = relative.LowPart;
-    due.dwHighDateTime = relative.HighPart;
-    SetThreadpoolTimer(holder.releaseTimer, &due, 0, delay / 10);
+    SetTimerAfter(holder.releaseTimer, delay);
 }
 
 void SessionStarted() {
@@ -1245,6 +1285,96 @@ void CALLBACK ReleaseTimerFired(PTP_CALLBACK_INSTANCE, PVOID, PTP_TIMER) {
             if (holder.releaseDue && holder.liveSessions == 0 && holder.runtime) RetryReleaseLocked(holder);
         } catch (...) {
         }
+    }
+}
+
+// Whether a save would get the write lock at once. The runtime's own connection
+// waits 200 ms for it while holding the mutex every key needs; this one does not.
+bool LearningDatabaseIsFree(const std::string& database) {
+    if (database.empty()) return true;
+    sqlite3* connection = nullptr;
+    bool free = true;
+    // one that will not open is the save's to report
+    if (sqlite3_open_v2(database.c_str(), &connection, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK) {
+        const int result = sqlite3_exec(connection, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
+        free = result != SQLITE_BUSY && result != SQLITE_LOCKED;
+        if (result == SQLITE_OK) sqlite3_exec(connection, "ROLLBACK", nullptr, nullptr, nullptr);
+    }
+    if (connection) sqlite3_close(connection);
+    return free;
+}
+
+void CALLBACK LearningTimerFired(PTP_CALLBACK_INSTANCE, PVOID, PTP_TIMER);
+
+// Under the holder's lock; the same kind of timer as ArmReleaseLocked's.
+void ArmLearningSaveLocked(RuntimeHolder& holder, DWORD delay) {
+    if (!holder.learningTimer) {
+        holder.learningTimer = CreateThreadpoolTimer(LearningTimerFired, nullptr, nullptr);
+        if (!holder.learningTimer) {
+            Trace("CreateThreadpoolTimer failed (%lu): learning waits for the session's end", GetLastError());
+            return;
+        }
+    }
+    SetTimerAfter(holder.learningTimer, delay);
+}
+
+// After every key, since a pick can also be learned from the key that follows
+// it. Looking for unsaved learning walks all of it, so the timer does that.
+void NoteLearningKey(const std::shared_ptr<ChiaKey::Runtime>& runtime) {
+    RuntimeHolder& holder = Holder();
+    std::lock_guard<std::mutex> lock(holder.mutex);
+    const bool noted = std::any_of(holder.learning.begin(), holder.learning.end(), [&](const LearningToSave& entry) {
+        return !entry.runtime.owner_before(runtime) && !runtime.owner_before(entry.runtime);
+    });
+    if (!noted) {
+        holder.learning.push_back({runtime, holder.runtime == runtime
+            ? OVPathHelper::PathCat(holder.writablePath, kUserDatabase) : std::string()});
+    }
+    ++holder.learningKeys;
+    const ULONGLONG now = GetTickCount64();
+    if (!holder.learningSince) holder.learningSince = now;
+    // past the limit it starts right after a key, with the gap to the next one to finish in
+    ArmLearningSaveLocked(holder, now - holder.learningSince >= holder.learningMax ? 0 : holder.learningIdle);
+}
+
+void SaveLearning(RuntimeHolder& holder) {
+    std::vector<LearningToSave> learning;
+    unsigned keys = 0;
+    {
+        std::lock_guard<std::mutex> lock(holder.mutex);
+        ++holder.learningChecks;
+        learning = holder.learning;
+        keys = holder.learningKeys;
+        holder.learningSince = 0;
+    }
+    // Outside the holder's lock, as in ReleaseIfStillUnused: only the runtime's
+    // own mutex orders this against the keys.
+    bool saved = true;
+    for (const LearningToSave& entry : learning) {
+        const auto runtime = entry.runtime.lock();
+        if (!runtime || !runtime->hasUnsavedLearning()) continue;
+        if (!LearningDatabaseIsFree(entry.database) || !runtime->saveLearning()) saved = false;
+    }
+    std::lock_guard<std::mutex> lock(holder.mutex);
+    if (saved) holder.learningRetry = 0;
+    // a key since then has armed the timer again
+    if (holder.learningKeys != keys) return;
+    if (saved) {
+        holder.learning.clear();
+        return;
+    }
+    holder.learningRetry = std::min<DWORD>(std::max<DWORD>(holder.learningIdle, holder.learningRetry * 2),
+                                           kRuntimeReleaseRetryMaxMilliseconds);
+    ArmLearningSaveLocked(holder, holder.learningRetry);
+    Trace("Learning not yet saved; trying again in %lu ms", holder.learningRetry);
+}
+
+void CALLBACK LearningTimerFired(PTP_CALLBACK_INSTANCE, PVOID, PTP_TIMER) {
+    // an exception leaving a thread-pool callback would end the app; the next
+    // key, or the session's end, saves what this could not
+    try {
+        SaveLearning(Holder());
+    } catch (...) {
     }
 }
 
@@ -1353,11 +1483,18 @@ EngineResult EngineSession::handleKey(const KeyEvent& event) {
         NoteV2Typed(*engine_->runtime(), engine_->snapshot().committedText);
         engine_->acknowledgeCommit();
     }
+    NoteLearningKey(engine_->runtime());
     return result;
 }
 
 void EngineSession::reset() {
     if (engine_) engine_->reset();
+}
+
+void EngineSession::saveLearningSoon() {
+    RuntimeHolder& holder = Holder();
+    std::lock_guard<std::mutex> lock(holder.mutex);
+    if (!holder.learning.empty()) ArmLearningSaveLocked(holder, 0);
 }
 
 }  // namespace ChiaKey::WindowsTsf
