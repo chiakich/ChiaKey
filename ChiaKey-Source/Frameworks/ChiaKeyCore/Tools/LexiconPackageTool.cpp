@@ -51,12 +51,15 @@ static int Usage() {
                "--scratch DIR\n"
                "           [--bundled DIR] [--app-version V] "
                "[--min-interval SECONDS] [--max-delay SECONDS]\n"
+               "           [--due-only]\n"
                "       LexiconPackageTool status --root DIR "
                "[--probe --resources DIR --scratch DIR]\n"
                "update exits 0 when a package was installed, 3 when nothing "
                "newer is due\nor the last check is younger than --min-interval, "
                "4 when another installer\nis busy, 1 on failure. A scheduled "
                "run passes --min-interval and --max-delay.\n"
+               "With --due-only it sends nothing and exits 5 when a check is "
+               "due; the caller\nwaits and runs it again without the flag.\n"
                "--bundled names the package the app ships; it is installed "
                "first whenever\nnothing installed is usable or it is older, network or not. "
                "install-bundled does only that.\n";
@@ -168,7 +171,7 @@ static bool InstallBundled(const InstallerOptions& options,
 
 static int Update(std::map<std::string, std::string>& args,
                   const std::string& appVersion, std::int64_t minimumInterval,
-                  std::int64_t maximumDelay) {
+                  std::int64_t maximumDelay, bool dueOnly) {
   const std::vector<int> formats = SupportedFormats();
   const std::string bundled = args["--bundled"];
   std::unique_ptr<ProbeRunner> probes =
@@ -190,6 +193,11 @@ static int Update(std::map<std::string, std::string>& args,
     std::cout << "checked less than " << minimumInterval << " s ago"
               << std::endl;
     return installedBundled ? 0 : 3;
+  }
+  // the caller waits instead, so no process sits in memory for an hour
+  if (dueOnly) {
+    std::cout << "a check is due" << std::endl;
+    return 5;
   }
   // Scheduled runs on many machines fire at the same moment (login, the top
   // of the hour); spread them out.
@@ -247,8 +255,9 @@ static int Run(int argc, char* argv[]) {
   std::map<std::string, std::string> args;
   for (int i = 2; i < argc; ++i) {
     // a flag without a value
-    if (std::string(argv[i]) == "--probe") {
-      args["--probe"] = "1";
+    if (std::string(argv[i]) == "--probe" ||
+        std::string(argv[i]) == "--due-only") {
+      args[argv[i]] = "1";
       continue;
     }
     if (i + 1 < argc) {
@@ -344,7 +353,7 @@ static int Run(int argc, char* argv[]) {
                                        ? std::string(c_appVersion)
                                        : args["--app-version"];
     return Update(args, appVersion, Seconds(args["--min-interval"]),
-                  Seconds(args["--max-delay"]));
+                  Seconds(args["--max-delay"]), !args["--due-only"].empty());
   }
 
   if (command != "install-dev" || args["--from"].empty() ||

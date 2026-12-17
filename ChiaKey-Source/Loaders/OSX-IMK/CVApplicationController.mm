@@ -28,11 +28,14 @@ static const NSTimeInterval kChiaKeyApplicationAutoUpdateCheckInterval =
 // so release and dev builds together still check once a day. 20 h, not 24, so
 // the hourly timer does not push the check a little later every day.
 static NSString *const kChiaKeyLexiconPackageMinimumInterval = @"72000";
-static NSString *const kChiaKeyLexiconPackageMaximumDelay = @"3600";
+static const uint32_t kChiaKeyLexiconPackageMaximumDelay = 3600;
+// LexiconPackageTool update --due-only: nothing was requested, a check is due
+static const int kChiaKeyLexiconPackageCheckIsDue = 5;
 static NSString *const ChiaKeyLexiconPackageUpdateLastResultDefaultsKey =
     @"ChiaKeyLexiconPackageUpdateLastResult";
 // main thread only: one tool at a time, however often the timer fires
 static BOOL s_lexiconPackageToolRunning = NO;
+static BOOL s_lexiconPackageCheckScheduled = NO;
 
 // Re-check cadence while the process stays resident, not the check
 // interval itself: the 24h throttles above still gate actual work. A
@@ -584,11 +587,22 @@ static BOOL ChiaKeyV1BundlePresent(void) {
              : nil;
 }
 
-// Runs every hour and at launch; the tool decides whether a check is due and
-// waits a random delay before one, so nothing here throttles. The tool, not
-// this process, does the work: probes need a process with no engine in it,
-// and nothing on the input path may wait on the network.
+// Runs every hour and at launch; the tool decides whether a check is due. The
+// random delay before one is spent here, not in a sleeping tool that would
+// hold its own memory for up to an hour. The tool, not this process, does the
+// work: probes need a process with no engine in it, and nothing on the input
+// path may wait on the network.
 - (void)_runLexiconPackageToolIfNeeded {
+  if (s_lexiconPackageCheckScheduled) return;
+  [self _runLexiconPackageToolDueOnly:YES];
+}
+
+- (void)_runScheduledLexiconPackageCheck {
+  s_lexiconPackageCheckScheduled = NO;
+  [self _runLexiconPackageToolDueOnly:NO];
+}
+
+- (void)_runLexiconPackageToolDueOnly:(BOOL)dueOnly {
   NSString *tool = [self _lexiconPackageToolPath];
   if (!tool || s_lexiconPackageToolRunning) return;
 
@@ -609,9 +623,9 @@ static BOOL ChiaKeyV1BundlePresent(void) {
   if ([self _isSilentLexiconUpdateEnabled]) {
     [arguments addObjectsFromArray:@[
       @"update", @"--root", root, @"--resources", resources, @"--scratch",
-      scratch, @"--min-interval", kChiaKeyLexiconPackageMinimumInterval,
-      @"--max-delay", kChiaKeyLexiconPackageMaximumDelay
+      scratch, @"--min-interval", kChiaKeyLexiconPackageMinimumInterval
     ]];
+    if (dueOnly) [arguments addObject:@"--due-only"];
     if ([version length])
       [arguments addObjectsFromArray:@[ @"--app-version", version ]];
     if (bundled) [arguments addObjectsFromArray:@[ @"--bundled", bundled ]];
@@ -655,6 +669,14 @@ static BOOL ChiaKeyV1BundlePresent(void) {
     if (status != 3) NSLog(@"ChiaKey lexicon package tool: %@", result);
     dispatch_async(dispatch_get_main_queue(), ^{
       s_lexiconPackageToolRunning = NO;
+      if (status == kChiaKeyLexiconPackageCheckIsDue) {
+        s_lexiconPackageCheckScheduled = YES;
+        [self performSelector:@selector(_runScheduledLexiconPackageCheck)
+                   withObject:nil
+                   afterDelay:arc4random_uniform(
+                                  kChiaKeyLexiconPackageMaximumDelay + 1)];
+        return;
+      }
       NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
       [defaults setObject:result
                    forKey:ChiaKeyLexiconPackageUpdateLastResultDefaultsKey];
