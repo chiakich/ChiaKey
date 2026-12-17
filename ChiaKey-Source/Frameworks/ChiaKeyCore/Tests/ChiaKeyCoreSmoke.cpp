@@ -420,6 +420,62 @@ int RunTraditionalOrderSmoke(const std::string& repoRoot,
   return 0;
 }
 
+int RunAssociatedPhraseSpaceSmoke(const std::string& repoRoot,
+                                  const std::string& writableDir,
+                                  const std::string& lexiconDatabasePath) {
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = writableDir + "/phrase-space";
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  std::string error;
+  auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+  if (!engine) return Fail("phrase space engine: " + error);
+  engine->runtime()->setPrimaryInputMethod(
+      ChiaKey::Runtime::TraditionalMandarinIdentifier());
+  engine->runtime()->setAssociatedPhrasesEnabled(true);
+
+  // ㄖㄣˊ, first candidate, which brings up its associated phrases
+  const auto showPhrases = [&]() {
+    engine->reset();
+    for (char key : std::string("bp6")) engine->handleAsciiKey(key);
+    if (engine->snapshot().candidateState.visible) engine->handleAsciiKey('1');
+    const bool shown = engine->snapshot().candidateState.visible;
+    engine->acknowledgeCommit();
+    return shown;
+  };
+
+  if (!showPhrases()) return Fail("expected associated phrases after ㄖㄣˊ");
+  if (!engine->handleAsciiKey(' ') || !engine->snapshot().candidateState.visible)
+    return Fail("Space should page through the phrases by default");
+
+  const std::string plist =
+      paths.writablePath + "/Preferences/AssociatedPhrase.plist";
+  {
+    std::ofstream out(plist, std::ios::trunc);
+    out << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+           "<plist version=\"1.0\"><dict><key>SpaceInsertsSpace</key>"
+           "<string>true</string></dict></plist>\n";
+  }
+  // Windows file times tick about every 15 ms, longer than this test takes
+  std::filesystem::last_write_time(
+      plist, std::filesystem::last_write_time(plist) + std::chrono::seconds(2));
+  engine->runtime()->setConfig(engine->runtime()->config());
+  if (!showPhrases()) return Fail("expected associated phrases after the change");
+  ChiaKey::KeyEvent pageDown;
+  pageDown.keyCode = 12;
+  if (!engine->handleKey(pageDown) ||
+      !engine->snapshot().candidateState.visible)
+    return Fail("Page Down should still page through the phrases");
+  const bool handled = engine->handleAsciiKey(' ');
+  const auto state = engine->snapshot();
+  if (state.candidateState.visible)
+    return Fail("Space should close the phrases when it types a space");
+  if (!handled || state.committedText != " ")
+    return Fail("Space should commit one space, got: [" + state.committedText +
+                "]");
+  return 0;
+}
+
 int RunBacktickPrefixSmoke(const std::string& repoRoot,
                            const std::string& writableDir,
                            const std::string& lexiconDatabasePath) {
@@ -2637,6 +2693,9 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result =
           RunTraditionalOrderSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result = RunAssociatedPhraseSpaceSmoke(repoRoot, writableDir,
+                                                 lexiconDatabasePath))
     return result;
   if (int result =
           RunCandidateExpansionSmoke(repoRoot, writableDir, lexiconDatabasePath))
