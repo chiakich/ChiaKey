@@ -290,6 +290,33 @@ jobs:
             exit 1
           fi
 
+  # Neither pool handed out a runner: try again without someone watching. Only
+  # when all else succeeded, since a re-run repeats every failed job. Each
+  # attempt waits up to 30 minutes; cancelling the run stops the retries.
+  retry-macos:
+    needs: [prepare, macos-on-macos-26, macos-on-xcode-27, macos, windows, notes]
+    if: >-
+      ${{ !cancelled()
+        && needs.prepare.result == 'success'
+        && needs.windows.result == 'success'
+        && needs.notes.result == 'success'
+        && needs.macos.result == 'failure'
+        && needs.macos-on-macos-26.outputs.acquired != 'true'
+        && needs.macos-on-xcode-27.outputs.acquired != 'true'
+        && fromJSON(github.run_attempt) < 8 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gh workflow run retry-release.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" \
+            -f run_id="$GITHUB_RUN_ID" -f attempt="$GITHUB_RUN_ATTEMPT"
+          echo "No macOS runner in attempt $GITHUB_RUN_ATTEMPT of 8; retrying." >> "$GITHUB_STEP_SUMMARY"
+
   # The Gemini summaries can take minutes; keep them off both build paths.
   notes:
     needs: prepare

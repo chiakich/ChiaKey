@@ -136,6 +136,9 @@ manifest 雜湊與簽章；2.0 起沒有 V1 詞庫，也沒有用本機 DB 打�
 2. 同步調整 macOS 的兩份 plist、Windows CMake 版號，保存確切提交的 Git bundle。
 3. 建置並驗證 macOS `.pkg`；Windows reusable workflow 從同一 bundle 建置 x64／x86
    DLL、設定程式、離線測試與 Inno Setup installer。任一失敗都不發布。
+   GitHub 的 Mac 機器不足時，兩種 runner 各等約 15 分鐘就會被取消。只有兩邊都沒分到機器、
+   其他工作都成功時，`retry-release.yml` 會自動重跑失敗的工作，最多共 8 次（約 4 小時）；
+   建置失敗不會重試。要停止就取消該次執行。實際發布也會重試，分到機器後就會直接公開。
 4. 從上次共同 tag 之後合併的 PR 收集描述中的 `## 更新說明`，依平台照原文條列（格式見
    `CONTRIBUTING.md`），AI 只根據這些條列替每個平台寫一小段摘要，
    放在條列上方，App 的更新視窗會先看到它。
