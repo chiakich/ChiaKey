@@ -171,6 +171,13 @@ bool RuntimeLoaded();
 void SetRuntimeReleaseDelayForTests(unsigned milliseconds);
 // for tests: runtimes this process has opened so far
 unsigned RuntimesOpenedForTests();
+// for tests: how soon learning is saved after a key, and at the latest while typing (1 s and 5 s
+// otherwise). Waits out a save already running and calls off the next, until a key or saveLearningSoon().
+void SetLearningSaveDelaysForTests(unsigned idleMilliseconds, unsigned maxMilliseconds);
+// for tests: times the save timer has looked for learning and finished, saved or not
+unsigned LearningChecksForTests();
+// for tests: opens a new runtime while sessions are alive, as a new lexicon package does
+bool SwitchRuntimeForTests();
 
 std::string CurrentInputMethod();
 bool SelectInputMethod(const std::string& identifier);
@@ -191,6 +198,9 @@ public:
     bool wantsShiftRelease() const;
     EngineResult handleKey(const KeyEvent& event);
     void reset();
+    // the user left for another app, which may be the last this one hears: what was
+    // learned is saved now, in the background
+    void saveLearningSoon();
 
 private:
     explicit EngineSession(std::unique_ptr<ChiaKey::Engine> engine)

@@ -2289,6 +2289,7 @@ STDMETHODIMP TextService::OnKillThreadFocus() {
         pressedVirtualKeys_.clear();
         reconcileDocumentFocus();
         punctuationKeyboard_.close();
+        if (engine_) engine_->saveLearningSoon();
     }
     return S_OK;
 }
