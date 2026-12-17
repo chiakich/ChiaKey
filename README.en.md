@@ -65,7 +65,7 @@ Add `--purge` to delete user phrases, the lexicon and settings as well. A global
 
 ## Windows
 
-Starting with `v1.2.7`, macOS and Windows share one version and one [GitHub Release](https://github.com/chiakich/ChiaKey/releases). Download `ChiaKey-Windows-<version>-Setup.exe` and run it. The release’s stable/Beta flag follows the shared version. The early rebuilt `win-v0.1.0-beta.1` test build supports joint `v` releases. Anyone with the original build must install the newer build manually once.
+Starting with `v1.2.7`, macOS and Windows share one version and one [GitHub Release](https://github.com/chiakich/ChiaKey/releases). Download `ChiaKey-Windows-<version>-Setup.exe` and run it. The release’s stable/Beta flag follows the shared version.
 
 - Supports Windows 10 / 11 on x64; both 64-bit and 32-bit apps can type with it. ARM64 is not supported yet.
 - After an update, open apps automatically load the new version when input is idle, without switching input methods. Reloading waits for composition, candidate selection and symbol input to finish. The first upgrade from an older version without automatic reload support still requires restarting apps once. If ChiaKey doesn't appear in your input method list, add "Chinese (Traditional, Taiwan)" under "Settings > Time & language > Language & region".
