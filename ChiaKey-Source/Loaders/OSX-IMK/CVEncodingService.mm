@@ -8,7 +8,8 @@ static const UTF32Char kCheckedCodepoints = 0x30000;
 
 CVEncodingService::CVEncodingService()
     : m_systemFontSupportedCharacters(kCheckedCodepoints, false),
-      m_planeTwoDrawable(0x10000, 0) {
+      m_planeTwoDrawable(0x10000, 0),
+      m_fallbackBase(CTFontCreateWithName(CFSTR("PingFangTC-Regular"), 13, NULL)) {
   NSFont* font = [NSFont fontWithName:@"STHeiti" size:[NSFont systemFontSize]];
   if (!font) {
     font = [NSFont fontWithName:@"AppleGothic" size:[NSFont systemFontSize]];
@@ -28,7 +29,29 @@ CVEncodingService::CVEncodingService()
   // 0x2ffff, m_systemFontUnsupportedCharacters.size());
 }
 
-CVEncodingService::~CVEncodingService() {}
+CVEncodingService::~CVEncodingService() {
+  if (m_fallbackBase) CFRelease(m_fallbackBase);
+}
+
+bool CVEncodingService::codepointDrawableByAnyFont(const string& codepoint) {
+  UTF32Char u32 =
+      (UTF32Char)OVUTF8Helper::CodePointFromSingleUTF8String(codepoint);
+  if (u32 < 0x20000 || u32 >= 0x30000) return codepointSupportedBySystem(codepoint);
+  signed char& known = m_planeTwoDrawable[u32 - 0x20000];
+  if (!known) {
+    NSString* text = [NSString stringWithUTF8String:codepoint.c_str()];
+    CTFontRef font =
+        m_fallbackBase ? CTFontCreateForString(m_fallbackBase, (CFStringRef)text,
+                                               CFRangeMake(0, [text length]))
+                       : NULL;
+    CFStringRef name = font ? CTFontCopyPostScriptName(font) : NULL;
+    // with no font for it, fallback lands on LastResort, which draws a box
+    known = (name && !CFEqual(name, CFSTR("LastResort"))) ? 1 : -1;
+    if (name) CFRelease(name);
+    if (font) CFRelease(font);
+  }
+  return known > 0;
+}
 
 bool CVEncodingService::codepointSupportedByEncoding(const string& codepoint,
                                                      const string& encoding) {
@@ -47,24 +70,6 @@ bool CVEncodingService::codepointSupportedByEncoding(const string& codepoint,
 bool CVEncodingService::codepointSupportedBySystem(const string& codepoint) {
   UTF32Char u32 =
       (UTF32Char)OVUTF8Helper::CodePointFromSingleUTF8String(codepoint);
-  if (u32 >= 0x20000 && u32 < 0x30000) {
-    signed char& known = m_planeTwoDrawable[u32 - 0x20000];
-    if (!known) {
-      NSString* text = [NSString stringWithUTF8String:codepoint.c_str()];
-      CTFontRef base = CTFontCreateWithName(CFSTR("PingFangTC-Regular"), 13, NULL);
-      CTFontRef font = base ? CTFontCreateForString(base, (CFStringRef)text,
-                                                    CFRangeMake(0, [text length]))
-                            : NULL;
-      CFStringRef name = font ? CTFontCopyPostScriptName(font) : NULL;
-      // a character no installed font has falls back to LastResort, which draws a box
-      known = (name && !CFEqual(name, CFSTR("LastResort"))) ? 1 : -1;
-      if (name) CFRelease(name);
-      if (font) CFRelease(font);
-      if (base) CFRelease(base);
-    }
-    return known > 0;
-  }
-
   if (u32 < kCheckedCodepoints && !m_systemFontSupportedCharacters[u32])
     return false;
 

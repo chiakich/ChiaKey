@@ -34,7 +34,7 @@ file for terms.
   [_extensionBCheckBox
       setIntValue:[[_phoneticDictionary valueForKey:@"ShowExtensionBCharacters"]
                       isEqual:@"true"]];
-  // Big5 has no Ext-B characters
+  // the option only adds to the full character set
   [_extensionBCheckBox
       setEnabled:[_useCharactersSupportedByEncodingCheckBox intValue] != 0];
 }

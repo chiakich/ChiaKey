@@ -100,7 +100,7 @@ Total: {2:N0}</en>
   </string>
   <string>
     <source>顯示擴充 B 區罕用字（其他程式也要有字型才看得到）</source>
-    <en>Show rare Ext-B characters (other apps need a font for them too)</en>
+    <en>Show rare Ext-B characters (other apps need a font too)</en>
   </string>
   <string>
     <source>使用動態字頻調整</source>

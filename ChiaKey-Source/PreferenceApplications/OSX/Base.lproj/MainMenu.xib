@@ -706,7 +706,7 @@
                 <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="extensionBCheckBox">
                     <rect key="frame" x="168" y="40" width="294" height="18"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                    <buttonCell key="cell" type="check" title="Show rare Ext-B characters (other apps need a font)" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="extensionBCheckBoxCell">
+                    <buttonCell key="cell" type="check" title="Show rare Ext-B characters" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="extensionBCheckBoxCell">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                         <font key="font" metaFont="system"/>
                     </buttonCell>

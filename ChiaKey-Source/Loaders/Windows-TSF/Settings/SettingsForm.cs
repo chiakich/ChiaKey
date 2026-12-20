@@ -557,7 +557,7 @@ namespace ChiaKey.Settings
             traditionalLayout = Combo(traditional, "鍵盤配置：", Layouts);
             traditionalAllCharacters = Check(traditional, AllCharacters);
             traditionalExtensionB = Check(traditional, "顯示擴充 B 區罕用字（其他程式也要有字型才看得到）");
-            // Big5 has no Ext-B characters
+            // the option only adds to the full character set
             traditionalAllCharacters.CheckedChanged += delegate {
                 traditionalExtensionB.Enabled = traditionalAllCharacters.Checked;
             };

@@ -23,6 +23,7 @@ class CVEncodingService : public OVEncodingService {
   virtual ~CVEncodingService();
   virtual bool codepointSupportedByEncoding(const string&, const string&);
   virtual bool codepointSupportedBySystem(const string&);
+  virtual bool codepointDrawableByAnyFont(const string&);
   virtual const vector<string> supportedEncodings();
   virtual bool isEncodingSupported(const string& encoding);
 
@@ -36,8 +37,9 @@ class CVEncodingService : public OVEncodingService {
   // One bit per code point below 0x30000: a std::set of the unsupported ones
   // held about 166,000 nodes, 5 MB of the input method's heap.
   vector<bool> m_systemFontSupportedCharacters;
-  // Plane 2 by font fallback, which STHeiti alone does not cover: 0 unknown, 1 yes, -1 no
+  // 0 unknown, 1 yes, -1 no; Plane 2 only
   vector<signed char> m_planeTwoDrawable;
+  CTFontRef m_fallbackBase;
 };
 
 };  // namespace OpenVanilla

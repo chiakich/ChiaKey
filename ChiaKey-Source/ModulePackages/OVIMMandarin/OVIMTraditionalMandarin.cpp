@@ -84,6 +84,7 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
     OVTextBuffer* readingText, OVTextBuffer* composingText,
     OVCandidateService* candidateService, OVLoaderService* loaderService) {
   vector<string> rawResults = dataTable->valuesForKey(queryString);
+  vector<string> extensionRows;
   if (dataTable == m_module->m_BPMFTable && !m_readingBuffer.isEmpty()) {
     OVSQLiteDatabaseService* lexicon = dynamic_cast<OVSQLiteDatabaseService*>(
         loaderService->SQLiteDatabaseService());
@@ -100,12 +101,10 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
             &phrases);
       rawResults.insert(rawResults.begin(), phrases.begin(), phrases.end());
     }
-    // Big5 has no Ext-B characters, so the option means nothing while it is on
+    // the option only adds to the full character set
     if (m_module->m_extensionBTable && m_module->m_cfgShowExtensionBCharacters &&
-        m_module->m_cfgUseCharactersSupportedByEncoding.empty()) {
-      const vector<string> more = m_module->m_extensionBTable->valuesForKey(qstring);
-      rawResults.insert(rawResults.end(), more.begin(), more.end());
-    }
+        m_module->m_cfgUseCharactersSupportedByEncoding.empty())
+      extensionRows = m_module->m_extensionBTable->valuesForKey(qstring);
   }
 
   // now we filter out the characters/strings not supported by the current
@@ -129,6 +128,9 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
       if (encodingService->stringSupportedBySystem(*rsi))
         OVIMMandarinPushUniqueString(&results, *rsi);
   }
+  for (vector<string>::iterator rsi = extensionRows.begin(); rsi != extensionRows.end(); ++rsi)
+    if (encodingService->codepointDrawableByAnyFont(*rsi))
+      OVIMMandarinPushUniqueString(&results, *rsi);
 
   if (!results.size()) {
     // if m_readingBuffer is empty, it's not querying a BPMF
