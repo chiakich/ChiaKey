@@ -837,7 +837,7 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
                   config.shiftKeyAlwaysCommitUppercaseCharacters);
     config.backtickPunctuationPrefix =
         BoolValue(map, "BacktickPunctuationPrefix", config.backtickPunctuationPrefix);
-    config.punctuationWidth = StringValue(map, "PunctuationWidth", config.punctuationWidth);
+    config.punctuationWidth = StringValue(map, "PunctuationWidth", "Lexicon");
     config.learningPaused = BoolValue(map, "LearningPaused", false);
     if (map.hasKey("ComposingTextBufferSize")) {
         const int size = map.intValueForKey("ComposingTextBufferSize");
