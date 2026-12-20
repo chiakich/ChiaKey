@@ -57,6 +57,7 @@ static const NSTimeInterval OVCCapsBridgeMaxDuration = 1.5;
 // switch that was already delivered.
 static const NSTimeInterval OVCCapsPostActivationGuard = 0.3;
 static const unsigned short OVCVirtualKeyCodeCapsLock = 0x39;
+static const unsigned short OVCVirtualKeyCodeSpace = 0x31;
 // Measured 2026-08-10: after a focus change macOS resynchronises modifier state
 // and delivers Shift down and up 1ms apart, which used to read as a deliberate
 // tap and silently switched the user to English. The fastest a hand can tap
@@ -70,6 +71,12 @@ static BOOL OVCIsSecureInputActive() { return IsSecureEventInputEnabled(); }
 static BOOL OVCShiftTogglesTemporaryEnglish() {
   OVKeyValueMap kvm = [OpenVanillaLoader sharedLoader]->configKeyValueMap();
   return kvm.stringValueForKey("ShiftTogglesTemporaryEnglish") != "false";
+}
+
+// Defaults to on, as on Windows; only an explicit "false" turns it off.
+static BOOL OVCShiftSpaceTogglesFullWidth() {
+  OVKeyValueMap kvm = [OpenVanillaLoader sharedLoader]->configKeyValueMap();
+  return kvm.stringValueForKey("ShiftSpaceTogglesFullWidth") != "false";
 }
 
 static BOOL OVCResetTemporaryEnglishOnApplicationSwitch() {
@@ -127,6 +134,13 @@ static BOOL OVCEventHasCommandControlOrOption(NSEvent *event) {
 
 static BOOL OVCEventIsShiftPressed(NSEvent *event) {
   return ([event modifierFlags] & NSEventModifierFlagShift) != 0;
+}
+
+static BOOL OVCIsFullWidthToggleEvent(NSEvent *event) {
+  return [event keyCode] == OVCVirtualKeyCodeSpace &&
+         OVCEventIsShiftPressed(event) &&
+         !OVCEventHasCommandControlOrOption(event) &&
+         OVCShiftSpaceTogglesFullWidth();
 }
 
 static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
@@ -1022,6 +1036,14 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
                    "takeover; ending the ASCII bridge");
     }
 
+    // Ahead of the English path: full-width English is where the toggle matters.
+    // No UI reset here, unlike the menu, so a composition in progress survives.
+    if (!completionShiftReleased && !_bridgingToASCIISource &&
+        OVCIsFullWidthToggleEvent(event)) {
+      if (![event isARepeat]) [self _toggleFullWidthOutputFilter];
+      return YES;
+    }
+
     // Shift stays inside the English path so it capitalises; letting it fall
     // through would hand the key to the Bopomofo passthru, which lowercases.
     if (OVCTemporaryEnglish.enabled() || _bridgingToASCIISource) {
@@ -1518,16 +1540,29 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
   string identifier = [[menuItem representedObject] UTF8String];
   [OpenVanillaLoader sharedLoader]->toggleOutputFilter(identifier);
   [self _resetUI];
+  [self _notifyOutputFilter:identifier title:[menuItem title]];
+}
 
+- (void)_notifyOutputFilter:(const string &)identifier title:(NSString *)title {
   NSString *msg;
   if ([OpenVanillaLoader sharedLoader]->isOutputFilterActivated(identifier)) {
-    msg = [NSString
-        stringWithFormat:@"%@%@", LFLSTR(@"Enable "), [menuItem title]];
+    msg = [NSString stringWithFormat:@"%@%@", LFLSTR(@"Enable "), title];
   } else {
-    msg = [NSString
-        stringWithFormat:@"%@%@", LFLSTR(@"Disable "), [menuItem title]];
+    msg = [NSString stringWithFormat:@"%@%@", LFLSTR(@"Disable "), title];
   }
   [CVNotifyController notify:msg];
+}
+
+- (void)_toggleFullWidthOutputFilter {
+  const string identifier = "OVOFFullWidthCharacter";
+  PVLoader *loader = [OpenVanillaLoader sharedLoader];
+  if (loader->isFailedModule(identifier)) return;
+  string name = identifier;
+  vector<pair<string, string> > pairs = loader->allOutputFilterIdentifiersAndNames();
+  for (vector<pair<string, string> >::iterator i = pairs.begin(); i != pairs.end(); ++i)
+    if (i->first == identifier) name = i->second;
+  loader->toggleOutputFilter(identifier);
+  [self _notifyOutputFilter:identifier title:[NSString stringWithUTF8String:name.c_str()]];
 }
 - (void)toggleAroundFilterAction:(id)sender {
   // Same reason as switchInputMethodAction: above.
