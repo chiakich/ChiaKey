@@ -1037,9 +1037,10 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
     }
 
     // Ahead of the English path: full-width English is where the toggle matters.
-    // No UI reset here, unlike the menu, so a composition in progress survives.
+    // Not while composing: saving the loader config rebuilds the contexts and
+    // would drop the composition, so there Shift+Space stays a Space.
     if (!completionShiftReleased && !_bridgingToASCIISource &&
-        OVCIsFullWidthToggleEvent(event)) {
+        OVCIsFullWidthToggleEvent(event) && ![self _hasUncommittedText]) {
       if (![event isARepeat]) [self _toggleFullWidthOutputFilter];
       return YES;
     }
