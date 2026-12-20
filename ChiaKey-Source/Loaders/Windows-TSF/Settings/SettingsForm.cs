@@ -453,6 +453,7 @@ namespace ChiaKey.Settings
         {
             ComboBox box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             box.Items.AddRange(choices);
+            PreferenceLayout.ScrollPageInsteadOf(box);
             box.SelectedIndexChanged += delegate { Changed(); };
             PreferenceLayout.Row(parent, PreferenceLayout.Label(Ui.Text(label)), box);
             return box;

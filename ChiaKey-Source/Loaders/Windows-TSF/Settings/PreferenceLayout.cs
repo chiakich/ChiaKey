@@ -216,6 +216,28 @@ namespace ChiaKey.Settings
             control.ResumeLayout(false);
         }
 
+        // A closed list must not take the wheel: scrolling the page past it silently changed settings.
+        internal static void ScrollPageInsteadOf(ComboBox box)
+        {
+            box.MouseWheel += delegate(object sender, MouseEventArgs e)
+            {
+                HandledMouseEventArgs handled = e as HandledMouseEventArgs;
+                if (box.DroppedDown || handled == null) return;
+                handled.Handled = true;
+                for (Control parent = box.Parent; parent != null; parent = parent.Parent)
+                {
+                    ScrollableControl page = parent as ScrollableControl;
+                    if (page == null || !page.AutoScroll || !page.VerticalScroll.Visible) continue;
+                    int lines = SystemInformation.MouseWheelScrollLines;
+                    // -1 is the system's one-screen-per-notch setting
+                    int step = lines < 0 ? page.ClientSize.Height : lines * box.Font.Height;
+                    int y = -page.AutoScrollPosition.Y - e.Delta * step / 120;
+                    page.AutoScrollPosition = new Point(-page.AutoScrollPosition.X, Math.Max(0, y));
+                    return;
+                }
+            };
+        }
+
         internal static Label Label(string text)
         {
             return new Label { Text = text, AutoSize = true };
