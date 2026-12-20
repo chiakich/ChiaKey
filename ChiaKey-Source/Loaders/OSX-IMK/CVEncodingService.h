@@ -36,6 +36,8 @@ class CVEncodingService : public OVEncodingService {
   // One bit per code point below 0x30000: a std::set of the unsupported ones
   // held about 166,000 nodes, 5 MB of the input method's heap.
   vector<bool> m_systemFontSupportedCharacters;
+  // Plane 2 by font fallback, which STHeiti alone does not cover: 0 unknown, 1 yes, -1 no
+  vector<signed char> m_planeTwoDrawable;
 };
 
 };  // namespace OpenVanilla

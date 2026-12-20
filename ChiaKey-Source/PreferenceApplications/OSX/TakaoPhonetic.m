@@ -30,6 +30,13 @@ file for terms.
     [_useCharactersSupportedByEncodingCheckBox setIntValue:1];
   else
     [_useCharactersSupportedByEncodingCheckBox setIntValue:0];
+
+  [_extensionBCheckBox
+      setIntValue:[[_phoneticDictionary valueForKey:@"ShowExtensionBCharacters"]
+                      isEqual:@"true"]];
+  // Big5 has no Ext-B characters
+  [_extensionBCheckBox
+      setEnabled:[_useCharactersSupportedByEncodingCheckBox intValue] != 0];
 }
 
 - (void)awakeFromNib {
@@ -92,6 +99,12 @@ file for terms.
   else
     [_phoneticDictionary setValue:@"BIG-5"
                            forKey:@"UseCharactersSupportedByEncoding"];
+
+  [_phoneticDictionary
+      setValue:([_extensionBCheckBox intValue] ? @"true" : @"false")
+        forKey:@"ShowExtensionBCharacters"];
+  [_extensionBCheckBox
+      setEnabled:[_useCharactersSupportedByEncodingCheckBox intValue] != 0];
 }
 - (IBAction)writePreference:(id)sender {
   [self updateDictionary];
