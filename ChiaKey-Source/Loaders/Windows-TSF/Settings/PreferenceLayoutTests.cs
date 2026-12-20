@@ -121,6 +121,9 @@ internal static class PreferenceLayoutTests
                     if (wildcard.MaxLength != 1 || wildcard.TextAlign != HorizontalAlignment.Center)
                         throw new Exception("Wildcard input must retain its single-character constraint");
                 }
+                // before the layout loop below disposes the pages holding them
+                CheckWheel((ComboBox)type.GetField("reverseLookup", Fields).GetValue(form));
+                CheckWheel((NumericUpDown)type.GetField("bufferSize", Fields).GetValue(form));
                 IList panes = (IList)type.GetField("panes", Fields).GetValue(form);
                 int count = 0;
                 for (int i = 0; i < panes.Count; i++)
@@ -156,8 +159,6 @@ internal static class PreferenceLayoutTests
                     }
                     page.Dispose();
                 }
-                CheckWheel((ComboBox)type.GetField("reverseLookup", Fields).GetValue(form));
-                CheckWheel((NumericUpDown)type.GetField("bufferSize", Fields).GetValue(form));
                 Console.WriteLine("PASS " + args[1] + ": eight pages, 100/150/200% scale, " +
                     "600/720/900px widths; " + count + " text checks");
             }
