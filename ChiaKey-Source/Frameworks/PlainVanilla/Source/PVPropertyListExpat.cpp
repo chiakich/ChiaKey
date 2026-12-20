@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <atomic>
 #include <iostream>
 #include <set>
 #include <sstream>
@@ -205,13 +206,15 @@ void PVPropertyList::WritePlist(const string& filename,
 
   if (rootDictionary->type() != PVPlistValue::Dictionary) return;
 
-  // per process: every TSF host writes this plist and the others must never read half of it
+  // unique per write: every TSF host and runtime writes it and none may read half of it
+  static std::atomic<unsigned long> writeCount(0);
   stringstream temporaryName;
 #ifdef WIN32
-  temporaryName << filename << "." << GetCurrentProcessId() << ".tmp";
+  temporaryName << filename << "." << GetCurrentProcessId();
 #else
-  temporaryName << filename << "." << getpid() << ".tmp";
+  temporaryName << filename << "." << getpid();
 #endif
+  temporaryName << "-" << ++writeCount << ".tmp";
   const string temporary = temporaryName.str();
   FILE* f = OVFileHelper::OpenStream(temporary, "w");
   if (!f) {

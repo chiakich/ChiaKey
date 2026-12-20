@@ -446,6 +446,7 @@ void TestSettings(const std::string& writableDir) {
     // the running runtime has the prefix on; dropping the key must turn it off
     WritePlist(preferences + "\\SmartMandarin.plist", Entry("KeyboardLayout", "Standard"));
     session = EngineSession::Create();
+    Check(session != nullptr, "a session to retype ` in");
     session->handleKey(Key(VK_OEM_3));
     Check(session->handleKey(Key(VK_OEM_1, true)).committedText != L"：",
           "a plist without the key turns the ` prefix back off without a restart");

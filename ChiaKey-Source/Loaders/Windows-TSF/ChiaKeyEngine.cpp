@@ -408,17 +408,23 @@ void RefreshSettingsLocked(RuntimeHolder& holder, bool force) {
     const ULONGLONG moduleStamp = ModulePlistsStamp(holder.preferencesPath);
     // a fresh runtime has just read them all
     const bool moduleChanged = !force && moduleStamp != holder.moduleStamp;
-    holder.moduleStamp = moduleStamp;
     const bool smartChanged = !force && !SameStamp(Stamp(smartPath), holder.smartStamp);
     if (force || moduleChanged || smartChanged) {
         const ChiaKey::EngineConfig current = holder.runtime->config();
-        const ChiaKey::EngineConfig wanted = ReadEngineConfig(holder.preferencesPath);
-        // setConfig also resyncs the modules, which picks up keys EngineConfig does not carry,
-        // and rewrites a plist only when its values differ
-        if (moduleChanged || smartChanged || !SameConfig(current, wanted)) {
-            holder.runtime->setConfig(wanted);
+        bool readable = true;
+        const ChiaKey::EngineConfig wanted = ReadEngineConfig(holder.preferencesPath, &readable);
+        // an unreadable plist would reset every setting and write the defaults back; retry next tick
+        if (readable) {
+            // setConfig also resyncs the modules, which picks up keys EngineConfig does not carry,
+            // and rewrites a plist only when its values differ
+            if (moduleChanged || smartChanged || !SameConfig(current, wanted)) {
+                holder.runtime->setConfig(wanted);
+            }
+            holder.smartStamp = Stamp(smartPath);
+            holder.moduleStamp = moduleStamp;
         }
-        holder.smartStamp = Stamp(smartPath);
+    } else {
+        holder.moduleStamp = moduleStamp;
     }
 
     const FileStamp phrasesStamp = Stamp(holder.userPhrasesDirtyFlag);
@@ -809,8 +815,9 @@ EngineResult MakeResult(const ChiaKey::EngineState& state, bool showNotification
     return result;
 }
 
-ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath) {
+ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath, bool* readable) {
     ChiaKey::EngineConfig config;
+    if (readable) *readable = true;
     const auto frontend = ReadFrontendSettings(preferencesPath);
     config.locale = frontend.uiLanguage == "en" ? "en" : frontend.uiLanguage == "zh-CN" ? "zh_CN" : "zh_TW";
     config.expandableCandidatePanel = frontend.expandableCandidatePanel;
@@ -819,6 +826,11 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath) {
     if (!OVPathHelper::PathExists(path)) return config;
     // the map points into the plist's own dictionary, so the plist has to outlive it
     PVPropertyList plist(path);
+    // a plist being replaced or held open by another writer reads as empty
+    if (plist.rootDictionary()->dictionaryKeys().empty()) {
+        if (readable) *readable = false;
+        return config;
+    }
     OVKeyValueMap map = plist.rootDictionary()->keyValueMap();
     config.keyboardLayout = StringValue(map, "KeyboardLayout", config.keyboardLayout);
     config.candidateSelectionKeys =
