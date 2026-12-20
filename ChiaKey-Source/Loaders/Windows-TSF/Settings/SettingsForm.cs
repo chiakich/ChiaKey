@@ -1070,7 +1070,10 @@ namespace ChiaKey.Settings
             shiftUppercase.Checked =
                 smartMandarin.GetBool("ShiftKeyAlwaysCommitUppercaseCharacters", false);
             backtickPunctuation.Checked = smartMandarin.GetBool("BacktickPunctuationPrefix", false);
-            Select(punctuationWidth, PunctuationWidths, smartMandarin.GetString("PunctuationWidth", "Lexicon"));
+            // the engine matches these exactly and reads anything else as Lexicon
+            string width = smartMandarin.GetString("PunctuationWidth", "Lexicon");
+            if (!Array.Exists(PunctuationWidths, c => c.Value == width)) width = "Lexicon";
+            Select(punctuationWidth, PunctuationWidths, width);
             smartLearning.Checked = !smartMandarin.GetBool("LearningPaused", false);
             smartAllCharacters.Checked = AllowsAllCharacters(smartMandarin);
 
