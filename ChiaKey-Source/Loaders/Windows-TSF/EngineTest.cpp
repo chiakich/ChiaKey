@@ -424,10 +424,13 @@ void TestSettings(const std::string& writableDir) {
           "a missing key falls back to the config passed in");
     Check(!config.backtickPunctuationPrefix, "the ` punctuation prefix defaults off");
     Check(!config.learningPaused, "learning is on by default");
+    Check(config.punctuationWidth == "Lexicon", "punctuation keeps the lexicon's width by default");
 
     WritePlist(preferences + "\\SmartMandarin.plist",
                Entry("KeyboardLayout", "Standard") + Entry("BacktickPunctuationPrefix", "true") +
-                   Entry("LearningPaused", "true"));
+                   Entry("LearningPaused", "true") + Entry("PunctuationWidth", "HalfWidth"));
+    Check(ReadEngineConfig(preferences, {}).punctuationWidth == "HalfWidth",
+          "the punctuation width is read");
     Check(ReadEngineConfig(preferences, {}).backtickPunctuationPrefix,
           "the ` punctuation prefix is read");
     Check(ReadEngineConfig(preferences, {}).learningPaused, "the learning pause is read");
@@ -441,6 +444,8 @@ void TestSettings(const std::string& writableDir) {
     Check(session->handleKey(Key(VK_OEM_3)).handled &&
               session->handleKey(Key(VK_OEM_PERIOD)).committedText == L"。",
           "` then . types a full-width period");
+    Check(session->handleKey(Key(VK_OEM_COMMA, true)).compositionText == L",",
+          "half-width punctuation types Shift+, as a plain comma");
     session->reset();
 
     ChiaKey::EngineConfig paused;

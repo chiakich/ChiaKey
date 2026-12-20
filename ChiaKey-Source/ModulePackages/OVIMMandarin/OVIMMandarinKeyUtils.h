@@ -103,6 +103,19 @@ inline vector<string> OVIMMandarinPunctuationKeyStringsForKey(
   return results;
 }
 
+// U+FF01..U+FF5E mirror ASCII ! through ~; the period becomes 。
+inline string OVIMMandarinFullWidthPunctuation(char c) {
+  if (c <= ' ' || c >= 127 || isalnum((unsigned char)c)) return string();
+  if (c == '.') return "\xe3\x80\x82";
+
+  unsigned int cp = 0xFF01 + (c - '!');
+  string result;
+  result += (char)(0xE0 | (cp >> 12));
+  result += (char)(0x80 | ((cp >> 6) & 0x3F));
+  result += (char)(0x80 | (cp & 0x3F));
+  return result;
+}
+
 // not in the lexicon: it ships apart from the app and may predate this
 inline string OVIMMandarinBacktickPunctuationForKey(const OVKey* key) {
   if (!key || key->isCombinedFunctionKey()) return string();
@@ -110,18 +123,51 @@ inline string OVIMMandarinBacktickPunctuationForKey(const OVKey* key) {
   // loaders pass the character the layout already produced with Shift
   unsigned int keyCode = key->keyCode();
   if (keyCode <= ' ' || keyCode >= 127) return string();
-  char c = (char)keyCode;
-  if (isalnum((unsigned char)c)) return string();
+  return OVIMMandarinFullWidthPunctuation((char)keyCode);
+}
 
-  if (c == '.') return "\xe3\x80\x82";
+// The ASCII key a punctuation text is a half- or full-width form of, or 0.
+inline char OVIMMandarinPunctuationWidthBase(const string& text) {
+  if (text.size() == 1) {
+    char c = text[0];
+    return c > ' ' && c < 127 && !isalnum((unsigned char)c) ? c : 0;
+  }
+  if (text.size() != 3 || ((unsigned char)text[0] & 0xF0) != 0xE0) return 0;
 
-  // U+FF01..U+FF5E mirror ASCII ! through ~
-  unsigned int cp = 0xFF01 + (c - '!');
-  string result;
-  result += (char)(0xE0 | (cp >> 12));
-  result += (char)(0x80 | ((cp >> 6) & 0x3F));
-  result += (char)(0x80 | (cp & 0x3F));
-  return result;
+  unsigned int cp = (((unsigned char)text[0] & 0x0F) << 12) |
+                    (((unsigned char)text[1] & 0x3F) << 6) |
+                    ((unsigned char)text[2] & 0x3F);
+  if (cp >= 0xFF01 && cp <= 0xFF5E) {
+    char c = (char)(cp - 0xFEE0);
+    return isalnum((unsigned char)c) ? 0 : c;
+  }
+  if (cp == 0x3002) return '.';
+  // KeyKey's full-width caret and the wave dash
+  if (cp == 0xFE3F) return '^';
+  if (cp == 0x301C) return '~';
+  return 0;
+}
+
+// The lexicon's top mark says which character the key means (Shift+, is a comma).
+inline string OVIMMandarinPunctuationInWidth(const vector<string>& candidates,
+                                             char keyCharacter,
+                                             bool fullWidth) {
+  if (candidates.empty()) return string();
+  const char base = OVIMMandarinPunctuationWidthBase(candidates[0]);
+  if (!base) {
+    if (fullWidth || keyCharacter <= ' ' || keyCharacter >= 127 ||
+        isalnum((unsigned char)keyCharacter))
+      return candidates[0];
+    return string(1, keyCharacter);
+  }
+
+  for (vector<string>::const_iterator iter = candidates.begin();
+       iter != candidates.end(); ++iter) {
+    if (OVIMMandarinPunctuationWidthBase(*iter) == base &&
+        ((*iter).size() > 1) == fullWidth)
+      return *iter;
+  }
+  return fullWidth ? OVIMMandarinFullWidthPunctuation(base) : string(1, base);
 }
 
 inline vector<string> OVIMMandarinPunctuationQueriesForKey(
