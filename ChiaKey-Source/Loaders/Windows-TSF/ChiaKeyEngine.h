@@ -122,8 +122,8 @@ void WriteStatusWindowState(const StatusWindowState& state);
 // rereads the plists if they changed; applying them can rebuild contexts
 void RefreshSettings(bool throttled = false);
 std::string CurrentWritablePath();
-ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
-                                       ChiaKey::EngineConfig config);
+// a key the plist lacks takes the default, never the running value
+ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath);
 FrontendSettings ReadFrontendSettings(const std::string& preferencesPath);
 std::wstring SettingsAppPath();
 // the lexicon shipped with this version, or with the installed one when this version's folder is

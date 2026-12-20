@@ -392,7 +392,7 @@ std::shared_ptr<ChiaKey::Runtime> CreateRuntime(const ChiaKey::RuntimePaths& pat
                                                 std::string* error) {
     Holder().pendingPackageState = LexiconPackageState();
     auto runtime = ChiaKey::Runtime::Create(
-        paths, ReadEngineConfig(PreferencesPath(paths.writablePath), ChiaKey::EngineConfig()),
+        paths, ReadEngineConfig(PreferencesPath(paths.writablePath)),
         error);
     if (runtime) Holder().lexiconDatabasePath = paths.lexiconDatabasePath;
     return runtime;
@@ -412,7 +412,7 @@ void RefreshSettingsLocked(RuntimeHolder& holder, bool force) {
     const bool smartChanged = !force && !SameStamp(Stamp(smartPath), holder.smartStamp);
     if (force || moduleChanged || smartChanged) {
         const ChiaKey::EngineConfig current = holder.runtime->config();
-        const ChiaKey::EngineConfig wanted = ReadEngineConfig(holder.preferencesPath, current);
+        const ChiaKey::EngineConfig wanted = ReadEngineConfig(holder.preferencesPath);
         // setConfig also resyncs the modules, which picks up keys EngineConfig does not carry,
         // and rewrites a plist only when its values differ
         if (moduleChanged || smartChanged || !SameConfig(current, wanted)) {
@@ -809,14 +809,12 @@ EngineResult MakeResult(const ChiaKey::EngineState& state, bool showNotification
     return result;
 }
 
-ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
-                                       ChiaKey::EngineConfig config) {
+ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath) {
+    ChiaKey::EngineConfig config;
     const auto frontend = ReadFrontendSettings(preferencesPath);
     config.locale = frontend.uiLanguage == "en" ? "en" : frontend.uiLanguage == "zh-CN" ? "zh_CN" : "zh_TW";
     config.expandableCandidatePanel = frontend.expandableCandidatePanel;
     config.horizontalCandidatePanel = frontend.horizontalCandidatePanel;
-    // absent means on, so a reset or deleted plist does not leave learning paused
-    config.learningPaused = false;
     const std::string path = OVPathHelper::PathCat(preferencesPath, kSmartMandarinPlist);
     if (!OVPathHelper::PathExists(path)) return config;
     // the map points into the plist's own dictionary, so the plist has to outlive it

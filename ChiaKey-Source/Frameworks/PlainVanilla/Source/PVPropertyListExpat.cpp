@@ -205,7 +205,15 @@ void PVPropertyList::WritePlist(const string& filename,
 
   if (rootDictionary->type() != PVPlistValue::Dictionary) return;
 
-  FILE* f = OVFileHelper::OpenStream(filename, "w");
+  // per process: every TSF host writes this plist and the others must never read half of it
+  stringstream temporaryName;
+#ifdef WIN32
+  temporaryName << filename << "." << GetCurrentProcessId() << ".tmp";
+#else
+  temporaryName << filename << "." << getpid() << ".tmp";
+#endif
+  const string temporary = temporaryName.str();
+  FILE* f = OVFileHelper::OpenStream(temporary, "w");
   if (!f) {
     return;
   }
@@ -224,8 +232,23 @@ void PVPropertyList::WritePlist(const string& filename,
   sst << *rootDictionary;
   sst << "</plist>" << endl;
 
-  fputs(sst.str().c_str(), f);
-  fclose(f);
+  const bool written = fputs(sst.str().c_str(), f) >= 0;
+  const bool closed = fclose(f) == 0;
+  bool moved = false;
+  if (written && closed) {
+#ifdef WIN32
+    // a reader holding the plist open blocks the replace for a moment
+    for (int attempt = 0; attempt < 5 && !moved; ++attempt) {
+      if (attempt) Sleep(10);
+      moved = MoveFileExW(OVUTF16::FromUTF8(temporary).c_str(),
+                          OVUTF16::FromUTF8(filename).c_str(),
+                          MOVEFILE_REPLACE_EXISTING) != 0;
+    }
+#else
+    moved = rename(temporary.c_str(), filename.c_str()) == 0;
+#endif
+  }
+  if (!moved) OVPathHelper::RemoveEverythingAtPath(temporary);
 }
 
 };  // namespace OpenVanilla
