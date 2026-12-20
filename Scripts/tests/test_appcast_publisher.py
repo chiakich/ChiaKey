@@ -29,6 +29,20 @@ else:
 '''
 
 
+def sign_release(release, keys):
+    """A throwaway key signs the release's checksum list, as the signing job does."""
+    key = release.parent / 'throwaway.pem'
+    subprocess.run(['openssl', 'ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', str(key)], check=True)
+    der = subprocess.run(['openssl', 'pkey', '-in', str(key), '-pubout', '-outform', 'DER'],
+                         check=True, capture_output=True).stdout
+    (keys / 'fixture.pub').write_text(der[-65:].hex() + '\n')
+    (release / 'SHA256SUMS.txt').write_text('fixture  ChiaKey-Windows-1.2.7-Setup.exe\n')
+    subprocess.run(['bash', str(ROOT / 'Scripts/release-checksums-signature.sh'), 'sign', str(release)],
+                   env=dict(os.environ, APP_UPDATE_KEYS_DIR=str(keys), APP_UPDATE_SIGNING_KEY=key.read_text()),
+                   check=True, capture_output=True)
+    return key
+
+
 class PublisherTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -42,7 +56,10 @@ class PublisherTests(unittest.TestCase):
         (self.release / 'ChiaKey-Windows-1.2.7-Setup.exe').write_bytes(b'MZwindows')
         for platform in ['macos', 'windows']:
             (self.release / f'release-notes-{platform}.md').write_text('- ' + platform)
+        keys = self.root / 'keys'; keys.mkdir()
+        sign_release(self.release, keys)
         self.env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ['PATH'],
+            APP_UPDATE_KEYS_DIR=str(keys),
             PUBLISH_FIXTURE_ROOT=str(self.root), R2_S3_ENDPOINT='https://example.invalid',
             R2_BUCKET='fixture', R2_ACCESS_KEY_ID='fixture', R2_SECRET_ACCESS_KEY='fixture',
             R2_PUBLIC_BASE_URL='https://cdn.chiaki.ch', TAG='v1.2.7',
@@ -64,6 +81,9 @@ class PublisherTests(unittest.TestCase):
         self.assertTrue(win['stable']['package_url'].endswith('-Setup.exe'))
         self.assertIn('/macos/', mac['stable']['notes_url'])
         self.assertIn('/windows/', win['stable']['notes_url'])
+        for name in ['SHA256SUMS.txt', 'SHA256SUMS.txt.sig']:
+            self.assertEqual((objects / 'updates/windows/releases/v1.2.7' / name).read_bytes(),
+                             (self.release / name).read_bytes())
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(legacy, json.loads((objects / 'appcast.json').read_text()))
@@ -109,6 +129,14 @@ class PublisherTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((objects / 'appcast.json').read_text(), '{corrupt')
         self.assertNotIn('PUT ', (self.root / 'calls').read_text())
+
+    def test_unsigned_or_tampered_checksums_publish_nothing(self):
+        (self.release / 'SHA256SUMS.txt').write_text('changed  ChiaKey-Windows-1.2.7-Setup.exe\n')
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / 'calls').exists(), 'no CDN request before the signature verifies')
+        (self.release / 'SHA256SUMS.txt.sig').unlink()
+        self.assertNotEqual(self.publish().returncode, 0)
 
 
 if __name__ == '__main__':

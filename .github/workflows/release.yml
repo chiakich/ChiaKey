@@ -401,15 +401,97 @@ jobs:
       source_sha: ${{ needs.prepare.outputs.source_sha }}
       built_sha: ${{ needs.prepare.outputs.built_sha }}
 
+  # The only job that can read the app-update signing key: the app-update-signing environment
+  # holds it until a reviewer approves, and nothing else (notes, AI summaries) runs beside it.
+  # Windows clients believe no checksum list without this signature, and need nothing from GitHub.
+  sign-checksums:
+    needs: [prepare, macos, windows]
+    if: >-
+      ${{ !cancelled() && !inputs.dry_run
+        && needs.prepare.result == 'success'
+        && needs.macos.result == 'success'
+        && needs.windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: app-update-signing
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: joint-source
+          path: ${{ runner.temp }}/source-snapshot
+      - name: Restore the source both platforms built
+        env:
+          BUILT_SHA: ${{ needs.prepare.outputs.built_sha }}
+          BUNDLE: ${{ runner.temp }}/source-snapshot/source.bundle
+        run: |
+          set -euo pipefail
+          git fetch "$BUNDLE" HEAD
+          git checkout --detach "$BUILT_SHA"
+          test "$(git rev-parse HEAD)" = "$BUILT_SHA"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-installer
+          path: joint-release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-installer
+          path: joint-release
+      - name: List the checksums the release will publish
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: python3 Scripts/assemble-joint-release.py --directory joint-release --tag "$TAG" --checksums-only
+      # ECDSA signs differently each time and the CDN never overwrites a release file, so a
+      # re-run keeps a signature already published for these same checksums.
+      - name: Reuse a published signature
+        id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          CDN: ${{ vars.R2_PUBLIC_BASE_URL || 'https://cdn.chiaki.ch' }}
+        run: |
+          set -uo pipefail
+          sig=joint-release/SHA256SUMS.txt.sig
+          for source in cdn github; do
+            rm -f "$sig"
+            if [[ "$source" == cdn ]]; then
+              curl -fsSL -o "$sig" "$CDN/chiakey/updates/windows/releases/$TAG/SHA256SUMS.txt.sig" || continue
+            else
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS.txt.sig \
+                --dir joint-release 2>/dev/null || continue
+            fi
+            if bash Scripts/release-checksums-signature.sh verify joint-release; then
+              echo "reused=true" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          done
+          rm -f "$sig"
+      - name: Sign the checksums
+        if: ${{ steps.published.outputs.reused != 'true' }}
+        env:
+          APP_UPDATE_SIGNING_KEY: ${{ secrets.APP_UPDATE_SIGNING_KEY }}
+        run: bash Scripts/release-checksums-signature.sh sign joint-release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checksums-signature
+          path: joint-release/SHA256SUMS.txt.sig
+          retention-days: 7
+
   publish:
-    needs: [prepare, macos, windows, notes]
+    needs: [prepare, macos, windows, notes, sign-checksums]
     # stated outright: a skipped fallback build upstream would otherwise skip this job too
     if: >-
       ${{ !cancelled()
         && needs.prepare.result == 'success'
         && needs.macos.result == 'success'
         && needs.windows.result == 'success'
-        && needs.notes.result == 'success' }}
+        && needs.notes.result == 'success'
+        && (inputs.dry_run || needs.sign-checksums.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       # The publishing steps run only for a real release; prove their tools
@@ -453,6 +535,15 @@ jobs:
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: python3 Scripts/assemble-joint-release.py --directory joint-release --tag "$TAG"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ inputs.dry_run == false }}
+        with:
+          name: checksums-signature
+          path: joint-release
+      # the signing job listed the checksums itself; they must be the ones published here
+      - name: Verify the checksum signature
+        if: ${{ inputs.dry_run == false }}
+        run: bash Scripts/release-checksums-signature.sh verify joint-release
       - name: Upload complete dry-run result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -497,17 +588,20 @@ jobs:
             if [[ "$(jq -r .isDraft existing-release.json)" = false ]]; then
               mkdir -p existing-artifacts
               gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
-                --pattern SHA256SUMS.txt --dir existing-artifacts
+                --pattern SHA256SUMS.txt --pattern SHA256SUMS.txt.sig --dir existing-artifacts
               cmp joint-release/SHA256SUMS.txt existing-artifacts/SHA256SUMS.txt
+              # releases published before signing have no signature to compare
+              [[ ! -f existing-artifacts/SHA256SUMS.txt.sig ]] || \
+                cmp joint-release/SHA256SUMS.txt.sig existing-artifacts/SHA256SUMS.txt.sig
             else
               gh release upload "$TAG" joint-release/*.pkg joint-release/*.exe \
-                joint-release/SHA256SUMS.txt joint-release/release-notes-*.md \
+                joint-release/SHA256SUMS.txt joint-release/SHA256SUMS.txt.sig joint-release/release-notes-*.md \
                 --repo "$GITHUB_REPOSITORY" --clobber
               gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${args[@]}"
             fi
           else
             gh release create "$TAG" joint-release/*.pkg joint-release/*.exe \
-              joint-release/SHA256SUMS.txt joint-release/release-notes-*.md \
+              joint-release/SHA256SUMS.txt joint-release/SHA256SUMS.txt.sig joint-release/release-notes-*.md \
               --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
               --title "ChiaKey $TAG" --notes-file joint-release/RELEASE_NOTES.md
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${args[@]}"

@@ -46,6 +46,8 @@ fi
 pkg="${packages[0]}"
 exe="$RELEASE_DIR/ChiaKey-Windows-$version-Setup.exe"
 [[ -f "$pkg" && -f "$exe" ]]
+# Windows clients verify the installer from this signed list, so a network without GitHub still updates.
+bash "$ROOT_DIR/Scripts/release-checksums-signature.sh" verify "$RELEASE_DIR"
 # Stage and validate BOTH feeds before changing any published pointer.
 for platform in macos windows; do
   current_key="updates/$platform/appcast.json"
@@ -74,6 +76,11 @@ for platform in macos windows; do
     --output "$WORK_DIR/feed-$platform.json"
   upload_immutable "$artifact_key" "$artifact"
   upload_immutable "$notes_key" "$RELEASE_DIR/release-notes-$platform.md"
+  if [[ "$platform" == windows ]]; then
+    for list in SHA256SUMS.txt SHA256SUMS.txt.sig; do
+      upload_immutable "updates/windows/releases/$TAG/$list" "$RELEASE_DIR/$list"
+    done
+  fi
 done
 for platform in macos windows; do
   r2 PUT "updates/$platform/appcast.json" --fail --upload-file "$WORK_DIR/feed-$platform.json" \

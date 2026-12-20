@@ -253,7 +253,7 @@ if(CHIAKEY_CSC)
                 "/platform:${CHIAKEY_MANAGED_PLATFORM}"
                 "/out:${settings_exe_path}" "/win32manifest:${settings_manifest_path}"
                 "/win32icon:${settings_icon_path}"
-                /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll
+                /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll
                 /r:System.Web.Extensions.dll
                 ${CHIAKEY_WEBVIEW2_ARGUMENTS} ${CHIAKEY_SETTINGS_ARGUMENTS}
         DEPENDS ${CHIAKEY_SETTINGS_SOURCES} ${CHIAKEY_SETTINGS_IMAGES} Settings/UiStrings.xml
@@ -283,7 +283,7 @@ if(CHIAKEY_CSC)
         add_custom_command(
             OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ChiaKeyUpdateTests.exe"
             COMMAND "${CMAKE_COMMAND}" -E env --unset=LIB "${CHIAKEY_CSC}" /nologo /utf8output
-                    /target:exe "/out:${update_tests_exe}" /r:System.dll /r:System.Xml.dll
+                    /target:exe "/out:${update_tests_exe}" /r:System.dll /r:System.Core.dll /r:System.Xml.dll
                     "/platform:${CHIAKEY_MANAGED_PLATFORM}"
                     /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll
                     "/resource:${ui_resource_path},UiStrings.xml" "${update_tests_ui}"

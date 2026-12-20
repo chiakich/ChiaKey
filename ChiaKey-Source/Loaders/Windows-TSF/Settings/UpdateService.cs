@@ -38,6 +38,24 @@ namespace ChiaKey.Settings
         internal const string AppReleasePage = "https://github.com/chiakich/ChiaKey/releases/tag/";
         internal const string NotesFilename = "release-notes-windows.md";
         internal const long NotesLimit = 64 * 1024;
+        internal const string ChecksumsFilename = "SHA256SUMS.txt";
+        internal const string SignatureFilename = "SHA256SUMS.txt.sig";
+        // Public halves of Scripts/app-update-keys/*.pub. The release signs SHA256SUMS.txt with one
+        // of them, so the CDN alone can vouch for an installer where GitHub is unreachable.
+        // A key is revoked by shipping a version without it, signed with another.
+        internal static readonly Dictionary<string, string> ReleaseSigningKeys = new Dictionary<string, string>
+        {
+            // signs releases from CI (the app-update-signing environment)
+            { "app-2026a", "04c2c1a7893952b4bca768377c633f00f4e405eafa276b2c7c176734b3af616ddb1383e0b61bec105236353f06954d7cde2b621a92f6ad7635fa939b98e4edab3a" },
+            // offline backup, for when app-2026a is lost or must be revoked
+            { "app-2026b", "0420176a4916d59ed8fb410664f105a59de9da4fcfe1af68a4ca8d7fbe9c9f0c62834d49a4247cb989f2df9a73ff9329fa2c0953408ea81f8a6f9e1f75e87d33d5" },
+        };
+        internal IDictionary<string, string> TrustedKeys = ReleaseSigningKeys;
+        internal static readonly TimeSpan CheckInterval = TimeSpan.FromDays(1);
+        // no automatic check comes sooner than this after another, whatever failed
+        internal static readonly TimeSpan MinimumCheckInterval = TimeSpan.FromHours(1);
+        internal Func<DateTime> Clock = delegate { return DateTime.UtcNow; };
+        internal Func<double> Jitter = NextJitter;
         internal readonly string Root, Executable;
         internal readonly Version AppVersion;
         internal readonly string AppReleaseVersion;
@@ -68,7 +86,9 @@ namespace ChiaKey.Settings
             Match installed = Regex.Match(AppReleaseVersion,
                 @"\A(\d+\.\d+\.\d+(?:-beta\.[1-9][0-9]*)?)(?=$|[.+-])");
             AppUpdateVersion = installed.Success ? installed.Groups[1].Value : version.ToString(3);
-            Fetch = Download;
+            // the version tells old clients apart in the CDN's request log
+            string agent = "ChiaKey-Windows-Updater/" + AppReleaseVersion;
+            Fetch = delegate(string url, long limit) { return Download(url, limit, agent); };
             ChangeInputList = delegate(string profile, bool remove)
             {
                 return InstallLayoutOrTip(profile, remove ? InstallLayoutOrTipUninstall : 0u);
@@ -179,17 +199,95 @@ namespace ChiaKey.Settings
             return found;
         }
 
-        private static byte[] Download(string url, long limit)
+        // SHA256SUMS.txt.sig is one line, "<key id> <base64 DER ECDSA P-256 / SHA-256 signature>",
+        // as Scripts/release-checksums-signature.sh writes it.
+        internal static void VerifyChecksums(byte[] checksums, byte[] signature, IDictionary<string, string> keys)
+        {
+            Match line = Regex.Match(Encoding.ASCII.GetString(signature), @"\A([A-Za-z0-9._-]{1,32}) ([A-Za-z0-9+/]{1,128}={0,2})\n?\z");
+            if (!line.Success) throw new InvalidDataException("校驗清單簽章格式不正確。");
+            string point;
+            if (!keys.TryGetValue(line.Groups[1].Value, out point))
+                throw new InvalidDataException("校驗清單簽章使用未知的金鑰。");
+            byte[] raw;
+            try { raw = SignatureFromDer(Convert.FromBase64String(line.Groups[2].Value)); }
+            catch (FormatException) { throw new InvalidDataException("校驗清單簽章格式不正確。"); }
+            using (CngKey key = CngKey.Import(PublicKeyBlob(point), CngKeyBlobFormat.EccPublicBlob))
+            using (ECDsaCng verifier = new ECDsaCng(key))
+            {
+                verifier.HashAlgorithm = CngAlgorithm.Sha256;
+                if (!verifier.VerifyData(checksums, raw)) throw new InvalidDataException("校驗清單簽章不符。");
+            }
+        }
+
+        // DER SEQUENCE { INTEGER r, INTEGER s } to the r || s that CNG verifies.
+        internal static byte[] SignatureFromDer(byte[] der)
+        {
+            const string bad = "校驗清單簽章格式不正確。";
+            if (der.Length < 8 || der.Length > 72 || der[0] != 0x30 || der[1] != der.Length - 2)
+                throw new InvalidDataException(bad);
+            byte[] raw = new byte[64];
+            int at = 2;
+            for (int part = 0; part < 2; ++part)
+            {
+                if (at + 2 > der.Length || der[at] != 0x02) throw new InvalidDataException(bad);
+                int length = der[at + 1];
+                at += 2;
+                if (length < 1 || length > 33 || at + length > der.Length) throw new InvalidDataException(bad);
+                // positive, minimal, and at most 256 bits
+                if ((der[at] & 0x80) != 0 || (length > 1 && der[at] == 0 && (der[at + 1] & 0x80) == 0) ||
+                    (length == 33 && der[at] != 0)) throw new InvalidDataException(bad);
+                int skip = length == 33 ? 1 : 0;
+                Buffer.BlockCopy(der, at + skip, raw, part * 32 + 32 - (length - skip), length - skip);
+                at += length;
+            }
+            if (at != der.Length) throw new InvalidDataException(bad);
+            return raw;
+        }
+
+        // an uncompressed point, 04 || X || Y in hex, as a BCRYPT_ECCPUBLIC_BLOB
+        internal static byte[] PublicKeyBlob(string point)
+        {
+            if (!Regex.IsMatch(point, @"\A04[0-9a-f]{128}\z")) throw new InvalidDataException("更新簽章公鑰格式不正確。");
+            byte[] blob = new byte[8 + 64];
+            BitConverter.GetBytes(0x31534345).CopyTo(blob, 0); // BCRYPT_ECDSA_PUBLIC_P256_MAGIC
+            BitConverter.GetBytes(32).CopyTo(blob, 4);
+            for (int i = 0; i < 64; ++i)
+                blob[8 + i] = byte.Parse(point.Substring(2 + 2 * i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            return blob;
+        }
+
+        // The CDN first, then GitHub as a mirror of the same files: neither is believed without
+        // the signature, so a network that cannot reach GitHub still verifies an update.
+        internal string SignedChecksums(string tag)
+        {
+            WebException unreachable = null;
+            foreach (string prefix in new[] { AppCdn + "releases/" + tag + "/", AppRepository + tag + "/" })
+            {
+                byte[] list, signature;
+                try
+                {
+                    list = Fetch(prefix + ChecksumsFilename, 1024 * 1024);
+                    signature = Fetch(prefix + SignatureFilename, 4096);
+                }
+                catch (WebException error) { unreachable = error; continue; }
+                VerifyChecksums(list, signature, TrustedKeys);
+                return Utf8.GetString(list);
+            }
+            throw unreachable;
+        }
+
+        private static byte[] Download(string url, long limit, string agent)
         {
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             Uri current = new Uri(url);
             for (int redirects = 0; redirects < 6; ++redirects)
             {
                 HttpWebRequest request = (HttpWebRequest)WebRequest.Create(current);
-                request.UserAgent = "ChiaKey-Windows-Updater";
+                request.UserAgent = agent;
                 request.Accept = "application/vnd.github+json";
                 request.AllowAutoRedirect = false;
-                request.Timeout = 30000; request.ReadWriteTimeout = 30000;
+                // a host that drops packets (GitHub on some networks) costs 10 s, not 30
+                request.Timeout = 10000; request.ReadWriteTimeout = 30000;
                 using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
                 {
                     if ((int)response.StatusCode >= 300 && (int)response.StatusCode < 400)
@@ -326,18 +424,21 @@ namespace ChiaKey.Settings
                     if ((onlyNewer && CompareAppVersions(version, AppUpdateVersion) <= 0) ||
                         (newest != null && CompareAppVersions(version, newest.Version) <= 0)) continue;
                     string name = "ChiaKey-Windows-" + version + "-Setup.exe";
-                    string url = null, checksum = null, notes = null;
+                    string url = null, checksum = null, signature = null, notes = null;
                     foreach (var asset in Items(release["assets"]))
                     {
                         if (Text(asset, "name") == name) url = Text(asset, "browser_download_url");
-                        if (Text(asset, "name") == "SHA256SUMS.txt") checksum = Text(asset, "browser_download_url");
+                        if (Text(asset, "name") == ChecksumsFilename) checksum = Text(asset, "browser_download_url");
+                        if (Text(asset, "name") == SignatureFilename) signature = Text(asset, "browser_download_url");
                         if (Text(asset, "name") == NotesFilename) notes = Text(asset, "browser_download_url");
                     }
-                    if (url == null || checksum == null) continue;
+                    // releases from before signing cannot be verified, so they are not offered
+                    if (url == null || checksum == null || signature == null) continue;
                     url = AllowedUrl(url, AppRepository + tag + "/");
-                    checksum = AllowedUrl(checksum, AppRepository + tag + "/");
+                    byte[] list = Fetch(AllowedUrl(checksum, AppRepository + tag + "/"), 1024 * 1024);
+                    VerifyChecksums(list, Fetch(AllowedUrl(signature, AppRepository + tag + "/"), 4096), TrustedKeys);
                     newest = new UpdateOffer { Version = version, Filename = name, Url = url,
-                        Sha256 = ListedDigest(Utf8.GetString(Fetch(checksum, 1024 * 1024)), name),
+                        Sha256 = ListedDigest(Utf8.GetString(list), name),
                         Published = Date(Text(release, "published_at")),
                         NotesUrl = OptionalUrl(notes, AppRepository + tag + "/"),
                         ReleaseUrl = ReleasePage(OptionalText(release, "html_url"), tag) };
@@ -383,12 +484,8 @@ namespace ChiaKey.Settings
                         ReleaseUrl = ReleasePage(OptionalText(entry, "release_url"), tag) };
                     chosenTag = tag;
                 }
-                if (offer != null)
-                {
-                    string list = Utf8.GetString(Fetch(AppRepository + chosenTag + "/SHA256SUMS.txt", 1024 * 1024));
-                    if (ListedDigest(list, offer.Filename) != offer.Sha256)
-                        throw new InvalidDataException("本體 manifest 與 GitHub 校驗清單不一致。");
-                }
+                if (offer != null && ListedDigest(SignedChecksums(chosenTag), offer.Filename) != offer.Sha256)
+                    throw new InvalidDataException("本體 manifest 與簽章校驗清單不一致。");
                 return true;
             }
             catch (Exception error)
@@ -778,6 +875,49 @@ namespace ChiaKey.Settings
         // no path here ends in a backslash, which would escape the closing quote
         private static string Quote(string value) { return "\"" + value + "\""; }
 
+        private string NextCheckPath { get { return Path.Combine(Root, "next-check.txt"); } }
+
+        // longer than any delay RetryDelay gives
+        private static readonly TimeSpan LongestDelay = TimeSpan.FromTicks(CheckInterval.Ticks * 11 / 10) + TimeSpan.FromMinutes(1);
+
+        // "<next automatic check, UTC ISO 8601> <consecutive failed checks>"
+        internal DateTime ReadNextCheck(out int failures)
+        {
+            failures = 0;
+            DateTime next;
+            if (File.Exists(NextCheckPath))
+            {
+                string[] parts = File.ReadAllText(NextCheckPath).Trim().Split(' ');
+                if (parts.Length == 2 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out failures) &&
+                    DateTime.TryParse(parts[0], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out next))
+                    return next.ToUniversalTime();
+                failures = 0;
+                return DateTime.MinValue;
+            }
+            // 2.0.0 and earlier kept only the time of the last successful check
+            string legacy = Path.Combine(Root, "last-check.txt");
+            if (File.Exists(legacy) && DateTime.TryParse(File.ReadAllText(legacy), CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind, out next))
+                return next.ToUniversalTime() + CheckInterval;
+            return DateTime.MinValue;
+        }
+
+        private void WriteNextCheck(DateTime next, int failures)
+        {
+            AtomicText(NextCheckPath, next.ToString("o", CultureInfo.InvariantCulture) + " " +
+                Math.Min(failures, 1000).ToString(CultureInfo.InvariantCulture));
+        }
+
+        // 1, 2, 4, 8, 16, then 24 hours, each up to a tenth longer so failing helpers drift apart
+        internal static TimeSpan RetryDelay(int failures, double jitter)
+        {
+            double hours = Math.Min(Math.Pow(2, Math.Min(Math.Max(failures, 1), 16) - 1), CheckInterval.TotalHours);
+            return TimeSpan.FromHours(Math.Max(hours, MinimumCheckInterval.TotalHours) * (1 + 0.1 * Math.Min(Math.Max(jitter, 0), 1)));
+        }
+
+        private static readonly Random JitterSource = new Random();
+        private static double NextJitter() { lock (JitterSource) return JitterSource.NextDouble(); }
+
         internal void AutomaticPass()
         {
             Plist options = Preferences;
@@ -786,19 +926,23 @@ namespace ChiaKey.Settings
             if (!app) return;
             PrepareRoot();
             UpdateOffer prompt = null;
-            // Cross-process lock also serializes the persisted daily gate.
+            // Cross-process lock also serializes the persisted schedule.
             using (FileStream guard = new FileStream(Path.Combine(Root, "check.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             {
-                string stamp = Path.Combine(Root, "last-check.txt"); DateTime checkedAt;
-                if (File.Exists(stamp) && DateTime.TryParse(File.ReadAllText(stamp), CultureInfo.InvariantCulture,
-                    DateTimeStyles.RoundtripKind, out checkedAt) && DateTime.UtcNow - checkedAt < TimeSpan.FromDays(1)) return;
+                DateTime now = Clock();
+                int failures;
+                DateTime next = ReadNextCheck(out failures);
+                // further ahead than any delay written here means the clock moved back
+                if (now < next && next - now <= LongestDelay) return;
+                // Written before any request, so a helper that dies mid-check still waits.
+                WriteNextCheck(now + RetryDelay(failures + 1, Jitter()), failures + 1);
                 bool networkFailed = false;
                 List<string> results = new List<string>();
                 {
                     try
                     {
                         UpdateOffer offer = CheckApp();
-                        if (offer != null && DateTime.UtcNow - offer.Published >= TimeSpan.FromDays(3))
+                        if (offer != null && now - offer.Published >= TimeSpan.FromDays(3))
                         {
                             // nothing is downloaded until the user agrees
                             if (offer.Version == options.GetString("SkippedAppVersion", ""))
@@ -816,23 +960,26 @@ namespace ChiaKey.Settings
                     catch (WebException error) { networkFailed = true; results.Add(Ui.Text("本體更新失敗：") + error.Message); }
                     catch (Exception error) { results.Add(Ui.Text("本體更新失敗：") + error.Message); }
                 }
-                // A failed connection must not consume the daily check, even if
-                // the other update channel succeeded. The next tick can retry.
-                if (!networkFailed) AtomicText(stamp, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
+                // A failed connection keeps the backoff written above; anything else waits a day.
+                if (!networkFailed) WriteNextCheck(now + CheckInterval, 0);
                 Status(string.Join("；", results.ToArray()));
             }
             // asked after the lock is released, so another helper is never kept waiting on the user
             if (prompt != null) PromptApp(prompt);
         }
 
-        // Lets the background helper check again on its next tick instead of the next day,
-        // e.g. when the prompt could not reach the release feed to confirm the update.
+        // Lets the background helper check again after the minimum interval instead of the next
+        // day, e.g. when the prompt could not reach the release feed to confirm the update.
         internal void RetryAutomaticCheck()
         {
             try
             {
                 using (new FileStream(Path.Combine(Root, "check.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
-                    File.Delete(Path.Combine(Root, "last-check.txt"));
+                {
+                    int failures;
+                    DateTime next = ReadNextCheck(out failures), soon = Clock() + MinimumCheckInterval;
+                    if (next > soon) WriteNextCheck(soon, failures);
+                }
             }
             // a helper holding the lock is checking right now anyway
             catch (IOException) { }

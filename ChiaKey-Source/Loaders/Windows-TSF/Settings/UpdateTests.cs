@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
 
@@ -28,6 +29,41 @@ namespace ChiaKey.Settings
             try { action(); } catch (ArgumentException) { ++checks; return; }
             throw new Exception(message);
         }
+        // Signs fixture checksum lists the way the release does, with a throwaway in-memory key.
+        private sealed class Signer
+        {
+            private readonly ECDsaCng key = new ECDsaCng(CngKey.Create(CngAlgorithm.ECDsaP256, null,
+                new CngKeyCreationParameters { ExportPolicy = CngExportPolicies.AllowPlaintextExport }));
+            internal readonly Dictionary<string, string> Keys = new Dictionary<string, string>();
+            internal readonly string Id;
+            internal Signer(string id)
+            {
+                Id = id;
+                byte[] blob = key.Key.Export(CngKeyBlobFormat.EccPublicBlob);
+                Keys[id] = "04" + BitConverter.ToString(blob, 8, 64).Replace("-", "").ToLowerInvariant();
+                key.HashAlgorithm = CngAlgorithm.Sha256;
+            }
+            internal string Sign(string text)
+            {
+                return Id + " " + Convert.ToBase64String(Der(key.SignData(Encoding.UTF8.GetBytes(text)))) + "\n";
+            }
+            private static byte[] Der(byte[] raw)
+            {
+                List<byte> body = new List<byte>();
+                for (int part = 0; part < 2; ++part)
+                {
+                    int start = part * 32, end = start + 32;
+                    while (start < end - 1 && raw[start] == 0) ++start;
+                    List<byte> integer = new List<byte>();
+                    if ((raw[start] & 0x80) != 0) integer.Add(0);
+                    for (int i = start; i < end; ++i) integer.Add(raw[i]);
+                    body.Add(0x02); body.Add((byte)integer.Count); body.AddRange(integer);
+                }
+                body.Insert(0, (byte)body.Count); body.Insert(0, 0x30);
+                return body.ToArray();
+            }
+        }
+
         private static int Main(string[] args)
         {
             string root = Path.Combine(args[0], "updates-test-" + Guid.NewGuid().ToString("N"));
@@ -83,7 +119,9 @@ namespace ChiaKey.Settings
 
         private static void Run(string root)
         {
+            TestChecksumSignature();
             TestNetworkRetry(root);
+            TestUnreachableGitHub(root);
             foreach (string bad in new[] { "../escape", "..", "a\\b", "CON.db", "version.", "a:b", "a\nsecond" })
                 Reject(delegate { UpdateService.Component(bad); }, "unsafe component accepted: " + bad);
             Check(UpdateService.Component("2026.10.2-abc") == "2026.10.2-abc", "safe component");
@@ -115,6 +153,8 @@ namespace ChiaKey.Settings
             string executable = Path.Combine(root, "ChiaKeySettings.exe");
             int downloads = 0;
             UpdateService service = new UpdateService(Path.Combine(root, "state"), executable, new Version("0.1.0"));
+            Signer signer = new Signer("fixture");
+            service.TrustedKeys = signer.Keys;
             service.Fetch = delegate(string url, long limit)
             {
                 ++downloads;
@@ -131,7 +171,8 @@ namespace ChiaKey.Settings
             byte[] appBytes = Encoding.ASCII.GetBytes("MZoffline installer fixture");
             string appHash = UpdateService.Hash(appBytes);
             var assets = new[] { new { name = appName, browser_download_url = UpdateService.AppRepository + "win-v0.2.0-beta.1/" + appName },
-                new { name = "SHA256SUMS.txt", browser_download_url = UpdateService.AppRepository + "win-v0.2.0-beta.1/SHA256SUMS.txt" } };
+                new { name = "SHA256SUMS.txt", browser_download_url = UpdateService.AppRepository + "win-v0.2.0-beta.1/SHA256SUMS.txt" },
+                new { name = "SHA256SUMS.txt.sig", browser_download_url = UpdateService.AppRepository + "win-v0.2.0-beta.1/SHA256SUMS.txt.sig" } };
             string releases = new JavaScriptSerializer().Serialize(new[] {
                 new { tag_name = "v99.0.0", draft = false, prerelease = false, published_at = "2020-01-01T00:00:00Z", assets = assets },
                 new { tag_name = "win-v0.2.0-beta.1", draft = true, prerelease = true, published_at = "2020-01-01T00:00:00Z", assets = assets },
@@ -142,6 +183,7 @@ namespace ChiaKey.Settings
                 if (url == UpdateService.AppCdn + "appcast.json") throw new WebException("fixture CDN unavailable");
                 if (url.StartsWith("https://api.github.com/")) return Encoding.UTF8.GetBytes(releases);
                 if (url.EndsWith("SHA256SUMS.txt")) return Encoding.UTF8.GetBytes(appHash + "  " + appName + "\n");
+                if (url.EndsWith("SHA256SUMS.txt.sig")) return Encoding.ASCII.GetBytes(signer.Sign(appHash + "  " + appName + "\n"));
                 if (url.EndsWith(".exe")) return appBytes;
                 throw new Exception("Unexpected app URL");
             };
@@ -192,7 +234,8 @@ namespace ChiaKey.Settings
             string stableName = "ChiaKey-Windows-0.1.1-Setup.exe";
             var stableAssets = new[] {
                 new { name = stableName, browser_download_url = UpdateService.AppRepository + "win-v0.1.1/" + stableName },
-                new { name = "SHA256SUMS.txt", browser_download_url = UpdateService.AppRepository + "win-v0.1.1/SHA256SUMS.txt" }
+                new { name = "SHA256SUMS.txt", browser_download_url = UpdateService.AppRepository + "win-v0.1.1/SHA256SUMS.txt" },
+                new { name = "SHA256SUMS.txt.sig", browser_download_url = UpdateService.AppRepository + "win-v0.1.1/SHA256SUMS.txt.sig" }
             };
             releases = new JavaScriptSerializer().Serialize(new[] {
                 new { tag_name = "win-v0.1.1", draft = false, prerelease = false, published_at = "2020-01-01T00:00:00Z", assets = stableAssets },
@@ -203,6 +246,8 @@ namespace ChiaKey.Settings
                 if (url == UpdateService.AppCdn + "appcast.json") throw new WebException("fixture CDN unavailable");
                 if (url.StartsWith("https://api.github.com/")) return Encoding.UTF8.GetBytes(releases);
                 if (url.EndsWith("SHA256SUMS.txt")) return Encoding.UTF8.GetBytes(appHash + "  " + appName + "\n" + appHash + "  " + stableName + "\n");
+                if (url.EndsWith("SHA256SUMS.txt.sig"))
+                    return Encoding.ASCII.GetBytes(signer.Sign(appHash + "  " + appName + "\n" + appHash + "  " + stableName + "\n"));
                 throw new Exception("Unexpected channel URL");
             };
             Check(service.CheckApp(false).Version == "0.1.1", "stable selected when beta channel disabled even if beta tag is not marked prerelease");
@@ -218,6 +263,7 @@ namespace ChiaKey.Settings
                 new { name = jointName, browser_download_url = UpdateService.AppRepository + "v1.2.7/" + jointName },
                 new { name = "ChiaKey-1.2.7.pkg", browser_download_url = UpdateService.AppRepository + "v1.2.7/ChiaKey-1.2.7.pkg" },
                 new { name = "SHA256SUMS.txt", browser_download_url = UpdateService.AppRepository + "v1.2.7/SHA256SUMS.txt" },
+                new { name = "SHA256SUMS.txt.sig", browser_download_url = UpdateService.AppRepository + "v1.2.7/SHA256SUMS.txt.sig" },
                 new { name = UpdateService.NotesFilename, browser_download_url = UpdateService.AppRepository + "v1.2.7/" + UpdateService.NotesFilename }
             };
             releases = new JavaScriptSerializer().Serialize(new[] {
@@ -227,6 +273,7 @@ namespace ChiaKey.Settings
                 } }
             });
             string jointList = appHash + "  " + jointName + "\n";
+            string jointSignature = signer.Sign(jointList);
             string notesMarkdown = "- 新增 **更新內容**\n- 修正 `Enter`\n\n<details>\n<summary>完整變更</summary>\n\n- fix: raw\n\n</details>\n\n未簽章提醒";
             int apiRequests = 0, notesRequests = 0;
             string appFeed = null;
@@ -238,6 +285,7 @@ namespace ChiaKey.Settings
                 }
                 if (url.StartsWith("https://api.github.com/")) { ++apiRequests; return Encoding.UTF8.GetBytes(releases); }
                 if (url.EndsWith("SHA256SUMS.txt")) return Encoding.UTF8.GetBytes(jointList);
+                if (url.EndsWith("SHA256SUMS.txt.sig")) return Encoding.ASCII.GetBytes(jointSignature);
                 if (url.EndsWith(UpdateService.NotesFilename))
                 {
                     ++notesRequests;
@@ -284,14 +332,21 @@ namespace ChiaKey.Settings
             appFeed = validAppFeed.Replace(appHash, new string('0', 64));
             Check(service.CheckApp(false).Url.StartsWith(UpdateService.AppRepository), "CDN checksum disagreement falls back to GitHub verified offer");
             appFeed = validAppFeed;
+            jointSignature = new Signer("fixture").Sign(jointList);
+            Reject(delegate { service.CheckApp(false); }, "a checksum list signed by another key accepted");
+            jointSignature = signer.Sign(jointList).Replace("fixture ", "unknown ");
+            Reject(delegate { service.CheckApp(false); }, "a checksum list signed by an unknown key id accepted");
+            jointSignature = signer.Sign(jointList);
             var currentService = new UpdateService(Path.Combine(root, "current-state"), executable, new Version("1.2.7"));
             currentService.Fetch = service.Fetch;
+            currentService.TrustedKeys = signer.Keys;
             apiRequests = 0;
             Check(currentService.CheckApp(false) == null && apiRequests == 0, "up-to-date CDN avoids GitHub fallback");
             Check(currentService.CheckApp(false, false).Version == "1.2.7", "latest app remains visible when already installed");
             var localService = new UpdateService(Path.Combine(root, "local-state"), executable,
                 new Version("0.1.0"), "0.1.0-beta.2.pr18.20261005");
             localService.Fetch = service.Fetch;
+            localService.TrustedKeys = signer.Keys;
             Check(localService.AppReleaseVersion == "0.1.0-beta.2.pr18.20261005" &&
                 localService.AppUpdateVersion == "0.1.0-beta.2", "local build keeps its display label and canonical comparison version");
             Check(localService.CheckApp(false).Version == "1.2.7", "local build label does not break CDN update checks");
@@ -301,6 +356,7 @@ namespace ChiaKey.Settings
             var aheadService = new UpdateService(Path.Combine(root, "ahead-state"), executable,
                 new Version("2.0.0"), "2.0.0-beta.1");
             aheadService.Fetch = service.Fetch;
+            aheadService.TrustedKeys = signer.Keys;
             Check(aheadService.CheckApp(false) == null, "newer installed beta must not be downgraded");
             Check(aheadService.CheckApp(false, false).Version == "1.2.7", "latest stable displays the feed version rather than installed beta");
             appFeed = null;
@@ -309,6 +365,9 @@ namespace ChiaKey.Settings
 
             // An automatic pass asks before the installer is downloaded; a skipped version stays quiet.
             var promptService = new UpdateService(Path.Combine(root, "prompt-state"), executable, new Version("0.1.0"));
+            promptService.TrustedKeys = signer.Keys;
+            DateTime promptNow = DateTime.UtcNow;
+            promptService.Clock = delegate { return promptNow; };
             Func<string, long, byte[]> feed = service.Fetch;
             promptService.Fetch = delegate(string url, long limit)
             {
@@ -325,54 +384,181 @@ namespace ChiaKey.Settings
             Check(prompted.Count == 1, "the prompt counts as the day's automatic check");
             promptService.RetryAutomaticCheck();
             promptService.AutomaticPass();
-            Check(prompted.Count == 2, "a prompt that could not confirm the update is retried on the next tick");
+            Check(prompted.Count == 1, "a prompt that could not confirm the update does not retry on the next tick");
+            promptNow += UpdateService.MinimumCheckInterval + TimeSpan.FromMinutes(1);
+            promptService.AutomaticPass();
+            Check(prompted.Count == 2, "a prompt that could not confirm the update is retried after the minimum interval");
             promptOptions = promptService.Preferences;
             promptOptions.SetString("SkippedAppVersion", "1.2.7"); promptOptions.Save();
             promptService.RetryAutomaticCheck();
+            promptNow += UpdateService.MinimumCheckInterval + TimeSpan.FromMinutes(1);
             promptService.AutomaticPass();
             Check(prompted.Count == 2, "a skipped app version is not asked about again");
 
+            // last, so a missing key does not hide every other result
+            foreach (var pinned in UpdateService.ReleaseSigningKeys)
+                Check(UpdateService.PublicKeyBlob(pinned.Value).Length == 72, "pinned key is an uncompressed P-256 point: " + pinned.Key);
+            Check(UpdateService.ReleaseSigningKeys.Count >= 2, "a release key and a backup key are pinned");
+
+        }
+
+        // openssl-made signatures (a throwaway key, not a release key): CNG must read what CI writes
+        private const string VectorPoint = "045a2417822f8f8ef92146d790983c832622e5f96c30aefecef525438b30d057a8" +
+            "3a40f65ae0c4ff5cabcdd77198cc05db959f2738e97ffc2601f3732f474ac8bf";
+        private const string VectorText = "fixture  ChiaKey-Windows-9.9.9-Setup.exe\n";
+        // r and s both 33 bytes, a leading zero each
+        private const string VectorPadded = "MEYCIQD54oKWanV56q20u6k3IlZlGItkz7S/gwqsDH9kU8HrpQIhAIFKy58Zllz5KDsp26IPk93XGydFCA2YrAw+3D1/YNmP";
+        // s only 31 bytes
+        private const string VectorShort = "MEQCIQCR8SQVq2Ns2Hjs5nZBWFx/UYxdOKxPo5dn/4I1LVQofQIfeJKQp98ckRiJSXEbOVfE2Gs/WJl6OuUqMN7N+c4pTg==";
+
+        private static void TestChecksumSignature()
+        {
+            var keys = new Dictionary<string, string> { { "vector", VectorPoint } };
+            byte[] text = Encoding.UTF8.GetBytes(VectorText);
+            UpdateService.VerifyChecksums(text, Encoding.ASCII.GetBytes("vector " + VectorPadded + "\n"), keys);
+            UpdateService.VerifyChecksums(text, Encoding.ASCII.GetBytes("vector " + VectorShort), keys);
+            checks += 2;
+            Reject(delegate { UpdateService.VerifyChecksums(Encoding.UTF8.GetBytes(VectorText + "x"),
+                Encoding.ASCII.GetBytes("vector " + VectorPadded), keys); }, "a changed checksum list verified");
+            Reject(delegate { UpdateService.VerifyChecksums(text, Encoding.ASCII.GetBytes("other " + VectorPadded), keys); },
+                "an unknown key id verified");
+            Reject(delegate { UpdateService.VerifyChecksums(text, Encoding.ASCII.GetBytes("vector  " + VectorPadded), keys); },
+                "a malformed signature line verified");
+            Reject(delegate { UpdateService.VerifyChecksums(text, Encoding.ASCII.GetBytes("vector " + VectorPadded + "\nmore"), keys); },
+                "trailing data after the signature accepted");
+            Reject(delegate { UpdateService.VerifyChecksums(text, new byte[0], keys); }, "an empty signature verified");
+            byte[] der = Convert.FromBase64String(VectorShort);
+            // the 31-byte s padded with a needless zero: valid value, not minimal DER
+            List<byte> loose = new List<byte>(der);
+            int sAt = 4 + der[3];
+            loose[sAt + 1] = (byte)(der[sAt + 1] + 1); loose.Insert(sAt + 2, 0); loose[1] = (byte)(loose.Count - 2);
+            Reject(delegate { UpdateService.SignatureFromDer(loose.ToArray()); }, "non-minimal DER integer accepted");
+            byte[] negative = (byte[])der.Clone(); negative[sAt + 2] |= 0x80;
+            Reject(delegate { UpdateService.SignatureFromDer(negative); }, "negative DER integer accepted");
+            byte[] longer = new byte[der.Length + 1]; der.CopyTo(longer, 0);
+            Reject(delegate { UpdateService.SignatureFromDer(longer); }, "trailing DER bytes accepted");
+            Reject(delegate { UpdateService.PublicKeyBlob("04" + new string('g', 128)); }, "malformed public key accepted");
+            Check(UpdateService.RetryDelay(1, 0) == TimeSpan.FromHours(1) && UpdateService.RetryDelay(4, 0) == TimeSpan.FromHours(8) &&
+                UpdateService.RetryDelay(6, 0) == TimeSpan.FromHours(24) && UpdateService.RetryDelay(500, 0) == TimeSpan.FromHours(24),
+                "backoff doubles from an hour up to a day");
+            Check(UpdateService.RetryDelay(1, 1) == TimeSpan.FromMinutes(66), "jitter adds at most a tenth");
         }
 
         private static void TestNetworkRetry(string root)
         {
             // the app channel is the only one left here: the lexicon is LexiconPackageTool's
+            bool failApp = true;
+            int requests = 0;
+            DateTime now = new DateTime(2026, 12, 20, 0, 0, 0, DateTimeKind.Utc);
+            var service = new UpdateService(Path.Combine(root, "network-retry"),
+                Path.Combine(root, "ChiaKeySettings.exe"), new Version("0.1.0"));
+            service.Clock = delegate { return now; };
+            service.Jitter = delegate { return 0; };
+            service.Fetch = delegate(string url, long limit)
             {
-                bool failApp = true;
-                int requests = 0;
-                var service = new UpdateService(Path.Combine(root, "network-retry"),
-                    Path.Combine(root, "ChiaKeySettings.exe"), new Version("0.1.0"));
-                service.Fetch = delegate(string url, long limit)
+                ++requests;
+                if (url == UpdateService.AppCdn + "appcast.json") throw new WebException("fixture CDN offline");
+                if (url.StartsWith("https://api.github.com/"))
                 {
-                    ++requests;
-                    if (url == UpdateService.AppCdn + "appcast.json") throw new WebException("fixture CDN offline");
-                    if (url.StartsWith("https://api.github.com/"))
-                    {
-                        if (failApp) throw new WebException("fixture app offline");
-                        return Encoding.UTF8.GetBytes("[]");
-                    }
-                    throw new Exception("Unexpected retry URL: " + url);
-                };
-                service.AutomaticPass();
-                string stamp = Path.Combine(service.Root, "last-check.txt");
-                Check(!File.Exists(stamp), "network failure does not consume the daily check");
-                Check(File.ReadAllText(Path.Combine(service.Root, "status.txt")).Contains("失敗"),
-                    "network failure remains visible in status");
-                string expired = DateTime.UtcNow.AddDays(-2).ToString("o");
-                File.WriteAllText(stamp, expired);
+                    if (failApp) throw new WebException("fixture app offline");
+                    return Encoding.UTF8.GetBytes("[]");
+                }
+                throw new Exception("Unexpected retry URL: " + url);
+            };
+            string schedule = Path.Combine(service.Root, "next-check.txt");
+            int failures;
+            // a helper ticking every five minutes over three days (RunBackground ticks every minute)
+            List<double> gaps = new List<double>();
+            DateTime last = DateTime.MinValue;
+            for (int minute = 0; minute < 3 * 24 * 60; minute += 5, now = now.AddMinutes(5))
+            {
                 int before = requests;
                 service.AutomaticPass();
-                Check(requests > before && File.ReadAllText(stamp) == expired,
-                    "failed retry preserves an expired daily timestamp");
-                failApp = false;
-                before = requests;
-                service.AutomaticPass();
-                Check(requests > before && File.ReadAllText(stamp) != expired,
-                    "next tick retries and records successful checks, including CDN fallback");
-                before = requests;
-                service.AutomaticPass();
-                Check(requests == before, "successful retry restores daily throttling");
+                if (requests == before) continue;
+                if (last != DateTime.MinValue) gaps.Add((now - last).TotalHours);
+                last = now;
             }
+            Check(gaps.Count >= 6 && gaps[0] == 1 && gaps[1] == 2 && gaps[2] == 4 && gaps[3] == 8 && gaps[4] == 16 && gaps[5] == 24,
+                "failed checks back off 1, 2, 4, 8, 16, 24 hours instead of retrying every tick: " + string.Join(",", gaps));
+            Check(File.ReadAllText(Path.Combine(service.Root, "status.txt")).Contains("失敗"),
+                "network failure remains visible in status");
+            service.ReadNextCheck(out failures);
+            Check(failures >= 6, "consecutive failures are counted");
+            failApp = false;
+            now = now.AddDays(1);
+            int beforeSuccess = requests;
+            service.AutomaticPass();
+            Check(requests > beforeSuccess && service.ReadNextCheck(out failures) == now + UpdateService.CheckInterval && failures == 0,
+                "a successful check resets the backoff and waits a day");
+            beforeSuccess = requests;
+            now = now.AddHours(23);
+            service.AutomaticPass();
+            Check(requests == beforeSuccess, "a successful check keeps the daily throttle");
+            // a schedule far in the future is a clock that moved back, not a reason to stop checking
+            File.WriteAllText(schedule, now.AddDays(30).ToString("o") + " 0");
+            service.AutomaticPass();
+            Check(requests > beforeSuccess, "a schedule beyond any written delay is ignored");
+            File.WriteAllText(schedule, "garbage");
+            beforeSuccess = requests;
+            service.AutomaticPass();
+            Check(requests > beforeSuccess, "a corrupt schedule checks once and rewrites it");
+            // 2.0.0 kept the last successful check in last-check.txt
+            var upgraded = new UpdateService(Path.Combine(root, "network-retry-legacy"),
+                Path.Combine(root, "ChiaKeySettings.exe"), new Version("0.1.0"));
+            upgraded.Clock = service.Clock;
+            upgraded.Fetch = service.Fetch;
+            Directory.CreateDirectory(upgraded.Root);
+            File.WriteAllText(Path.Combine(upgraded.Root, "last-check.txt"), now.AddHours(-2).ToString("o"));
+            beforeSuccess = requests;
+            upgraded.AutomaticPass();
+            Check(requests == beforeSuccess, "the last check 2.0.0 recorded still counts after the upgrade");
+            File.WriteAllText(Path.Combine(upgraded.Root, "last-check.txt"), now.AddHours(-25).ToString("o"));
+            upgraded.AutomaticPass();
+            Check(requests > beforeSuccess, "an expired 2.0.0 check lets the upgraded helper check");
+        }
+
+        // A network that reaches the CDN but not GitHub: the signed list alone is enough.
+        private static void TestUnreachableGitHub(string root)
+        {
+            Signer signer = new Signer("fixture");
+            string name = "ChiaKey-Windows-9.0.0-Setup.exe";
+            string hash = new string('b', 64);
+            string list = hash + "  " + name + "\n";
+            string signature = signer.Sign(list);
+            var entry = new { tag = "v9.0.0", prerelease = false, package_name = name,
+                package_url = UpdateService.AppCdn + "releases/v9.0.0/" + name, sha256 = hash,
+                published_at = "2020-01-01T00:00:00Z", notes_url = "", release_url = "" };
+            string feed = new JavaScriptSerializer().Serialize(new { schema = 1, platform = "windows", stable = entry });
+            int github = 0;
+            DateTime now = new DateTime(2026, 12, 20, 0, 0, 0, DateTimeKind.Utc);
+            var service = new UpdateService(Path.Combine(root, "no-github"),
+                Path.Combine(root, "ChiaKeySettings.exe"), new Version("2.0.1"));
+            service.TrustedKeys = signer.Keys;
+            service.Clock = delegate { return now; };
+            service.Jitter = delegate { return 0; };
+            List<string> prompted = new List<string>();
+            service.PromptApp = delegate(UpdateOffer offer) { prompted.Add(offer.Version); };
+            service.Fetch = delegate(string url, long limit)
+            {
+                if (url.Contains("github")) { ++github; throw new WebException("fixture GitHub unreachable"); }
+                if (url == UpdateService.AppCdn + "appcast.json") return Encoding.UTF8.GetBytes(feed);
+                if (url == UpdateService.AppCdn + "releases/v9.0.0/SHA256SUMS.txt") return Encoding.UTF8.GetBytes(list);
+                if (url == UpdateService.AppCdn + "releases/v9.0.0/SHA256SUMS.txt.sig") return Encoding.ASCII.GetBytes(signature);
+                throw new Exception("Unexpected URL: " + url);
+            };
+            UpdateOffer found = service.CheckApp(false);
+            Check(found != null && found.Version == "9.0.0" && found.Sha256 == hash && github == 0,
+                "a signed CDN checksum list verifies the update with no GitHub request");
+            service.AutomaticPass();
+            int failures;
+            Check(prompted.Count == 1 && github == 0 && service.ReadNextCheck(out failures) == now + UpdateService.CheckInterval,
+                "the automatic check succeeds and waits a day without GitHub");
+            // a tampered list is refused; with GitHub unreachable too the check backs off
+            signature = new Signer("fixture").Sign(list);
+            now = now.AddDays(2);
+            service.AutomaticPass();
+            Check(prompted.Count == 1 && service.ReadNextCheck(out failures) == now + TimeSpan.FromHours(1) && failures == 1,
+                "a bad signature is never offered and retries only after the backoff");
         }
 
         private static void TestInputList(string root)
