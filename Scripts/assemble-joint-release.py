@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 
-def assemble(directory, tag):
+def write_checksums(directory, tag):
     if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-beta\.[1-9]\d*)?", tag):
         raise ValueError("invalid joint release tag")
     root = Path(directory)
@@ -22,6 +22,12 @@ def assemble(directory, tag):
     checksums = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
                         for p in sorted([packages[0], windows]))
     (root / "SHA256SUMS.txt").write_text(checksums, encoding="utf-8")
+
+
+def assemble(directory, tag):
+    write_checksums(directory, tag)
+    root = Path(directory)
+    version = tag[1:]
     sections = []
     if "-beta." in version:
         sections.append("> 此版本為 Beta 預覽版。\n")
@@ -52,5 +58,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", required=True)
     parser.add_argument("--tag", required=True)
+    # the signing job needs only the checksums, built the same way as the release's
+    parser.add_argument("--checksums-only", action="store_true")
     args = parser.parse_args()
-    assemble(args.directory, args.tag)
+    (write_checksums if args.checksums_only else assemble)(args.directory, args.tag)
