@@ -126,7 +126,7 @@ namespace ChiaKey.Settings
             new Choice("HalfWidth", Ui.Text("全部使用半形標點")),
             new Choice("Remembered", Ui.Text("記住每個符號選過的寬度")),
         };
-        // Menu, the list 傳統注音 always showed, is the default
+        // Lexicon, typing the first mark at once, is the default
         private static readonly Choice[] TraditionalPunctuationWidths = {
             PunctuationWidths[0], new Choice("Menu", Ui.Text("跳出選單")),
             PunctuationWidths[1], PunctuationWidths[2],
@@ -1100,9 +1100,9 @@ namespace ChiaKey.Settings
                    CanonicalLayout(traditionalMandarin.GetString("KeyboardLayout", "Standard")));
             traditionalAllCharacters.Checked = AllowsAllCharacters(traditionalMandarin);
             traditionalExtensionB.Checked = traditionalMandarin.GetBool("ShowExtensionBCharacters", false);
-            string traditionalWidth = traditionalMandarin.GetString("PunctuationWidth", "Menu");
+            string traditionalWidth = traditionalMandarin.GetString("PunctuationWidth", "Lexicon");
             if (!Array.Exists(TraditionalPunctuationWidths, c => c.Value == traditionalWidth))
-                traditionalWidth = "Menu";
+                traditionalWidth = "Lexicon";
             Select(traditionalPunctuationWidth, TraditionalPunctuationWidths, traditionalWidth);
             traditionalExtensionB.Enabled = traditionalAllCharacters.Checked;
             associatedPhraseSpace.Checked = associatedPhrase.GetBool("SpaceInsertsSpace", false);

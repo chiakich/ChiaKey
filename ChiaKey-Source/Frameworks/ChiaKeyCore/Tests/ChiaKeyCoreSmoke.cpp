@@ -729,8 +729,8 @@ int RunBacktickPrefixSmoke(const std::string& repoRoot,
   return 0;
 }
 
-// Traditional Mandarin lists a key's punctuation by default (Menu); the other
-// styles type one mark at once.
+// Traditional Mandarin types a key's first mark by default (Lexicon); Menu
+// lists them, and the other styles type one width at once.
 int RunTraditionalPunctuationWidthSmoke(const std::string& repoRoot,
                                         const std::string& writableDir,
                                         const std::string& lexiconDatabasePath) {
@@ -752,6 +752,10 @@ int RunTraditionalPunctuationWidthSmoke(const std::string& repoRoot,
     std::ofstream(writable + "/Preferences/TraditionalMandarin.plist")
         << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>"
         << keys << "</dict></plist>\n";
+    // the Mac app ships KeyKey's one-mark-a-key table beside the lexicon
+    std::filesystem::create_directories(writable + "/Tables");
+    std::filesystem::copy_file(repoRoot + "/ChiaKey-Source/DataTables/bpmf-punctuations.cin",
+                               writable + "/Tables/bpmf-punctuations.cin");
     ChiaKey::RuntimePaths paths;
     paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
     paths.writablePath = writable;
@@ -805,11 +809,13 @@ int RunTraditionalPunctuationWidthSmoke(const std::string& repoRoot,
     if (int r = show(width("FullWidth"), "", c.key, c.shifted, false, &full)) return r;
     if (int r = show(width("HalfWidth"), "", c.key, c.shifted, false, &half)) return r;
     if (menu.lead().empty()) return Fail("Traditional typed nothing for " + name);
-    // the list is the default, and what an unknown value falls back to
+    // both lexicons list more than one comma, which KeyKey's table does not
+    if (c.key == '<' && (!menu.panel || menu.candidates.size() < 2))
+      return Fail("the bundled punctuation table hid the lexicon's marks");
+    // typing the first mark is the default, and what an unknown value falls back to
     for (const Shown* same : {&absent, &unknown})
-      if (same->panel != menu.panel || same->candidates != menu.candidates ||
-          same->committed != menu.committed)
-        return Fail("Menu is not what " + name + " shows by default");
+      if (same->panel || same->committed != lexicon.committed)
+        return Fail("Lexicon is not what " + name + " does by default");
     // the other styles type one mark at once
     for (const Shown* typed : {&lexicon, &full, &half})
       if (typed->panel) return Fail("a typing style still listed " + name);

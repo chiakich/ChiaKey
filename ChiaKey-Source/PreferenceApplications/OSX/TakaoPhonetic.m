@@ -10,7 +10,7 @@ file for terms.
 #import "TakaoHelper.h"
 #import "TakaoKeyboardLayoutPopUpButton.h"
 
-// the popup's item tags index this list; Menu, the list 傳統注音 always showed, is the default
+// the popup's item tags index this list; Lexicon is the default
 static NSArray *TraditionalPunctuationWidthValues(void) {
   return @[ @"Lexicon", @"Menu", @"FullWidth", @"HalfWidth" ];
 }
@@ -46,7 +46,7 @@ static NSArray *TraditionalPunctuationWidthValues(void) {
   NSUInteger width = [TraditionalPunctuationWidthValues()
       indexOfObject:[_phoneticDictionary valueForKey:@"PunctuationWidth"]];
   [_punctuationWidthPopUpButton
-      selectItemWithTag:width == NSNotFound ? 1 : (NSInteger)width];
+      selectItemWithTag:width == NSNotFound ? 0 : (NSInteger)width];
 }
 
 - (void)awakeFromNib {
