@@ -51,6 +51,11 @@ file for terms.
   [_backtickPunctuationPrefixCheckBox
       setIntValue:[backtickPunctuationPrefix isEqualToString:@"true"] ? 1 : 0];
 
+  [_toneKeyReplacesPreviousToneCheckBox
+      setIntValue:![[_phoneticDictionary
+                       valueForKey:@"ToneKeyReplacesPreviousTone"]
+                       isEqualToString:@"false"]];
+
   NSString *learningPaused =
       [_phoneticDictionary valueForKey:@"LearningPaused"];
   // the checkbox shows learning on, the plist keeps the pause flag
@@ -89,6 +94,7 @@ file for terms.
   [_phoneticDictionary setValue:@"false"
                          forKey:@"ShiftKeyAlwaysCommitUppercaseCharacters"];
   [_phoneticDictionary setValue:@"false" forKey:@"BacktickPunctuationPrefix"];
+  [_phoneticDictionary setValue:@"true" forKey:@"ToneKeyReplacesPreviousTone"];
   [_phoneticDictionary setValue:@"false" forKey:@"LearningPaused"];
   [_phoneticDictionary setValue:@"false"
                          forKey:@"CandidateCursorAtEndOfTargetBlock"];
@@ -143,6 +149,11 @@ file for terms.
   [_phoneticDictionary
       setValue:[_backtickPunctuationPrefixCheckBox intValue] ? @"true" : @"false"
         forKey:@"BacktickPunctuationPrefix"];
+
+  [_phoneticDictionary
+      setValue:[_toneKeyReplacesPreviousToneCheckBox intValue] ? @"true"
+                                                                : @"false"
+        forKey:@"ToneKeyReplacesPreviousTone"];
 
   [_phoneticDictionary
       setValue:[_smartLearningCheckBox intValue] ? @"false" : @"true"

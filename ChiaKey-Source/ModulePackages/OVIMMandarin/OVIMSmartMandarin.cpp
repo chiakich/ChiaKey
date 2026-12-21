@@ -303,6 +303,43 @@ bool OVIMSmartMandarinContext::addUserUnigram(
   return true;
 }
 
+// A tone key with nothing typed yet re-tones the syllable before the cursor,
+// so a wrong tone needs no Backspace; false leaves the key to start a reading.
+bool OVIMSmartMandarinContext::retonePreviousSyllable(
+    char keyCode, StringFilter* filter, OVLoaderService* loaderService) {
+  if (!m_module->m_cfgToneKeyReplacesPreviousTone || !m_BPMFReading.isEmpty() ||
+      m_cursor <= m_manjusri.cursorLeftBound())
+    return false;
+
+  BopomofoReadingBuffer probe(m_BPMFReading);
+  probe.combineKey(keyCode);
+  if (!probe.hasToneMarkerOnly()) return false;
+
+  const string previous = m_manjusri.queryBlockAt(m_cursor - 1);
+  // readings are two-character blocks; punctuation and passthru are longer
+  if (previous.size() != 2) return false;
+  const BPMF syllable = BPMF::FromAbsoluteOrderString(previous);
+  if (!syllable.hasConsonant() && !syllable.hasMiddleVowel() &&
+      !syllable.hasVowel())
+    return false;
+
+  const BPMF retoned(
+      (syllable.consonantComponent() | syllable.middleVowelComponent() |
+       syllable.vowelComponent()) |
+      probe.syllable().toneMarkerComponent());
+  const string qstring = retoned.absoluteOrderString();
+  if (retoned == syllable) return true;
+  if (!m_module->m_LM->isInDictionary(qstring, true, filter)) {
+    loaderService->beep();
+    return true;
+  }
+
+  m_manjusri.deleteAt(m_cursor - 1, filter);
+  if (!m_manjusri.insertAt(m_cursor - 1, qstring, filter))
+    m_manjusri.insertAt(m_cursor - 1, previous, filter);
+  return true;
+}
+
 bool OVIMSmartMandarinContext::handleQuickUserUnigramKey(
     const OVKey* key, OVTextBuffer* composingText,
     OVLoaderService* loaderService) {
@@ -526,6 +563,9 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
     } else {
       loaderService->beep();
     }
+  } else if (isReadingKey && retonePreviousSyllable(key->keyCode(), &filter,
+                                                    loaderService)) {
+    m_markMode = false;
   } else if (isReadingKey) {
     // composing can commit the head of the buffer and leave the mark past its end
     m_markMode = false;
@@ -1807,6 +1847,10 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
       moduleConfig->hasKey("BacktickPunctuationPrefix") &&
       moduleConfig->isKeyTrue("BacktickPunctuationPrefix");
 
+  m_cfgToneKeyReplacesPreviousTone =
+      !moduleConfig->hasKey("ToneKeyReplacesPreviousTone") ||
+      moduleConfig->isKeyTrue("ToneKeyReplacesPreviousTone");
+
   m_cfgLearningPaused = moduleConfig->hasKey("LearningPaused") &&
                         moduleConfig->isKeyTrue("LearningPaused");
   m_LM->setLearningPaused(m_cfgLearningPaused);
@@ -1851,6 +1895,8 @@ void OVIMSmartMandarin::saveConfig(OVKeyValueMap* moduleConfig,
                                 m_cfgShiftKeyAlwaysCommitUppercaseCharacters);
   moduleConfig->setKeyBoolValue("BacktickPunctuationPrefix",
                                 m_cfgBacktickPunctuationPrefix);
+  moduleConfig->setKeyBoolValue("ToneKeyReplacesPreviousTone",
+                                m_cfgToneKeyReplacesPreviousTone);
   moduleConfig->setKeyBoolValue("LearningPaused", m_cfgLearningPaused);
 #if CHIAKEY_TYPING_LOGS
   moduleConfig->setKeyBoolValue("TypingRepairLog", m_cfgTypingRepairLog);
