@@ -532,14 +532,24 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
   NSUInteger i, c = [screens count];
 
   if ([screens count] > 1) {
+    // x alone matches the wrong screen when screens are stacked; a point on
+    // a shared edge goes to the screen above or right, one outside every
+    // screen to the nearest
+    CGFloat nearest = CGFLOAT_MAX;
     for (i = 0; i < c; i++) {
       NSScreen *screen = [screens objectAtIndex:i];
       NSRect screenFrame = [screen frame];
-
-      if (newPosition.x >= NSMinX(screenFrame) &&
-          newPosition.x <= NSMaxX(screenFrame)) {
+      CGFloat dx = MAX(MAX(NSMinX(screenFrame) - newPosition.x, 0),
+                       newPosition.x - NSMaxX(screenFrame));
+      CGFloat dy = MAX(MAX(NSMinY(screenFrame) - newPosition.y, 0),
+                       newPosition.y - NSMaxY(screenFrame));
+      CGFloat distance = dx * dx + dy * dy;
+      if (newPosition.x < NSMaxX(screenFrame) &&
+          newPosition.y < NSMaxY(screenFrame))
+        distance -= 1;
+      if (distance < nearest) {
+        nearest = distance;
         frame = [screen visibleFrame];
-        break;
       }
     }
   }
