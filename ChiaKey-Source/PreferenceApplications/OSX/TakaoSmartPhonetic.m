@@ -10,6 +10,11 @@ file for terms.
 #import "TakaoHelper.h"
 #import "TakaoKeyboardLayoutPopUpButton.h"
 
+// the popup's item tags index this list
+static NSArray *PunctuationWidthValues(void) {
+  return @[ @"Lexicon", @"FullWidth", @"HalfWidth", @"Remembered" ];
+}
+
 @implementation TakaoSmartPhonetic
 
 - (void)dealloc {
@@ -55,6 +60,10 @@ file for terms.
       setIntValue:![[_phoneticDictionary
                        valueForKey:@"ToneKeyReplacesPreviousTone"]
                        isEqualToString:@"false"]];
+  NSUInteger width = [PunctuationWidthValues()
+      indexOfObject:[_phoneticDictionary valueForKey:@"PunctuationWidth"]];
+  [_punctuationWidthPopUpButton
+      selectItemWithTag:width == NSNotFound ? 0 : (NSInteger)width];
 
   NSString *learningPaused =
       [_phoneticDictionary valueForKey:@"LearningPaused"];
@@ -95,6 +104,7 @@ file for terms.
                          forKey:@"ShiftKeyAlwaysCommitUppercaseCharacters"];
   [_phoneticDictionary setValue:@"false" forKey:@"BacktickPunctuationPrefix"];
   [_phoneticDictionary setValue:@"true" forKey:@"ToneKeyReplacesPreviousTone"];
+  [_phoneticDictionary setValue:@"Lexicon" forKey:@"PunctuationWidth"];
   [_phoneticDictionary setValue:@"false" forKey:@"LearningPaused"];
   [_phoneticDictionary setValue:@"false"
                          forKey:@"CandidateCursorAtEndOfTargetBlock"];
@@ -149,6 +159,11 @@ file for terms.
   [_phoneticDictionary
       setValue:[_backtickPunctuationPrefixCheckBox intValue] ? @"true" : @"false"
         forKey:@"BacktickPunctuationPrefix"];
+
+  NSInteger width = [[_punctuationWidthPopUpButton selectedItem] tag];
+  if (width >= 0 && width < (NSInteger)[PunctuationWidthValues() count])
+    [_phoneticDictionary setValue:PunctuationWidthValues()[width]
+                           forKey:@"PunctuationWidth"];
 
   [_phoneticDictionary
       setValue:[_toneKeyReplacesPreviousToneCheckBox intValue] ? @"true"

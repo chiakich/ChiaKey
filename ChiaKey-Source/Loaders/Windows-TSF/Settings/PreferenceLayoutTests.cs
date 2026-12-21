@@ -3,6 +3,7 @@ using System.Collections;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 // Inspect the real controls without showing windows or saving user preferences.
@@ -10,6 +11,48 @@ using System.Windows.Forms;
 internal static class PreferenceLayoutTests
 {
     private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+    // one notch down; a plain list shows whether this session's combo boxes react to the wheel at all
+    private static void CheckWheel(ComboBox box)
+    {
+        const int WM_MOUSEWHEEL = 0x020A;
+        IntPtr down = new IntPtr(-120 << 16);
+        using (ComboBox plain = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList })
+        {
+            plain.Items.AddRange(new object[] { "a", "b", "c" });
+            plain.SelectedIndex = 0;
+            SendMessage(plain.Handle, WM_MOUSEWHEEL, down, IntPtr.Zero);
+            if (plain.SelectedIndex == 0)
+            {
+                Console.WriteLine("Wheel check skipped: combo boxes ignore the wheel here");
+                return;
+            }
+        }
+        box.SelectedIndex = 0;
+        SendMessage(box.Handle, WM_MOUSEWHEEL, down, IntPtr.Zero);
+        if (box.SelectedIndex != 0) throw new Exception("The wheel changed a closed settings list");
+    }
+
+    private static void CheckWheel(NumericUpDown spin)
+    {
+        const int WM_MOUSEWHEEL = 0x020A;
+        IntPtr down = new IntPtr(-120 << 16);
+        using (NumericUpDown plain = new NumericUpDown { Minimum = 1, Maximum = 10, Value = 5 })
+        {
+            SendMessage(plain.Handle, WM_MOUSEWHEEL, down, IntPtr.Zero);
+            if (plain.Value == 5)
+            {
+                Console.WriteLine("Wheel check skipped: spin boxes ignore the wheel here");
+                return;
+            }
+        }
+        decimal before = spin.Value;
+        SendMessage(spin.Handle, WM_MOUSEWHEEL, down, IntPtr.Zero);
+        if (spin.Value != before) throw new Exception("The wheel changed a settings spin box");
+    }
 
     private static int Check(Control parent)
     {
@@ -78,6 +121,9 @@ internal static class PreferenceLayoutTests
                     if (wildcard.MaxLength != 1 || wildcard.TextAlign != HorizontalAlignment.Center)
                         throw new Exception("Wildcard input must retain its single-character constraint");
                 }
+                // before the layout loop below disposes the pages holding them
+                CheckWheel((ComboBox)type.GetField("reverseLookup", Fields).GetValue(form));
+                CheckWheel((NumericUpDown)type.GetField("bufferSize", Fields).GetValue(form));
                 IList panes = (IList)type.GetField("panes", Fields).GetValue(form);
                 int count = 0;
                 for (int i = 0; i < panes.Count; i++)

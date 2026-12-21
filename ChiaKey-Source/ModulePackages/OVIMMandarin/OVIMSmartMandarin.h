@@ -42,6 +42,7 @@
 #include "Mandarin.h"
 #include "Manjusri.h"
 #include "OVAFAssociatedPhrase.h"
+#include "OVIMMandarinKeyUtils.h"
 
 // The typing logs keep what is typed, so only macOS dev-install builds
 // (CHIAKEY_DEV_LOGGING) compile them; release binaries carry none of the code.
@@ -73,6 +74,13 @@ struct PhraseCompletion {
   string suffix;
 };
 
+enum PunctuationWidth {
+  kPunctuationWidthLexicon,
+  kPunctuationWidthFull,
+  kPunctuationWidthHalf,
+  kPunctuationWidthRemembered
+};
+
 class ManjusriComposer {
  public:
   // we don't own lm
@@ -102,6 +110,57 @@ class ManjusriComposer {
           m_pendingStartText);
     m_pendingStartEnd = 0;
     return m_graph.insertQueryBlockAndBuild(qstring, index, filter);
+  }
+
+  void setPunctuationWidth(PunctuationWidth width) {
+    m_punctuationWidth = width;
+  }
+
+  // Decided before inserting: swapping blocks afterwards drops picks next to it.
+  string insertPunctuationAt(size_t index, const string& qstring,
+                             char keyCharacter, StringFilter* filter) {
+    string text;
+    vector<string> texts;
+    if (m_punctuationWidth != kPunctuationWidthLexicon) {
+      const UnigramVector unigrams = m_LM->findUnigrams(qstring, true, filter);
+      for (UnigramVector::const_iterator iter = unigrams.begin();
+           iter != unigrams.end(); ++iter)
+        texts.push_back((*iter).current);
+    }
+    if (!texts.empty()) {
+      if (m_punctuationWidth == kPunctuationWidthRemembered) {
+        text = m_LM->fetchCachedOverrideSelection(qstring);
+        if (find(texts.begin(), texts.end(), text) == texts.end() ||
+            OVIMMandarinPunctuationWidthBase(text) !=
+                OVIMMandarinPunctuationWidthBase(texts[0]))
+          text.clear();
+      } else {
+        text = OVIMMandarinPunctuationInWidth(
+            texts, keyCharacter, m_punctuationWidth == kPunctuationWidthFull);
+      }
+      if (text == texts[0]) text.clear();
+    }
+
+    if (!text.empty() && find(texts.begin(), texts.end(), text) == texts.end()) {
+      const string passthru = string("_passthru_") + text + " ";
+      if (insertAt(index, passthru, filter)) return passthru;
+      text.clear();
+    }
+
+    if (!insertAt(index, qstring, filter)) return string();
+    if (text.empty()) return qstring;
+
+    CandidateVector candidates = m_graph.candidatesAtIndex(index, false);
+    for (CandidateVector::const_iterator iter = candidates.begin();
+         iter != candidates.end(); ++iter) {
+      const Node& node = *((*iter).second);
+      if (node.location().first == index && node.location().second == 1 &&
+          node.queryString() == qstring) {
+        m_graph.pinNodeText(node, text);
+        break;
+      }
+    }
+    return qstring;
   }
 
   void deleteAt(size_t index, StringFilter* filter = 0) {
@@ -413,6 +472,9 @@ class ManjusriComposer {
 
     m_graph.overrideNodeCandidate(node /*.location() */, candi.first.first,
                                   shouldCacheSelection);
+    if (m_punctuationWidth == kPunctuationWidthRemembered &&
+        shouldLearnFromSelection)
+      rememberPunctuationWidth(node, candi.first.first);
 
     for (size_t i = 0; i < left.size(); i++)
       m_graph.pinNodeText(*(left[i].first), left[i].second);
@@ -534,6 +596,22 @@ class ManjusriComposer {
   }
 
  protected:
+  // Only width switches are kept: an arrow picked on _ must not become what _ types.
+  void rememberPunctuationWidth(const Node& node, const string& text) {
+    if (!OVWildcard::Match(node.queryString(), "_punctuation_*")) return;
+
+    const vector<string> texts = node.candidates();
+    if (texts.empty()) return;
+    const char base = OVIMMandarinPunctuationWidthBase(texts[0]);
+    if (!base || OVIMMandarinPunctuationWidthBase(text) != base) return;
+
+    if (text == texts[0])
+      m_LM->removeCachedSelection(node.queryString());
+    else
+      m_LM->cacheOverrideSelection(node.queryString(), text);
+  }
+
+  PunctuationWidth m_punctuationWidth = kPunctuationWidthLexicon;
   Graph m_graph;
   // a sentence-start pick made at the end of the input, waiting for the
   // reading that follows it; 0 when there is none
@@ -693,6 +771,7 @@ class OVIMSmartMandarin : public OVInputMethod {
   bool m_cfgShiftKeyAlwaysCommitUppercaseCharacters;
   bool m_cfgBacktickPunctuationPrefix = false;
   bool m_cfgToneKeyReplacesPreviousTone = true;
+  PunctuationWidth m_cfgPunctuationWidth = kPunctuationWidthLexicon;
   bool m_cfgLearningPaused = false;
 #if CHIAKEY_TYPING_LOGS
   bool m_cfgTypingRepairLog = false;

@@ -120,6 +120,12 @@ namespace ChiaKey.Settings
             new Choice("aoeuidht", "aoeuidht"),
             new Choice("aoeu;qjk", "aoeu;qjk"),
         };
+        private static readonly Choice[] PunctuationWidths = {
+            new Choice("Lexicon", Ui.Text("中文標點全形、符號半形")),
+            new Choice("FullWidth", Ui.Text("全部使用全形標點")),
+            new Choice("HalfWidth", Ui.Text("全部使用半形標點")),
+            new Choice("Remembered", Ui.Text("記住每個符號選過的寬度")),
+        };
         private static readonly Choice[] HighlightColors = {
             new Choice("Purple", Ui.Text("紫色")),
             new Choice("Green", Ui.Text("綠色")),
@@ -218,6 +224,7 @@ namespace ChiaKey.Settings
         private CheckBox shiftUppercase;
         private CheckBox backtickPunctuation;
         private CheckBox toneReplacesPrevious;
+        private ComboBox punctuationWidth;
         private CheckBox smartLearning;
         private ComboBox traditionalLayout;
         private ComboBox highlightColor;
@@ -454,6 +461,7 @@ namespace ChiaKey.Settings
         {
             ComboBox box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             box.Items.AddRange(choices);
+            PreferenceLayout.ScrollPageInsteadOf(box);
             box.SelectedIndexChanged += delegate { Changed(); };
             PreferenceLayout.Row(parent, PreferenceLayout.Label(Ui.Text(label)), box);
             return box;
@@ -542,7 +550,9 @@ namespace ChiaKey.Settings
             GroupBox smart = Group(pane, "好打注音");
             smartLayout = Combo(smart, "鍵盤配置：", Layouts);
             selectionKeys = Combo(smart, "選字鍵設定：", SelectionKeys);
+            punctuationWidth = Combo(smart, "標點符號樣式：", PunctuationWidths);
             bufferSize = new NumericUpDown { Minimum = 10, Maximum = 20, Width = 72 };
+            PreferenceLayout.ScrollPageInsteadOf(bufferSize);
             bufferSize.ValueChanged += delegate { Changed(); };
             PreferenceLayout.Row(smart, PreferenceLayout.Label(Ui.Text("輸入緩衝區：")),
                 PreferenceLayout.Inline(bufferSize, PreferenceLayout.Label(Ui.Text("字（最多 20 字）"))));
@@ -624,6 +634,7 @@ namespace ChiaKey.Settings
             tableSettings = Group(pane, "選取字表的設定");
             tableSettings.Enabled = false;
             tableMaximumLength = new NumericUpDown { Minimum = 1, Maximum = 128, Width = 72 };
+            PreferenceLayout.ScrollPageInsteadOf(tableMaximumLength);
             tableMaximumLength.ValueChanged += delegate { Changed(); };
             PreferenceLayout.Row(tableSettings, PreferenceLayout.Label(Ui.Text("字根組合最大長度：")),
                 PreferenceLayout.Inline(tableMaximumLength));
@@ -1065,6 +1076,10 @@ namespace ChiaKey.Settings
                 smartMandarin.GetBool("ShiftKeyAlwaysCommitUppercaseCharacters", false);
             backtickPunctuation.Checked = smartMandarin.GetBool("BacktickPunctuationPrefix", false);
             toneReplacesPrevious.Checked = smartMandarin.GetBool("ToneKeyReplacesPreviousTone", true);
+            // the engine matches these exactly and reads anything else as Lexicon
+            string width = smartMandarin.GetString("PunctuationWidth", "Lexicon");
+            if (!Array.Exists(PunctuationWidths, c => c.Value == width)) width = "Lexicon";
+            Select(punctuationWidth, PunctuationWidths, width);
             smartLearning.Checked = !smartMandarin.GetBool("LearningPaused", false);
             smartAllCharacters.Checked = AllowsAllCharacters(smartMandarin);
 
@@ -1154,6 +1169,7 @@ namespace ChiaKey.Settings
             smartMandarin.SetBool("ShiftKeyAlwaysCommitUppercaseCharacters", shiftUppercase.Checked);
             smartMandarin.SetBool("BacktickPunctuationPrefix", backtickPunctuation.Checked);
             smartMandarin.SetBool("ToneKeyReplacesPreviousTone", toneReplacesPrevious.Checked);
+            smartMandarin.SetString("PunctuationWidth", Selected(punctuationWidth));
             smartMandarin.SetBool("LearningPaused", !smartLearning.Checked);
             SetAllCharacters(smartMandarin, smartAllCharacters.Checked);
 

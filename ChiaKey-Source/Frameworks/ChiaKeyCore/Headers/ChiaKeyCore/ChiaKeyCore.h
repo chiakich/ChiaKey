@@ -71,6 +71,8 @@ struct EngineConfig {
   bool backtickPunctuationPrefix = false;
   // a tone key with nothing typed re-tones the syllable before the cursor
   bool toneKeyReplacesPreviousTone = true;
+  // Lexicon, FullWidth, HalfWidth or Remembered
+  std::string punctuationWidth = "Lexicon";
   // picks stop teaching Smart Mandarin; what it already learned still applies
   bool learningPaused = false;
   std::size_t composingTextBufferSize = 20;

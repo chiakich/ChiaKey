@@ -191,6 +191,14 @@ Total: {2:N0}</en>
     <en>Full-width punctuation</en>
   </string>
   <string>
+    <source>中文標點全形、符號半形</source>
+    <en>Full-width Chinese, half-width symbols</en>
+  </string>
+  <string>
+    <source>記住每個符號選過的寬度</source>
+    <en>Remember the width picked for each mark</en>
+  </string>
+  <string>
     <source>全部使用全形標點</source>
     <en>Use full-width punctuation</en>
   </string>

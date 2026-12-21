@@ -181,6 +181,7 @@ namespace ChiaKey.Settings
                 ComboBox box = new ComboBox();
                 box.DropDownStyle = ComboBoxStyle.DropDownList;
                 box.Bounds = new Rectangle(0, 34, 80, 24);
+                PreferenceLayout.ScrollPageInsteadOf(box);
                 foreach (string syllable in PhraseStore.Readings(store, characters[index]))
                     box.Items.Add(syllable);
                 string mine = index < current.Length ? current[index] : "";

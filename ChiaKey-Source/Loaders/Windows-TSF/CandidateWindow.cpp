@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "GdiText.h"
 #include "FrontendBehavior.h"
@@ -114,6 +116,77 @@ void DrawTextIn(HDC dc, HFONT font, COLORREF color, const std::wstring& text, RE
     SelectObject(dc, old);
 }
 
+int CALLBACK NoteFontFound(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM found) {
+    *reinterpret_cast<bool*>(found) = true;
+    return 0;
+}
+
+bool FontInstalled(const wchar_t* face) {
+    LOGFONTW query{};
+    query.lfCharSet = DEFAULT_CHARSET;
+    wcsncpy_s(query.lfFaceName, face, _TRUNCATE);
+    bool found = false;
+    HDC dc = GetDC(nullptr);
+    EnumFontFamiliesExW(dc, &query, NoteFontFound, reinterpret_cast<LPARAM>(&found), 0);
+    ReleaseDC(nullptr, dc);
+    return found;
+}
+
+// JhengHei has no Ext-B glyphs and links to no font that has them
+const wchar_t* ExtensionFontFace() {
+    static const wchar_t* face = [] {
+        for (const wchar_t* candidate : {L"MingLiU-ExtB", L"SimSun-ExtB"})
+            if (FontInstalled(candidate)) return candidate;
+        return static_cast<const wchar_t*>(nullptr);
+    }();
+    return face;
+}
+
+// Plane 2 only: emoji and Plane 3 keep the fallback that already draws them
+bool IsPlaneTwoLead(wchar_t c) { return c >= 0xD840 && c <= 0xD87F; }
+
+// runs that alternate between Plane 2 characters and everything else
+std::vector<std::pair<std::wstring, bool>> PlaneRuns(const std::wstring& text) {
+    std::vector<std::pair<std::wstring, bool>> runs;
+    for (size_t index = 0; index < text.size(); ++index) {
+        const bool planeTwo = IsPlaneTwoLead(text[index]) && index + 1 < text.size() &&
+                              text[index + 1] >= 0xDC00 && text[index + 1] <= 0xDFFF;
+        if (runs.empty() || runs.back().second != planeTwo) runs.push_back({{}, planeTwo});
+        runs.back().first += text[index];
+        if (planeTwo) runs.back().first += text[++index];
+    }
+    return runs;
+}
+
+bool HasSupplementary(const std::wstring& text) {
+    return std::any_of(text.begin(), text.end(), IsPlaneTwoLead);
+}
+
+int CandidateTextWidth(HDC dc, HFONT font, HFONT extension, const std::wstring& text) {
+    if (!extension || !HasSupplementary(text)) return TextWidth(dc, font, text);
+    int width = 0;
+    for (const auto& run : PlaneRuns(text))
+        width += TextWidth(dc, run.second ? extension : font, run.first);
+    return width;
+}
+
+void DrawCandidateText(HDC dc, HFONT font, HFONT extension, COLORREF color,
+                       const std::wstring& text, RECT rect, UINT format) {
+    if (!extension || !HasSupplementary(text)) {
+        DrawTextIn(dc, font, color, text, rect, format);
+        return;
+    }
+    // every caller draws candidates left-aligned
+    LONG left = rect.left;
+    for (const auto& run : PlaneRuns(text)) {
+        if (left >= rect.right) break;
+        RECT runRect{left, rect.top, rect.right, rect.bottom};
+        DrawTextIn(dc, run.second ? extension : font, color, run.first, runRect,
+                   DT_LEFT | (format & DT_END_ELLIPSIS));
+        left += TextWidth(dc, run.second ? extension : font, run.first);
+    }
+}
+
 }  // namespace
 
 CandidateWindow::~CandidateWindow() {
@@ -157,7 +230,7 @@ void CandidateWindow::ensureWindow(HWND owner) {
 }
 
 void CandidateWindow::releaseFonts() {
-    for (HFONT* font : {&candidateFont_, &keyFont_, &indicatorFont_, &hintFont_}) {
+    for (HFONT* font : {&candidateFont_, &extensionFont_, &keyFont_, &indicatorFont_, &hintFont_}) {
         if (*font) DeleteObject(*font);
         *font = nullptr;
     }
@@ -169,6 +242,8 @@ void CandidateWindow::updateFonts(UINT dpi) {
     dpi_ = dpi;
     fontPoints_ = candidateFontSize_;
     candidateFont_ = MakeFont(L"Microsoft JhengHei", fontPoints_, FW_BOLD, dpi);
+    if (const wchar_t* face = ExtensionFontFace())
+        extensionFont_ = MakeFont(face, fontPoints_, FW_BOLD, dpi);
     // the key numbers are as large as the candidates; the page indicator follows at two thirds
     keyFont_ = MakeFont(L"Arial", fontPoints_, FW_BOLD, dpi);
     indicatorFont_ = MakeFont(L"Arial", std::max(9, fontPoints_ * 2 / 3), FW_BOLD, dpi);
@@ -208,7 +283,8 @@ SIZE CandidateWindow::measure() {
         int left = scale(kMessagePadding);
         const int top = scale(22);
         for (const auto& candidate : candidates_) {
-            const int width = TextWidth(dc, candidateFont_, candidate.text) + scale(20);
+            const int width =
+                CandidateTextWidth(dc, candidateFont_, extensionFont_, candidate.text) + scale(20);
             rectIndexes_.push_back(firstIndex_ + candidateRects_.size());
             candidateRects_.push_back({left, top, left + width, top + rowHeight_});
             left += width;
@@ -222,7 +298,7 @@ SIZE CandidateWindow::measure() {
         int left = scale(kBorderWidth + 2);
         for (const auto& candidate : candidates_) {
             const int width = keyWidth_ + scale(kHorizontalKeyGap + kHorizontalCellPadding * 2) +
-                              TextWidth(dc, candidateFont_, candidate.text);
+                              CandidateTextWidth(dc, candidateFont_, extensionFont_, candidate.text);
             rectIndexes_.push_back(firstIndex_ + candidateRects_.size());
             candidateRects_.push_back({left, top, left + width, top + rowHeight_});
             left += width;
@@ -241,7 +317,8 @@ SIZE CandidateWindow::measure() {
             const size_t columnEnd = std::min(last, columnStart + candidatesPerPage_);
             int width = 0;
             for (size_t index = columnStart; index < columnEnd; ++index)
-                width = std::max(width, TextWidth(dc, candidateFont_, allCandidates_[index]) +
+                width = std::max(width, CandidateTextWidth(dc, candidateFont_, extensionFont_,
+                                                           allCandidates_[index]) +
                                             textLeft() + scale(6));
             // the right-aligned page indicator ends under the last column, and when that column
             // is the current page the down arrow is under it too
@@ -260,8 +337,9 @@ SIZE CandidateWindow::measure() {
     } else {
         int width = scale(kMinimumWidth);
         for (const EngineCandidate& candidate : candidates_) {
-            width = std::max(width, TextWidth(dc, candidateFont_, candidate.text) + textLeft() +
-                                        scale(kTextRightPadding));
+            width = std::max(width, CandidateTextWidth(dc, candidateFont_, extensionFont_,
+                                                       candidate.text) +
+                                        textLeft() + scale(kTextRightPadding));
         }
         width = std::max(width, TextWidth(dc, indicatorFont_, pageIndicator()) + textLeft());
         size.cx = width;
@@ -465,8 +543,9 @@ void CandidateWindow::paintCandidates(HDC dc, const RECT& client) {
             const bool highlighted = index == highlightedIndex_;
             if (highlighted) FillGradient(dc, rect, palette_.highlight, palette_.highlightEnd);
             InflateRect(&rect, -scale(10), 0);
-            DrawTextIn(dc, candidateFont_, highlighted ? kHighlightForegroundColor : palette_.foreground,
-                       candidates_[index].text, rect, DT_LEFT);
+            DrawCandidateText(dc, candidateFont_, extensionFont_,
+                              highlighted ? kHighlightForegroundColor : palette_.foreground,
+                              candidates_[index].text, rect, DT_LEFT);
         }
         return;
     }
@@ -479,9 +558,9 @@ void CandidateWindow::paintCandidates(HDC dc, const RECT& client) {
             paintKey(dc, keyLeft, cell.top, candidates_[index].selectionKey, highlighted);
             const RECT textRect{keyLeft + keyWidth_ + scale(kHorizontalKeyGap), cell.top,
                                 cell.right, cell.bottom};
-            DrawTextIn(dc, candidateFont_,
-                       highlighted ? kHighlightForegroundColor : palette_.foreground,
-                       candidates_[index].text, textRect, DT_LEFT);
+            DrawCandidateText(dc, candidateFont_, extensionFont_,
+                              highlighted ? kHighlightForegroundColor : palette_.foreground,
+                              candidates_[index].text, textRect, DT_LEFT);
         }
         const LONG indicatorLeft = candidateRects_.empty() ? 0 : candidateRects_.back().right;
         const LONG rowTop = candidateRects_.empty() ? 0 : candidateRects_.back().top;
@@ -504,9 +583,9 @@ void CandidateWindow::paintCandidates(HDC dc, const RECT& client) {
         paintKey(dc, scale(kKeyLeft), rowTop, candidates_[index].selectionKey, highlighted);
 
         const RECT textRect{textLeft(), rowTop, client.right, rowTop + rowHeight_};
-        DrawTextIn(dc, candidateFont_,
-                   highlighted ? kHighlightForegroundColor : palette_.foreground,
-                   candidates_[index].text, textRect, DT_LEFT);
+        DrawCandidateText(dc, candidateFont_, extensionFont_,
+                          highlighted ? kHighlightForegroundColor : palette_.foreground,
+                          candidates_[index].text, textRect, DT_LEFT);
     }
 
     paintIndicator(dc, client, top + static_cast<int>(candidatesPerPage_) * rowHeight_,
@@ -554,10 +633,10 @@ void CandidateWindow::paintExpanded(HDC dc, const RECT& client) {
             paintKey(dc, cell.left + scale(kKeyLeft), cell.top, candidates_[row].selectionKey,
                      highlighted);
         const RECT textRect{cell.left + textLeft(), cell.top, cell.right, cell.bottom};
-        DrawTextIn(dc, candidateFont_,
-                   highlighted ? kHighlightForegroundColor
-                               : active ? palette_.foreground : chrome_.indicator,
-                   allCandidates_[rectIndexes_[rect]], textRect, DT_LEFT | DT_END_ELLIPSIS);
+        DrawCandidateText(dc, candidateFont_, extensionFont_,
+                          highlighted ? kHighlightForegroundColor
+                                      : active ? palette_.foreground : chrome_.indicator,
+                          allCandidates_[rectIndexes_[rect]], textRect, DT_LEFT | DT_END_ELLIPSIS);
     }
     if (hasMorePages() && !candidateRects_.empty()) {
         const int size = scale(kArrowSize);

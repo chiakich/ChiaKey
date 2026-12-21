@@ -53,6 +53,8 @@ private:
 
     HWND window_ = nullptr;
     HFONT candidateFont_ = nullptr;
+    // Ext-B candidates, when a font with those glyphs is installed
+    HFONT extensionFont_ = nullptr;
     HFONT keyFont_ = nullptr;
     HFONT indicatorFont_ = nullptr;
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
