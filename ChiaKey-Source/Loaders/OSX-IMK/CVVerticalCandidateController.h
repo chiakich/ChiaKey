@@ -69,6 +69,8 @@ using namespace OpenVanilla;
   PVVerticalCandidatePanel *_panel;
   float _width;
   float _fontHeight;
+  // where the composition asked for the panel; page turns reuse it
+  NSPoint _cursorPoint;
 
   BOOL _allowClick;
   BOOL _sending;
