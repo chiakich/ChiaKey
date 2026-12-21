@@ -246,6 +246,10 @@ file for terms.
                        valueForKey:@"ResetTemporaryEnglishOnApplicationSwitch"]
                        isEqualToString:@"false"]];
 
+  [_shiftSpaceTogglesFullWidthCheckBox
+      setIntValue:![[_takaoDictionary valueForKey:@"ShiftSpaceTogglesFullWidth"]
+                       isEqualToString:@"false"]];
+
   [_expandableCandidatePanelCheckBox
       setIntValue:![[_takaoDictionary valueForKey:@"ExpandableCandidatePanel"]
                        isEqualToString:@"false"]];
@@ -350,6 +354,7 @@ file for terms.
   [_takaoDictionary setValue:@"true" forKey:@"ShiftTogglesTemporaryEnglish"];
   [_takaoDictionary setValue:@"true"
                       forKey:@"ResetTemporaryEnglishOnApplicationSwitch"];
+  [_takaoDictionary setValue:@"true" forKey:@"ShiftSpaceTogglesFullWidth"];
   [_takaoDictionary setValue:@"true" forKey:@"ExpandableCandidatePanel"];
   [_takaoDictionary setValue:@"18" forKey:@"CandidateTextFontHeight"];
 
@@ -409,6 +414,11 @@ file for terms.
       setValue:([_resetTemporaryEnglishOnApplicationSwitchCheckBox intValue]
                     ? @"true" : @"false")
         forKey:@"ResetTemporaryEnglishOnApplicationSwitch"];
+
+  [_takaoDictionary
+      setValue:([_shiftSpaceTogglesFullWidthCheckBox intValue] ? @"true"
+                                                               : @"false")
+        forKey:@"ShiftSpaceTogglesFullWidth"];
 
   [_takaoDictionary
       setValue:([_expandableCandidatePanelCheckBox intValue] ? @"true"
