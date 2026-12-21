@@ -126,6 +126,11 @@ namespace ChiaKey.Settings
             new Choice("HalfWidth", Ui.Text("全部使用半形標點")),
             new Choice("Remembered", Ui.Text("記住每個符號選過的寬度")),
         };
+        // Menu, the list 傳統注音 always showed, is the default
+        private static readonly Choice[] TraditionalPunctuationWidths = {
+            PunctuationWidths[0], new Choice("Menu", Ui.Text("跳出選單")),
+            PunctuationWidths[1], PunctuationWidths[2],
+        };
         private static readonly Choice[] HighlightColors = {
             new Choice("Purple", Ui.Text("紫色")),
             new Choice("Green", Ui.Text("綠色")),
@@ -226,6 +231,7 @@ namespace ChiaKey.Settings
         private CheckBox backtickPunctuation;
         private CheckBox toneReplacesPrevious;
         private ComboBox punctuationWidth;
+        private ComboBox traditionalPunctuationWidth;
         private CheckBox smartLearning;
         private ComboBox traditionalLayout;
         private ComboBox highlightColor;
@@ -567,6 +573,7 @@ namespace ChiaKey.Settings
             smartAllCharacters = Check(smart, AllCharacters);
             GroupBox traditional = Group(pane, "傳統注音");
             traditionalLayout = Combo(traditional, "鍵盤配置：", Layouts);
+            traditionalPunctuationWidth = Combo(traditional, "標點符號樣式：", TraditionalPunctuationWidths);
             traditionalAllCharacters = Check(traditional, AllCharacters);
             traditionalExtensionB = Check(traditional, "顯示擴充 B 區罕用字（其他程式也要有字型才看得到）");
             // the option only adds to the full character set
@@ -1093,6 +1100,10 @@ namespace ChiaKey.Settings
                    CanonicalLayout(traditionalMandarin.GetString("KeyboardLayout", "Standard")));
             traditionalAllCharacters.Checked = AllowsAllCharacters(traditionalMandarin);
             traditionalExtensionB.Checked = traditionalMandarin.GetBool("ShowExtensionBCharacters", false);
+            string traditionalWidth = traditionalMandarin.GetString("PunctuationWidth", "Menu");
+            if (!Array.Exists(TraditionalPunctuationWidths, c => c.Value == traditionalWidth))
+                traditionalWidth = "Menu";
+            Select(traditionalPunctuationWidth, TraditionalPunctuationWidths, traditionalWidth);
             traditionalExtensionB.Enabled = traditionalAllCharacters.Checked;
             associatedPhraseSpace.Checked = associatedPhrase.GetBool("SpaceInsertsSpace", false);
 
@@ -1184,6 +1195,7 @@ namespace ChiaKey.Settings
             traditionalMandarin.SetString("KeyboardLayout", Selected(traditionalLayout));
             SetAllCharacters(traditionalMandarin, traditionalAllCharacters.Checked);
             traditionalMandarin.SetBool("ShowExtensionBCharacters", traditionalExtensionB.Checked);
+            traditionalMandarin.SetString("PunctuationWidth", Selected(traditionalPunctuationWidth));
             associatedPhrase.SetBool("SpaceInsertsSpace", associatedPhraseSpace.Checked);
 
             cangjie.SetBool("ShouldCommitAtMaximumRadicalLength", cangjieCommitAtMaximum.Checked);

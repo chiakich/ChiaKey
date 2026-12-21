@@ -203,6 +203,10 @@ Total: {2:N0}</en>
     <en>Remember the width picked for each mark</en>
   </string>
   <string>
+    <source>跳出選單</source>
+    <en>Show a list to pick from</en>
+  </string>
+  <string>
     <source>全部使用全形標點</source>
     <en>Use full-width punctuation</en>
   </string>

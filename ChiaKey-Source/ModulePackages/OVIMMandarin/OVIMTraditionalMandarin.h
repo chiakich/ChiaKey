@@ -81,7 +81,8 @@ class OVIMTraditionalMandarinContext : public OVEventHandlingContext {
                                OVTextBuffer* readingText,
                                OVTextBuffer* composingText,
                                OVCandidateService* candidateService,
-                               OVLoaderService* loaderService);
+                               OVLoaderService* loaderService,
+                               bool punctuationKey = false);
   virtual bool handleBackspace(OVTextBuffer* readingText,
                                OVTextBuffer* composingText,
                                OVCandidateService* candidateService,
@@ -131,6 +132,9 @@ class OVIMTraditionalMandarin : public OVInputMethod {
   string m_cfgCandidateSelectionKeys;
   string m_cfgUseCharactersSupportedByEncoding;
   bool m_cfgShowExtensionBCharacters;
+  // Lexicon, FullWidth or HalfWidth types a key's mark at once; anything else,
+  // Menu by default, lists the key's marks as before
+  string m_cfgPunctuationWidth;
 };
 };  // namespace OpenVanilla
 

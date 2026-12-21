@@ -729,6 +729,115 @@ int RunBacktickPrefixSmoke(const std::string& repoRoot,
   return 0;
 }
 
+// Traditional Mandarin lists a key's punctuation by default (Menu); the other
+// styles type one mark at once.
+int RunTraditionalPunctuationWidthSmoke(const std::string& repoRoot,
+                                        const std::string& writableDir,
+                                        const std::string& lexiconDatabasePath) {
+  struct Shown {
+    bool panel = false;
+    std::vector<std::string> candidates;
+    std::string committed;
+    // what Enter would give: the panel's first item, or what was typed
+    std::string lead() const {
+      return panel ? (candidates.empty() ? std::string() : candidates.front())
+                   : committed;
+    }
+  };
+  int runs = 0;
+  const auto show = [&](const std::string& keys, const std::string& typed,
+                        char key, bool shifted, bool ctrl, Shown* shown) {
+    const std::string writable = writableDir + "/tw-width" + std::to_string(runs++);
+    std::filesystem::create_directories(writable + "/Preferences");
+    std::ofstream(writable + "/Preferences/TraditionalMandarin.plist")
+        << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>"
+        << keys << "</dict></plist>\n";
+    ChiaKey::RuntimePaths paths;
+    paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+    paths.writablePath = writable;
+    paths.lexiconDatabasePath = lexiconDatabasePath;
+    std::string error;
+    auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+    if (!engine) return Fail("traditional width engine: " + error);
+    engine->runtime()->setPrimaryInputMethod(
+        ChiaKey::Runtime::TraditionalMandarinIdentifier());
+    engine->reset();
+    std::string committed;
+    for (char c : typed) {
+      engine->handleAsciiKey(c);
+      committed += engine->snapshot().committedText;
+    }
+    ChiaKey::KeyModifiers modifiers;
+    modifiers.shift = shifted;
+    modifiers.ctrl = ctrl;
+    engine->handleAsciiKey(key, modifiers);
+    const ChiaKey::EngineState state = engine->snapshot();
+    shown->panel = state.candidateState.visible;
+    shown->candidates = state.candidateState.candidates;
+    shown->committed = committed + state.committedText;
+    engine->runtime()->setPrimaryInputMethod(
+        ChiaKey::Runtime::SmartMandarinIdentifier());
+    return 0;
+  };
+  const auto width = [](const char* value) {
+    return std::string("<key>PunctuationWidth</key><string>") + value + "</string>";
+  };
+
+  struct Case {
+    char key;
+    bool shifted;
+    const char* full;  // null: the lexicon's own lead
+    const char* half;
+  };
+  // [ has no half-width 「, so HalfWidth types the key itself
+  const Case cases[] = {
+      {'<', true, "，", ","}, {'>', true, "。", "."}, {'?', true, "？", "?"},
+      {'!', true, "！", "!"}, {'#', true, "＃", "#"}, {':', true, "：", ":"},
+      {'[', false, nullptr, "["},
+  };
+  for (const Case& c : cases) {
+    Shown absent, menu, unknown, lexicon, full, half;
+    const std::string name(1, c.key);
+    if (int r = show("", "", c.key, c.shifted, false, &absent)) return r;
+    if (int r = show(width("Menu"), "", c.key, c.shifted, false, &menu)) return r;
+    if (int r = show(width("Remembered"), "", c.key, c.shifted, false, &unknown)) return r;
+    if (int r = show(width("Lexicon"), "", c.key, c.shifted, false, &lexicon)) return r;
+    if (int r = show(width("FullWidth"), "", c.key, c.shifted, false, &full)) return r;
+    if (int r = show(width("HalfWidth"), "", c.key, c.shifted, false, &half)) return r;
+    if (menu.lead().empty()) return Fail("Traditional typed nothing for " + name);
+    // the list is the default, and what an unknown value falls back to
+    for (const Shown* same : {&absent, &unknown})
+      if (same->panel != menu.panel || same->candidates != menu.candidates ||
+          same->committed != menu.committed)
+        return Fail("Menu is not what " + name + " shows by default");
+    // the other styles type one mark at once
+    for (const Shown* typed : {&lexicon, &full, &half})
+      if (typed->panel) return Fail("a typing style still listed " + name);
+    if (lexicon.committed != menu.lead())
+      return Fail("Lexicon " + name + " typed " + lexicon.committed);
+    if (full.committed != (c.full ? std::string(c.full) : menu.lead()))
+      return Fail("FullWidth " + name + " typed " + full.committed);
+    if (half.committed != c.half)
+      return Fail("HalfWidth " + name + " typed " + half.committed);
+  }
+
+  // punctuation typed while a character list is open goes through the same
+  // style; Shift+< and Shift+> turn that list's pages instead
+  Shown afterReading;
+  if (int r = show(width("HalfWidth"), "u4", '!', true, false, &afterReading)) return r;
+  if (afterReading.panel || afterReading.committed.size() < 2 ||
+      afterReading.committed.back() != '!')
+    return Fail("HalfWidth did not type ! after a character list");
+
+  // Ctrl+0's symbol list is not a key's punctuation
+  Shown list, halfList;
+  if (int r = show("", "", '0', false, true, &list)) return r;
+  if (int r = show(width("HalfWidth"), "", '0', false, true, &halfList)) return r;
+  if (!list.panel || list.candidates != halfList.candidates)
+    return Fail("the width option changed the Ctrl+0 symbol list");
+  return 0;
+}
+
 int RunPunctuationWidthSmoke(const std::string& repoRoot,
                               const std::string& writableDir,
                               const std::string& lexiconDatabasePath) {
@@ -2990,6 +3099,9 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result =
           RunPunctuationWidthSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result = RunTraditionalPunctuationWidthSmoke(repoRoot, writableDir,
+                                                       lexiconDatabasePath))
     return result;
   if (int result = RunCppSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;

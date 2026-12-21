@@ -10,6 +10,11 @@ file for terms.
 #import "TakaoHelper.h"
 #import "TakaoKeyboardLayoutPopUpButton.h"
 
+// the popup's item tags index this list; Menu, the list 傳統注音 always showed, is the default
+static NSArray *TraditionalPunctuationWidthValues(void) {
+  return @[ @"Lexicon", @"Menu", @"FullWidth", @"HalfWidth" ];
+}
+
 @implementation TakaoPhonetic
 
 - (void)dealloc {
@@ -37,6 +42,11 @@ file for terms.
   // the option only adds to the full character set
   [_extensionBCheckBox
       setEnabled:[_useCharactersSupportedByEncodingCheckBox intValue] != 0];
+
+  NSUInteger width = [TraditionalPunctuationWidthValues()
+      indexOfObject:[_phoneticDictionary valueForKey:@"PunctuationWidth"]];
+  [_punctuationWidthPopUpButton
+      selectItemWithTag:width == NSNotFound ? 1 : (NSInteger)width];
 }
 
 - (void)awakeFromNib {
@@ -105,6 +115,11 @@ file for terms.
         forKey:@"ShowExtensionBCharacters"];
   [_extensionBCheckBox
       setEnabled:[_useCharactersSupportedByEncodingCheckBox intValue] != 0];
+
+  NSInteger width = [[_punctuationWidthPopUpButton selectedItem] tag];
+  if (width >= 0 && width < (NSInteger)[TraditionalPunctuationWidthValues() count])
+    [_phoneticDictionary setValue:TraditionalPunctuationWidthValues()[width]
+                           forKey:@"PunctuationWidth"];
 }
 - (IBAction)writePreference:(id)sender {
   [self updateDictionary];
