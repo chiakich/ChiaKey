@@ -460,6 +460,7 @@ namespace ChiaKey.Settings
         {
             ComboBox box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             box.Items.AddRange(choices);
+            PreferenceLayout.ScrollPageInsteadOf(box);
             box.SelectedIndexChanged += delegate { Changed(); };
             PreferenceLayout.Row(parent, PreferenceLayout.Label(Ui.Text(label)), box);
             return box;
@@ -550,6 +551,7 @@ namespace ChiaKey.Settings
             selectionKeys = Combo(smart, "選字鍵設定：", SelectionKeys);
             punctuationWidth = Combo(smart, "標點符號樣式：", PunctuationWidths);
             bufferSize = new NumericUpDown { Minimum = 10, Maximum = 20, Width = 72 };
+            PreferenceLayout.ScrollPageInsteadOf(bufferSize);
             bufferSize.ValueChanged += delegate { Changed(); };
             PreferenceLayout.Row(smart, PreferenceLayout.Label(Ui.Text("輸入緩衝區：")),
                 PreferenceLayout.Inline(bufferSize, PreferenceLayout.Label(Ui.Text("字（最多 20 字）"))));
@@ -630,6 +632,7 @@ namespace ChiaKey.Settings
             tableSettings = Group(pane, "選取字表的設定");
             tableSettings.Enabled = false;
             tableMaximumLength = new NumericUpDown { Minimum = 1, Maximum = 128, Width = 72 };
+            PreferenceLayout.ScrollPageInsteadOf(tableMaximumLength);
             tableMaximumLength.ValueChanged += delegate { Changed(); };
             PreferenceLayout.Row(tableSettings, PreferenceLayout.Label(Ui.Text("字根組合最大長度：")),
                 PreferenceLayout.Inline(tableMaximumLength));

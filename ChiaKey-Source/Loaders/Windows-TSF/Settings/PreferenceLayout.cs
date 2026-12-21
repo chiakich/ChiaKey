@@ -216,6 +216,27 @@ namespace ChiaKey.Settings
             control.ResumeLayout(false);
         }
 
+        // A closed list or a spin box must not take the wheel: scrolling past one silently changed settings.
+        internal static void ScrollPageInsteadOf(Control control)
+        {
+            control.MouseWheel += delegate(object sender, MouseEventArgs e)
+            {
+                HandledMouseEventArgs handled = e as HandledMouseEventArgs;
+                ComboBox list = control as ComboBox;
+                if (handled == null || (list != null && list.DroppedDown)) return;
+                handled.Handled = true;
+                for (Control parent = control.Parent; parent != null; parent = parent.Parent)
+                {
+                    ScrollableControl page = parent as ScrollableControl;
+                    if (page == null || !page.AutoScroll || !page.VerticalScroll.Visible) continue;
+                    // the same distance the page itself scrolls when the cursor is over blank space
+                    int y = -page.AutoScrollPosition.Y - e.Delta;
+                    page.AutoScrollPosition = new Point(-page.AutoScrollPosition.X, Math.Max(0, y));
+                    return;
+                }
+            };
+        }
+
         internal static Label Label(string text)
         {
             return new Label { Text = text, AutoSize = true };

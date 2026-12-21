@@ -350,7 +350,7 @@ void TestSettings(const std::string& writableDir) {
     std::unique_ptr<EngineSession> session = EngineSession::Create();
     const FrontendSettings frontend = CurrentFrontendSettings();
     Check(frontend.highlightColor == "Green", "a changed Windows.plist is reread");
-    Check(frontend.uiLanguage == "en" && ReadEngineConfig(preferences, {}).locale == "en",
+    Check(frontend.uiLanguage == "en" && ReadEngineConfig(preferences).locale == "en",
           "new runtimes use the selected UI locale, including module notifications");
     Check(!frontend.toggleWithControlBackslash, "boolean settings are read");
     Check(frontend.textColor == "White", "missing keys keep their defaults");
@@ -378,14 +378,14 @@ void TestSettings(const std::string& writableDir) {
           "output toggle preserves other frontend preferences");
     Check(SetSimplifiedOutput(false) && !ReadFrontendSettings(preferences).simplifiedOutput,
           "menu toggle restores traditional output and saves it");
-    Check(!frontend.horizontalCandidatePanel && !ReadEngineConfig(preferences, {}).horizontalCandidatePanel,
+    Check(!frontend.horizontalCandidatePanel && !ReadEngineConfig(preferences).horizontalCandidatePanel,
           "candidate lists stay vertical by default");
     // a folder of its own, so later tests keep the vertical list
     const std::string horizontal = writableDir + "\\HorizontalPreferences";
     CreateDirectoryA(horizontal.c_str(), nullptr);
     WritePlist(horizontal + "\\Windows.plist", Entry("OneDimensionalCandidatePanelStyle", "Horizontal"));
     Check(ReadFrontendSettings(horizontal).horizontalCandidatePanel &&
-              ReadEngineConfig(horizontal, {}).horizontalCandidatePanel,
+              ReadEngineConfig(horizontal).horizontalCandidatePanel,
           "the Mac loader's horizontal panel style is read");
 
     Type(*session, "su3cl3");
@@ -419,9 +419,9 @@ void TestSettings(const std::string& writableDir) {
           "a plist restored with an older timestamp still applies");
     session->reset();
 
-    const ChiaKey::EngineConfig config = ReadEngineConfig(preferences, ChiaKey::EngineConfig());
+    const ChiaKey::EngineConfig config = ReadEngineConfig(preferences);
     Check(config.keyboardLayout == "Standard" && config.showCandidateListWithSpace,
-          "a missing key falls back to the config passed in");
+          "a missing key falls back to the default");
     Check(!config.backtickPunctuationPrefix, "the ` punctuation prefix defaults off");
     Check(!config.learningPaused, "learning is on by default");
     Check(config.punctuationWidth == "Lexicon", "punctuation keeps the lexicon's width by default");
@@ -429,11 +429,11 @@ void TestSettings(const std::string& writableDir) {
     WritePlist(preferences + "\\SmartMandarin.plist",
                Entry("KeyboardLayout", "Standard") + Entry("BacktickPunctuationPrefix", "true") +
                    Entry("LearningPaused", "true") + Entry("PunctuationWidth", "HalfWidth"));
-    Check(ReadEngineConfig(preferences, {}).punctuationWidth == "HalfWidth",
+    Check(ReadEngineConfig(preferences).punctuationWidth == "HalfWidth",
           "the punctuation width is read");
-    Check(ReadEngineConfig(preferences, {}).backtickPunctuationPrefix,
+    Check(ReadEngineConfig(preferences).backtickPunctuationPrefix,
           "the ` punctuation prefix is read");
-    Check(ReadEngineConfig(preferences, {}).learningPaused, "the learning pause is read");
+    Check(ReadEngineConfig(preferences).learningPaused, "the learning pause is read");
     session = EngineSession::Create();
     EngineResult backtick = session->handleKey(Key(VK_OEM_3));
     Check(backtick.handled && backtick.committedText.empty(), "` waits for the next key");
@@ -448,13 +448,29 @@ void TestSettings(const std::string& writableDir) {
           "half-width punctuation types Shift+, as a plain comma");
     session->reset();
 
-    ChiaKey::EngineConfig paused;
-    paused.learningPaused = true;
+    // the running runtime has the prefix on; dropping the key must turn it off
     WritePlist(preferences + "\\SmartMandarin.plist", Entry("KeyboardLayout", "Standard"));
-    Check(!ReadEngineConfig(preferences, paused).learningPaused,
-          "a plist without the key turns a paused runtime's learning back on");
-    Check(!ReadEngineConfig(writableDir + "\\no-such-folder", paused).learningPaused,
-          "so does a missing plist");
+    session = EngineSession::Create();
+    Check(session != nullptr, "a session to retype ` in");
+    session->handleKey(Key(VK_OEM_3));
+    Check(session->handleKey(Key(VK_OEM_1, true)).committedText != L"：",
+          "a plist without the key turns the ` prefix back off without a restart");
+    session->reset();
+    const ChiaKey::EngineConfig defaults;
+    const ChiaKey::EngineConfig missing = ReadEngineConfig(writableDir + "\\no-such-folder");
+    Check(missing.keyboardLayout == defaults.keyboardLayout &&
+              missing.candidateSelectionKeys == defaults.candidateSelectionKeys &&
+              missing.candidateCursorAtEndOfTargetBlock ==
+                  defaults.candidateCursorAtEndOfTargetBlock &&
+              missing.showCandidateListWithSpace == defaults.showCandidateListWithSpace &&
+              missing.clearComposingTextWithEsc == defaults.clearComposingTextWithEsc &&
+              missing.shiftKeyAlwaysCommitUppercaseCharacters ==
+                  defaults.shiftKeyAlwaysCommitUppercaseCharacters &&
+              missing.backtickPunctuationPrefix == defaults.backtickPunctuationPrefix &&
+              missing.punctuationWidth == defaults.punctuationWidth &&
+              !missing.learningPaused &&
+              missing.composingTextBufferSize == defaults.composingTextBufferSize,
+          "a missing plist reads every engine setting as its default");
     TestLearningPauseFollowsPlist(preferences);
     WritePlist(preferences + "\\SmartMandarin.plist", Entry("KeyboardLayout", "Standard"));
 }
