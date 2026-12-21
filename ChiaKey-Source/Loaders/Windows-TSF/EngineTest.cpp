@@ -425,12 +425,16 @@ void TestSettings(const std::string& writableDir) {
     Check(!config.backtickPunctuationPrefix, "the ` punctuation prefix defaults off");
     Check(!config.learningPaused, "learning is on by default");
     Check(config.punctuationWidth == "Lexicon", "punctuation keeps the lexicon's width by default");
+    Check(config.toneKeyReplacesPreviousTone, "a lone tone key re-tones by default");
 
     WritePlist(preferences + "\\SmartMandarin.plist",
                Entry("KeyboardLayout", "Standard") + Entry("BacktickPunctuationPrefix", "true") +
-                   Entry("LearningPaused", "true") + Entry("PunctuationWidth", "HalfWidth"));
+                   Entry("LearningPaused", "true") + Entry("PunctuationWidth", "HalfWidth") +
+                   Entry("ToneKeyReplacesPreviousTone", "false"));
     Check(ReadEngineConfig(preferences).punctuationWidth == "HalfWidth",
           "the punctuation width is read");
+    Check(!ReadEngineConfig(preferences).toneKeyReplacesPreviousTone,
+          "the tone key option is read");
     Check(ReadEngineConfig(preferences).backtickPunctuationPrefix,
           "the ` punctuation prefix is read");
     Check(ReadEngineConfig(preferences).learningPaused, "the learning pause is read");
@@ -468,6 +472,7 @@ void TestSettings(const std::string& writableDir) {
                   defaults.shiftKeyAlwaysCommitUppercaseCharacters &&
               missing.backtickPunctuationPrefix == defaults.backtickPunctuationPrefix &&
               missing.punctuationWidth == defaults.punctuationWidth &&
+              missing.toneKeyReplacesPreviousTone == defaults.toneKeyReplacesPreviousTone &&
               !missing.learningPaused &&
               missing.composingTextBufferSize == defaults.composingTextBufferSize,
           "a missing plist reads every engine setting as its default");

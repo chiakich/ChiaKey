@@ -401,6 +401,10 @@ Version </en>
     <en>` then a punctuation key types it full-width</en>
   </string>
   <string>
+    <source>按聲調鍵修改前一字聲調</source>
+    <en>Tone keys fix the last tone</en>
+  </string>
+  <string>
     <source>智慧學習</source>
     <en>Smart learning</en>
   </string>

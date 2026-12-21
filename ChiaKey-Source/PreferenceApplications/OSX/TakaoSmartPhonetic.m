@@ -56,6 +56,10 @@ static NSArray *PunctuationWidthValues(void) {
   [_backtickPunctuationPrefixCheckBox
       setIntValue:[backtickPunctuationPrefix isEqualToString:@"true"] ? 1 : 0];
 
+  [_toneKeyReplacesPreviousToneCheckBox
+      setIntValue:![[_phoneticDictionary
+                       valueForKey:@"ToneKeyReplacesPreviousTone"]
+                       isEqualToString:@"false"]];
   NSUInteger width = [PunctuationWidthValues()
       indexOfObject:[_phoneticDictionary valueForKey:@"PunctuationWidth"]];
   [_punctuationWidthPopUpButton
@@ -99,6 +103,7 @@ static NSArray *PunctuationWidthValues(void) {
   [_phoneticDictionary setValue:@"false"
                          forKey:@"ShiftKeyAlwaysCommitUppercaseCharacters"];
   [_phoneticDictionary setValue:@"false" forKey:@"BacktickPunctuationPrefix"];
+  [_phoneticDictionary setValue:@"true" forKey:@"ToneKeyReplacesPreviousTone"];
   [_phoneticDictionary setValue:@"Lexicon" forKey:@"PunctuationWidth"];
   [_phoneticDictionary setValue:@"false" forKey:@"LearningPaused"];
   [_phoneticDictionary setValue:@"false"
@@ -159,6 +164,11 @@ static NSArray *PunctuationWidthValues(void) {
   if (width >= 0 && width < (NSInteger)[PunctuationWidthValues() count])
     [_phoneticDictionary setValue:PunctuationWidthValues()[width]
                            forKey:@"PunctuationWidth"];
+
+  [_phoneticDictionary
+      setValue:[_toneKeyReplacesPreviousToneCheckBox intValue] ? @"true"
+                                                                : @"false"
+        forKey:@"ToneKeyReplacesPreviousTone"];
 
   [_phoneticDictionary
       setValue:[_smartLearningCheckBox intValue] ? @"false" : @"true"

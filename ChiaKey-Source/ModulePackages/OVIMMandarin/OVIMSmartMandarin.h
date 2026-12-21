@@ -173,6 +173,19 @@ class ManjusriComposer {
     m_graph.removeQueryBlockAndBuild(index - 1, filter);
   }
 
+  bool hasForcedBreakAt(size_t index) const {
+    return m_graph.hasForcedBreakAt(index);
+  }
+
+  void restoreForcedBreakAt(size_t index) {
+    m_graph.restoreForcedBreakAt(index);
+  }
+
+  string queryBlockAt(size_t index) const {
+    const StringVector blocks = m_graph.queryBlocks();
+    return index < blocks.size() ? blocks[index] : string();
+  }
+
   bool toggleForcedBreakAt(size_t index, StringFilter* filter = 0) {
     m_pendingStartEnd = 0;
     return m_graph.toggleForcedBreakAt(index, filter);
@@ -665,6 +678,8 @@ class OVIMSmartMandarinContext : public OVEventHandlingContext {
 
  protected:
   const BopomofoKeyboardLayout* currentKeyboardLayout();
+  bool retonePreviousSyllable(char keyCode, StringFilter* filter,
+                              OVLoaderService* loaderService);
   bool addUserUnigram(size_t from, size_t to, OVTextBuffer* composingText,
                       OVLoaderService* loaderService);
   bool handleQuickUserUnigramKey(const OVKey* key, OVTextBuffer* composingText,
@@ -755,6 +770,7 @@ class OVIMSmartMandarin : public OVInputMethod {
   bool m_cfgCandidateCursorAtEndOfTargetBlock;
   bool m_cfgShiftKeyAlwaysCommitUppercaseCharacters;
   bool m_cfgBacktickPunctuationPrefix = false;
+  bool m_cfgToneKeyReplacesPreviousTone = true;
   PunctuationWidth m_cfgPunctuationWidth = kPunctuationWidthLexicon;
   bool m_cfgLearningPaused = false;
 #if CHIAKEY_TYPING_LOGS

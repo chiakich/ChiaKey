@@ -26,6 +26,7 @@ file for terms.
   IBOutlet id _showCandidateListWithSpaceCheckBox;
   IBOutlet id _shiftKeyAlwaysCommitUppercaseCharactersCheckBox;
   IBOutlet id _backtickPunctuationPrefixCheckBox;
+  IBOutlet id _toneKeyReplacesPreviousToneCheckBox;
   IBOutlet id _punctuationWidthPopUpButton;
   IBOutlet id _smartLearningCheckBox;
   IBOutlet id _candidateCursorAtEndOfTargetBlockMatrix;

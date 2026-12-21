@@ -223,6 +223,7 @@ namespace ChiaKey.Settings
         private CheckBox cursorAtEnd;
         private CheckBox shiftUppercase;
         private CheckBox backtickPunctuation;
+        private CheckBox toneReplacesPrevious;
         private ComboBox punctuationWidth;
         private CheckBox smartLearning;
         private ComboBox traditionalLayout;
@@ -560,6 +561,7 @@ namespace ChiaKey.Settings
             cursorAtEnd = Check(smart, "選字時游標放在詞尾");
             shiftUppercase = Check(smart, "按住 Shift 時輸入大寫英文");
             backtickPunctuation = Check(smart, "先按 ` 再按標點鍵輸入全形標點");
+            toneReplacesPrevious = Check(smart, "按聲調鍵修改前一字聲調");
             smartLearning = Check(smart, "智慧學習");
             smartAllCharacters = Check(smart, AllCharacters);
             GroupBox traditional = Group(pane, "傳統注音");
@@ -1073,6 +1075,7 @@ namespace ChiaKey.Settings
             shiftUppercase.Checked =
                 smartMandarin.GetBool("ShiftKeyAlwaysCommitUppercaseCharacters", false);
             backtickPunctuation.Checked = smartMandarin.GetBool("BacktickPunctuationPrefix", false);
+            toneReplacesPrevious.Checked = smartMandarin.GetBool("ToneKeyReplacesPreviousTone", true);
             // the engine matches these exactly and reads anything else as Lexicon
             string width = smartMandarin.GetString("PunctuationWidth", "Lexicon");
             if (!Array.Exists(PunctuationWidths, c => c.Value == width)) width = "Lexicon";
@@ -1165,6 +1168,7 @@ namespace ChiaKey.Settings
             smartMandarin.SetBool("CandidateCursorAtEndOfTargetBlock", cursorAtEnd.Checked);
             smartMandarin.SetBool("ShiftKeyAlwaysCommitUppercaseCharacters", shiftUppercase.Checked);
             smartMandarin.SetBool("BacktickPunctuationPrefix", backtickPunctuation.Checked);
+            smartMandarin.SetBool("ToneKeyReplacesPreviousTone", toneReplacesPrevious.Checked);
             smartMandarin.SetString("PunctuationWidth", Selected(punctuationWidth));
             smartMandarin.SetBool("LearningPaused", !smartLearning.Checked);
             SetAllCharacters(smartMandarin, smartAllCharacters.Checked);

@@ -476,6 +476,74 @@ int RunAssociatedPhraseSpaceSmoke(const std::string& repoRoot,
   return 0;
 }
 
+int RunToneReplaceSmoke(const std::string& repoRoot,
+                        const std::string& writableDir,
+                        const std::string& lexiconDatabasePath) {
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = writableDir;
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  std::string error;
+  auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+  if (!engine) return Fail("tone replace engine: " + error);
+  engine->runtime()->setPrimaryInputMethod(ChiaKey::Runtime::SmartMandarinIdentifier());
+  engine->runtime()->setAssociatedPhrasesEnabled(false);
+
+  const auto type = [&](const std::string& keys) {
+    engine->reset();
+    for (char key : keys) engine->handleAsciiKey(key);
+    return engine->snapshot();
+  };
+  const std::string huo2 = type("cji6").composingText;
+  const std::string huo3 = type("cji3").composingText;
+  if (huo2.empty() || huo2 == huo3) return Fail("ㄏㄨㄛˊ and ㄏㄨㄛˇ should differ");
+
+  ChiaKey::EngineState state = type("cji63");
+  if (state.composingText != huo3 || !state.readingText.empty())
+    return Fail("ˇ after ㄏㄨㄛˊ should re-tone it, got " + state.composingText);
+  if (type("cji66").composingText != huo2)
+    return Fail("the same tone again should change nothing");
+  // the walker re-runs, so the word around the re-toned syllable can change
+  if (type("su3cl34").composingText != type("su3cl4").composingText)
+    return Fail("re-toning the last syllable of a word should match typing it");
+  const auto press = [&](int code) {
+    ChiaKey::KeyEvent key;
+    key.keyCode = code;
+    engine->handleKey(key);
+  };
+  // a Tab break before the re-toned syllable stays where it was: 天|氣
+  if (type("wu0 fu4").wordSegments.size() != 1)
+    return Fail("ㄊㄧㄢ ㄑㄧˋ should be one word");
+  press(28);
+  press(9);
+  const ChiaKey::EngineState broken = engine->snapshot();
+  if (broken.wordSegments.size() != 2) return Fail("Tab should split 天氣");
+  type("wu0 fu6");
+  press(28);
+  press(9);
+  press(4);
+  engine->handleAsciiKey('4');
+  state = engine->snapshot();
+  if (state.composingText != broken.composingText ||
+      state.wordSegments.size() != broken.wordSegments.size())
+    return Fail("re-toning after a Tab break lost the break");
+
+  type("cji6");
+  ChiaKey::KeyModifiers shift;
+  shift.shift = true;
+  engine->handleAsciiKey('<', shift);
+  engine->handleAsciiKey('3');
+  if (engine->snapshot().composingText.compare(0, huo2.size(), huo2) != 0)
+    return Fail("a tone key after punctuation must not reach past it");
+
+  ChiaKey::EngineConfig config = engine->runtime()->config();
+  config.toneKeyReplacesPreviousTone = false;
+  engine->runtime()->setConfig(config);
+  if (type("cji63").composingText.compare(0, huo2.size(), huo2) != 0)
+    return Fail("with the option off a tone key should leave ㄏㄨㄛˊ alone");
+  return 0;
+}
+
 int RunBacktickPrefixSmoke(const std::string& repoRoot,
                            const std::string& writableDir,
                            const std::string& lexiconDatabasePath) {
@@ -2853,6 +2921,8 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result =
           RunCandidateExpansionSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result = RunToneReplaceSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
   if (int result = RunBacktickPrefixSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;

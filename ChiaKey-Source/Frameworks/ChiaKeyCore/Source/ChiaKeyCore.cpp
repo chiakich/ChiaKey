@@ -137,6 +137,8 @@ void ApplyConfig(const EngineConfig& source, OVKeyValueMap* target) {
                           source.shiftKeyAlwaysCommitUppercaseCharacters);
   target->setKeyBoolValue("BacktickPunctuationPrefix",
                           source.backtickPunctuationPrefix);
+  target->setKeyBoolValue("ToneKeyReplacesPreviousTone",
+                          source.toneKeyReplacesPreviousTone);
   target->setKeyStringValue("PunctuationWidth", source.punctuationWidth);
   target->setKeyBoolValue("LearningPaused", source.learningPaused);
   target->setKeyIntValue("ComposingTextBufferSize",

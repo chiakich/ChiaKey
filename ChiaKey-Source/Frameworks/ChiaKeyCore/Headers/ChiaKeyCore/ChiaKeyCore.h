@@ -69,6 +69,8 @@ struct EngineConfig {
   bool shiftKeyAlwaysCommitUppercaseCharacters = false;
   // ` then a punctuation key types its full-width form, as in MS New Phonetic
   bool backtickPunctuationPrefix = false;
+  // a tone key with nothing typed re-tones the syllable before the cursor
+  bool toneKeyReplacesPreviousTone = true;
   // Lexicon, FullWidth, HalfWidth or Remembered
   std::string punctuationWidth = "Lexicon";
   // picks stop teaching Smart Mandarin; what it already learned still applies
