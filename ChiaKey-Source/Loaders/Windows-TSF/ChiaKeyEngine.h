@@ -194,6 +194,10 @@ public:
     ~EngineSession();
 
     bool ready() const noexcept { return engine_ != nullptr; }
+    // A session whose runtime could not open when it started (its folder briefly locked, say)
+    // has no engine, and every key goes to the app as English while the icon still shows
+    // Chinese. Tries again, at most once a second; whether the session has an engine now.
+    bool reopen();
     bool hasComposition() const;
     bool wantsKey(const KeyEvent& event) const;
     bool wantsShiftRelease() const;
@@ -207,6 +211,7 @@ private:
     explicit EngineSession(std::unique_ptr<ChiaKey::Engine> engine)
         : engine_(std::move(engine)) {}
     std::unique_ptr<ChiaKey::Engine> engine_;
+    unsigned long long nextReopen_ = 0;
 };
 
 }  // namespace ChiaKey::WindowsTsf

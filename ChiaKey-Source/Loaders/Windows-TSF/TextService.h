@@ -138,6 +138,7 @@ private:
     ~TextService();
 
     bool isPotentialKey(const KeyEvent& event) const;
+    void reopenEngine();
     bool isModeToggleKey(const KeyEvent& event) const;
     bool isWidthToggleKey(const KeyEvent& event) const;
     bool isShiftToggleKey(const KeyEvent& event) const;

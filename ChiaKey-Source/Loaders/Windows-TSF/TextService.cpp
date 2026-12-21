@@ -538,7 +538,8 @@ STDMETHODIMP TextService::GetReloadState(DWORD* state) {
 
 STDMETHODIMP TextService::RestoreReloadState(DWORD state) {
     ReloadActivity activity(reloadActivity_);
-    if (!engine_ || !engine_->ready()) return E_FAIL;
+    // a reload that is recovering asks again every few seconds
+    if (!engine_ || !engine_->reopen()) return E_FAIL;
     // follows ActivateEx, which may have started in English; not a switch to announce
     setChineseMode((state & kReloadChinese) != 0, false);
     setFullWidthMode((state & kReloadFullWidth) != 0);
@@ -1226,6 +1227,12 @@ KeyEvent TextService::translateKey(WPARAM wparam, LPARAM lparam) const {
     return event;
 }
 
+// keys and focus bring back an engine the activation could not open; otherwise only switching
+// input methods would
+void TextService::reopenEngine() {
+    if (engine_ && !engine_->ready()) engine_->reopen();
+}
+
 bool TextService::isPotentialKey(const KeyEvent& event) const {
     ReloadActivity activity(reloadActivity_);
     if (CapsLockAlphanumeric(event, CurrentFrontendSettings()) &&
@@ -1340,6 +1347,7 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext* context, WPARAM wparam, LPAR
         return S_OK;
     }
     if (!engine_ || !engine_->hasComposition()) RefreshSettings(true);
+    reopenEngine();
     const KeyEvent event = translateKey(wparam, lparam);
     if (!IsShiftKey(event.virtualKey)) {
         shiftTogglePending_ = false;
@@ -1399,6 +1407,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* context, WPARAM wparam, LPARAM l
     // a host may call this without testing the key first
     if (IsShiftKey(static_cast<UINT>(wparam))) shiftReleaseSeen_ = false;
     if (!keyboardAvailable(context)) return S_OK;
+    reopenEngine();
     KeyEvent event = translateKey(wparam, lparam);
     pressedVirtualKeys_.insert(static_cast<UINT>(wparam));
     if (punctuationKeyboard_.isVisible()) {
@@ -1525,6 +1534,7 @@ STDMETHODIMP TextService::OnPreservedKey(ITfContext* context, REFGUID guid, BOOL
     *eaten = FALSE;
     if (!keyboardAvailable(context)) return S_OK;
     if (!engine_ || !engine_->hasComposition()) RefreshSettings(true);
+    reopenEngine();
     if (guid == kSymbolWindowKeyGuid) {
         if (punctuationKeyboard_.isVisible() && context) {
             KeyEvent event;
@@ -2276,6 +2286,7 @@ STDMETHODIMP TextService::OnPopContext(ITfContext* context) {
 STDMETHODIMP TextService::OnSetThreadFocus() {
     ReloadActivity activity(reloadActivity_);
     RefreshSettings();
+    reopenEngine();
     followSharedInputMode(CurrentFrontendSettings().initialInputMode);
     if (!symbolWindow_.isVisible() && ReadSymbolWindowState().visible) showSymbolWindow();
     return S_OK;

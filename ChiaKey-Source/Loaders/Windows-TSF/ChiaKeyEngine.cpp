@@ -1429,6 +1429,25 @@ std::unique_ptr<EngineSession> EngineSession::Create() {
     }
 }
 
+bool EngineSession::reopen() {
+    if (engine_) return true;
+    const ULONGLONG now = GetTickCount64();
+    if (now < nextReopen_) return false;
+    nextReopen_ = now + 1000;
+    try {
+        // throttled: with no runtime this opens one, as an activation would
+        if (const auto runtime = SharedRuntime(true)) {
+            std::string error;
+            engine_ = runtime->createEngine(&error);
+            if (!engine_) Trace("createEngine (retry) failed: %s", error.c_str());
+        }
+    } catch (...) {
+        Trace("createEngine (retry) threw");
+    }
+    if (engine_) Trace("Engine opened after a failed start");
+    return engine_ != nullptr;
+}
+
 EngineSession::~EngineSession() {
     // the engine saves its learning as it ends, before the runtime may go
     engine_.reset();

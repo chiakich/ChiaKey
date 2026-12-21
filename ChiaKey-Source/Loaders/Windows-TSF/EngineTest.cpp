@@ -1245,6 +1245,34 @@ void TestRuntimeLetGo(const std::string& writable) {
     Check(RuntimeGoneWithin(20000), "once that learning is saved the runtime goes");
 }
 
+// a session that started while its runtime could not open types once it can
+void TestSessionReopens(const std::string& lexicon) {
+    Check(RuntimeGoneWithin(20000), "no runtime is open before the lexicon is held shut");
+    HANDLE held = CreateFileA(lexicon.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    Check(held != INVALID_HANDLE_VALUE, "the lexicon can be held shut");
+    if (held == INVALID_HANDLE_VALUE) return;
+    std::unique_ptr<EngineSession> session = EngineSession::Create();
+    const bool startedWithout = session && !session->ready();
+    const bool stillWithout = session && !session->reopen();
+    CloseHandle(held);
+    Check(startedWithout, "a session started while the runtime cannot open has no engine");
+    Check(stillWithout, "and gets none while the lexicon stays shut");
+    if (!session) return;
+    Check(!session->reopen(), "a second try within the second is not made");
+    Sleep(1100);
+    Check(session->reopen() && session->ready(), "once the lexicon opens the same session gets an engine");
+    if (!session->ready()) return;
+    Type(*session, "su3cl3");
+    // the test before taught this reading another phrase, so any Han composition will do
+    const std::wstring typed = session->handleKey(Key(VK_RIGHT)).compositionText;
+    Check(!typed.empty() && typed.find_first_of(L"su3cl") == std::wstring::npos &&
+              typed.front() >= 0x4E00 && typed.front() <= 0x9FFF,
+          "and the reopened engine types Chinese");
+    session->reset();
+    session.reset();
+    Check(RuntimeGoneWithin(20000), "the reopened runtime is let go like any other");
+}
+
 void TestBundledLexiconFallback(const std::string& writable) {
     namespace fs = std::filesystem;
     const fs::path root = fs::u8path(writable) / "bundled-fallback";
@@ -1333,6 +1361,7 @@ int main(int argc, char* argv[]) {
     TestReverseLookup(paths);
     TestPhraseCompletion();
     TestRuntimeLetGo(argv[2]);
+    TestSessionReopens(paths.lexiconDatabasePath);
     TestLearningSavedWhileActive(argv[2]);
     TestBundledLexiconFallback(argv[2]);
     if (failures) return 1;
