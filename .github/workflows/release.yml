@@ -11,6 +11,7 @@ on:
         default: patch
         options:
           - beta # bump -beta.N (or start beta.1 on current base)
+          - minor-beta # x.(y+1).0-beta.1, the first beta of a new minor version
           - major-beta # (x+1).0.0-beta.1, the first beta of a new major version
           - patch # x.y.(z+1)
           - minor # x.(y+1).0
@@ -140,6 +141,9 @@ jobs:
               suffix="-beta.${beta}"
               prerelease=true
               ;;
+            minor-beta)
+              if [[ -n "${beta}" ]]; then echo "Latest tag ${latest} is a beta; use beta." >&2; exit 1; fi
+              minor=$((minor + 1)); patch=0; suffix="-beta.1"; prerelease=true ;;
             major-beta)
               # a beta series already on its way to the next major continues with plain beta
               if [[ -n "${beta}" ]]; then echo "Latest tag ${latest} is a beta; use beta." >&2; exit 1; fi
