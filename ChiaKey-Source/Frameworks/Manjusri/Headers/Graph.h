@@ -395,6 +395,9 @@ class Graph {
                                 StringFilter* filter = 0);
   bool removeQueryBlockAndBuild(size_t atIndex, StringFilter* filter = 0);
   bool toggleForcedBreakAt(size_t atIndex, StringFilter* filter = 0);
+  bool hasForcedBreakAt(size_t atIndex) const {
+    return m_forcedBreaks.count(atIndex) > 0;
+  }
 
   // this is used to "pop" the head node, be sure you pop the one in the path
   // with highest score

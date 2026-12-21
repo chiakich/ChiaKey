@@ -56,6 +56,8 @@ typedef struct CKC_EngineConfig {
   int backtick_punctuation_prefix;
   /* picks stop teaching Smart Mandarin; learned data still applies */
   int learning_paused;
+  /* a tone key with nothing typed re-tones the syllable before the cursor */
+  int tone_key_replaces_previous_tone;
 } CKC_EngineConfig;
 
 typedef struct CKC_TextRange {

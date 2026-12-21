@@ -334,9 +334,14 @@ bool OVIMSmartMandarinContext::retonePreviousSyllable(
     return true;
   }
 
+  // removing the block drops the break before it; put it back
+  const bool brokeBefore = m_manjusri.hasForcedBreakAt(m_cursor - 1);
   m_manjusri.deleteAt(m_cursor - 1, filter);
   if (!m_manjusri.insertAt(m_cursor - 1, qstring, filter))
     m_manjusri.insertAt(m_cursor - 1, previous, filter);
+  if (brokeBefore) m_manjusri.toggleForcedBreakAt(m_cursor - 1, filter);
+  // the tracker's last syllable is no longer on screen
+  CHIAKEY_TYPING_LOG(m_typingRepairTracker.interrupt();)
   return true;
 }
 

@@ -114,6 +114,10 @@ class ManjusriComposer {
     m_graph.removeQueryBlockAndBuild(index - 1, filter);
   }
 
+  bool hasForcedBreakAt(size_t index) const {
+    return m_graph.hasForcedBreakAt(index);
+  }
+
   string queryBlockAt(size_t index) const {
     const StringVector blocks = m_graph.queryBlocks();
     return index < blocks.size() ? blocks[index] : string();

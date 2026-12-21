@@ -424,10 +424,14 @@ void TestSettings(const std::string& writableDir) {
           "a missing key falls back to the config passed in");
     Check(!config.backtickPunctuationPrefix, "the ` punctuation prefix defaults off");
     Check(!config.learningPaused, "learning is on by default");
+    Check(config.toneKeyReplacesPreviousTone, "a lone tone key re-tones by default");
 
     WritePlist(preferences + "\\SmartMandarin.plist",
                Entry("KeyboardLayout", "Standard") + Entry("BacktickPunctuationPrefix", "true") +
-                   Entry("LearningPaused", "true"));
+                   Entry("LearningPaused", "true") +
+                   Entry("ToneKeyReplacesPreviousTone", "false"));
+    Check(!ReadEngineConfig(preferences, {}).toneKeyReplacesPreviousTone,
+          "the tone key option is read");
     Check(ReadEngineConfig(preferences, {}).backtickPunctuationPrefix,
           "the ` punctuation prefix is read");
     Check(ReadEngineConfig(preferences, {}).learningPaused, "the learning pause is read");
