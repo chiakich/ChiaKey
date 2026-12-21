@@ -33,7 +33,7 @@
 | Ctrl+\\ 切換下一輸入法 | RPCService 呼叫 UseNextInputMethod | 本批修正，依選單順序循環並略過隱藏項目 |
 | 單擊 Shift 切中英 | RPCService Shift 分支與 IgnoreShiftAsAlphanumericModeToggleKey | 已有；本批在 Caps Lock 模式啟用時停用 Shift 切換，保留勾選偏好 |
 | 開啟時的中英模式 | 原版一律從中文開始 | 新增 `InitialInputMode`：中文（預設，同原版）／英文／上次使用；上次使用存在 TSF global compartment，切回其他程式時同步，跨程序與 Win32 宿主仍待實機（#44） |
-| Caps Lock 英文模式 | EnablesCapsLockAsAlphanumericModeToggle、移除大小寫 latch | 本批補上；Caps Lock 開啟時英文小寫、Shift 英文大寫，仍待實機 |
+| Caps Lock 英文模式 | EnablesCapsLockAsAlphanumericModeToggle、移除大小寫 latch | 本批補上；Caps Lock 開啟時英文小寫、Shift 英文大寫，仍待實機。未啟用時 Caps Lock 不影響中文模式，照樣組字，與微軟注音相同（原本會打出大寫英文，工作列卻仍顯示中文） |
 | Ctrl+Space／Shift+Space | 原版 Ctrl+Space 交 Windows，Shift+Space 切全半形 | 現行 TSF 切中英／全半形保持；Windows 系統層行為待實機 |
 | 簡繁切換快捷鍵 | ChineseConverterToggleKey，預設 Ctrl+Alt+S | 本批補上 a-z／無；普通 Ctrl+S 保留給宿主 |
 | 重送最近文字 | RepeatLastCommitTextKey，預設 Ctrl+Alt+G | 本批補上，組字中不重送；保留實際已轉換文字。第三批改為同一登入工作階段的共享記憶體；跨程序測試通過，宿主實測仍待完成 |
