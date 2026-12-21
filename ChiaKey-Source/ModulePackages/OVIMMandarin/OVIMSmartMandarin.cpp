@@ -1007,7 +1007,20 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
             if (!found) {
               loaderService->beep();
             } else {
-              if (m_manjusri.insertAt(m_cursor, punctuation, &filter)) {
+              string inserted;
+              if (prefix == "_punctuation_") {
+                m_manjusri.setPunctuationWidth(m_module->m_cfgPunctuationWidth);
+                // the query ends with the character the key typed
+                inserted = m_manjusri.insertPunctuationAt(
+                    m_cursor, punctuation, punctuation[punctuation.size() - 1],
+                    &filter);
+                // keeps prefix so it stays composing like the lexicon's form
+                if (inserted.size()) punctuation = inserted;
+              } else if (m_manjusri.insertAt(m_cursor, punctuation, &filter)) {
+                inserted = punctuation;
+              }
+
+              if (inserted.size()) {
                 m_cursor++;
 
                 UnigramVector univec =
@@ -1231,6 +1244,7 @@ bool OVIMSmartMandarinContext::candidateSelected(
                               m_cursor - m_manjusri.cursorLeftBound(), index,
                               text);
 #endif
+  m_manjusri.setPunctuationWidth(m_module->m_cfgPunctuationWidth);
   size_t newCursorPosition =
       m_manjusri.chooseCandidate(index, true, !loaderService->secureInputMode());
   composingText->setText(m_manjusri.composedString());
@@ -1807,6 +1821,20 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
       moduleConfig->hasKey("BacktickPunctuationPrefix") &&
       moduleConfig->isKeyTrue("BacktickPunctuationPrefix");
 
+  // a value this build does not know keeps the lexicon's order
+  const string punctuationWidth =
+      moduleConfig->hasKey("PunctuationWidth")
+          ? moduleConfig->stringValueForKey("PunctuationWidth")
+          : string();
+  if (punctuationWidth == "FullWidth")
+    m_cfgPunctuationWidth = kPunctuationWidthFull;
+  else if (punctuationWidth == "HalfWidth")
+    m_cfgPunctuationWidth = kPunctuationWidthHalf;
+  else if (punctuationWidth == "Remembered")
+    m_cfgPunctuationWidth = kPunctuationWidthRemembered;
+  else
+    m_cfgPunctuationWidth = kPunctuationWidthLexicon;
+
   m_cfgLearningPaused = moduleConfig->hasKey("LearningPaused") &&
                         moduleConfig->isKeyTrue("LearningPaused");
   m_LM->setLearningPaused(m_cfgLearningPaused);
@@ -1836,6 +1864,19 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
   m_LM->loadUserCandidateOverrideCache();
 }
 
+static const char* PunctuationWidthName(PunctuationWidth width) {
+  switch (width) {
+    case kPunctuationWidthFull:
+      return "FullWidth";
+    case kPunctuationWidthHalf:
+      return "HalfWidth";
+    case kPunctuationWidthRemembered:
+      return "Remembered";
+    default:
+      return "Lexicon";
+  }
+}
+
 void OVIMSmartMandarin::saveConfig(OVKeyValueMap* moduleConfig,
                                    OVLoaderService* loaderService) {
   moduleConfig->setKeyStringValue("KeyboardLayout", m_cfgKeyboardLayout);
@@ -1852,6 +1893,8 @@ void OVIMSmartMandarin::saveConfig(OVKeyValueMap* moduleConfig,
   moduleConfig->setKeyBoolValue("BacktickPunctuationPrefix",
                                 m_cfgBacktickPunctuationPrefix);
   moduleConfig->setKeyBoolValue("LearningPaused", m_cfgLearningPaused);
+  moduleConfig->setKeyStringValue("PunctuationWidth",
+                                  PunctuationWidthName(m_cfgPunctuationWidth));
 #if CHIAKEY_TYPING_LOGS
   moduleConfig->setKeyBoolValue("TypingRepairLog", m_cfgTypingRepairLog);
   moduleConfig->setKeyBoolValue("TypingSentenceLog", m_cfgTypingSentenceLog);
