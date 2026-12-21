@@ -506,6 +506,28 @@ int RunToneReplaceSmoke(const std::string& repoRoot,
   // the walker re-runs, so the word around the re-toned syllable can change
   if (type("su3cl34").composingText != type("su3cl4").composingText)
     return Fail("re-toning the last syllable of a word should match typing it");
+  const auto press = [&](int code) {
+    ChiaKey::KeyEvent key;
+    key.keyCode = code;
+    engine->handleKey(key);
+  };
+  // a Tab break before the re-toned syllable stays where it was: 天|氣
+  if (type("wu0 fu4").wordSegments.size() != 1)
+    return Fail("ㄊㄧㄢ ㄑㄧˋ should be one word");
+  press(28);
+  press(9);
+  const ChiaKey::EngineState broken = engine->snapshot();
+  if (broken.wordSegments.size() != 2) return Fail("Tab should split 天氣");
+  type("wu0 fu6");
+  press(28);
+  press(9);
+  press(4);
+  engine->handleAsciiKey('4');
+  state = engine->snapshot();
+  if (state.composingText != broken.composingText ||
+      state.wordSegments.size() != broken.wordSegments.size())
+    return Fail("re-toning after a Tab break lost the break");
+
   type("cji6");
   ChiaKey::KeyModifiers shift;
   shift.shift = true;

@@ -818,6 +818,7 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
     config.horizontalCandidatePanel = frontend.horizontalCandidatePanel;
     // absent means on, so a reset or deleted plist does not leave learning paused
     config.learningPaused = false;
+    config.toneKeyReplacesPreviousTone = true;
     const std::string path = OVPathHelper::PathCat(preferencesPath, kSmartMandarinPlist);
     if (!OVPathHelper::PathExists(path)) return config;
     // the map points into the plist's own dictionary, so the plist has to outlive it
@@ -838,7 +839,7 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
     config.backtickPunctuationPrefix =
         BoolValue(map, "BacktickPunctuationPrefix", config.backtickPunctuationPrefix);
     config.toneKeyReplacesPreviousTone =
-        BoolValue(map, "ToneKeyReplacesPreviousTone", true);
+        BoolValue(map, "ToneKeyReplacesPreviousTone", config.toneKeyReplacesPreviousTone);
     config.learningPaused = BoolValue(map, "LearningPaused", false);
     if (map.hasKey("ComposingTextBufferSize")) {
         const int size = map.intValueForKey("ComposingTextBufferSize");
