@@ -1040,8 +1040,8 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
     // Not while composing: saving the loader config rebuilds the contexts and
     // would drop the composition, so there Shift+Space stays a Space.
     if (!completionShiftReleased && !_bridgingToASCIISource &&
-        OVCIsFullWidthToggleEvent(event) && ![self _hasUncommittedText]) {
-      if (![event isARepeat]) [self _toggleFullWidthOutputFilter];
+        OVCIsFullWidthToggleEvent(event) && ![self _hasUncommittedText] &&
+        ([event isARepeat] || [self _toggleFullWidthOutputFilter])) {
       return YES;
     }
 
@@ -1554,16 +1554,20 @@ static NSString *OVCTextForTemporaryEnglishMode(NSEvent *event) {
   [CVNotifyController notify:msg];
 }
 
-- (void)_toggleFullWidthOutputFilter {
+// NO when the filter is unavailable, so the key keeps its ordinary meaning.
+- (BOOL)_toggleFullWidthOutputFilter {
   const string identifier = "OVOFFullWidthCharacter";
   PVLoader *loader = [OpenVanillaLoader sharedLoader];
-  if (loader->isFailedModule(identifier)) return;
-  string name = identifier;
+  if (loader->isFailedModule(identifier)) return NO;
+  // excluded modules are not loaded, so they are missing from this list
+  string name;
   vector<pair<string, string> > pairs = loader->allOutputFilterIdentifiersAndNames();
   for (vector<pair<string, string> >::iterator i = pairs.begin(); i != pairs.end(); ++i)
     if (i->first == identifier) name = i->second;
+  if (name.empty()) return NO;
   loader->toggleOutputFilter(identifier);
   [self _notifyOutputFilter:identifier title:[NSString stringWithUTF8String:name.c_str()]];
+  return YES;
 }
 - (void)toggleAroundFilterAction:(id)sender {
   // Same reason as switchInputMethodAction: above.
