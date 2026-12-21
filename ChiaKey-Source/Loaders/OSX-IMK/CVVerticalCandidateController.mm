@@ -532,14 +532,25 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
   NSUInteger i, c = [screens count];
 
   if ([screens count] > 1) {
+    // x alone matches the wrong screen when screens are stacked; a point on
+    // a shared edge goes to the screen above or right, one outside every
+    // screen to the nearest
+    CGFloat nearest = CGFLOAT_MAX;
+    BOOL nearestHolds = NO;
     for (i = 0; i < c; i++) {
       NSScreen *screen = [screens objectAtIndex:i];
       NSRect screenFrame = [screen frame];
-
-      if (newPosition.x >= NSMinX(screenFrame) &&
-          newPosition.x <= NSMaxX(screenFrame)) {
+      CGFloat dx = MAX(MAX(NSMinX(screenFrame) - newPosition.x, 0),
+                       newPosition.x - NSMaxX(screenFrame));
+      CGFloat dy = MAX(MAX(NSMinY(screenFrame) - newPosition.y, 0),
+                       newPosition.y - NSMaxY(screenFrame));
+      CGFloat distance = dx * dx + dy * dy;
+      BOOL holds = distance == 0 && newPosition.x < NSMaxX(screenFrame) &&
+                   newPosition.y < NSMaxY(screenFrame);
+      if (distance < nearest || (distance == nearest && holds && !nearestHolds)) {
+        nearest = distance;
+        nearestHolds = holds;
         frame = [screen visibleFrame];
-        break;
       }
     }
   }
@@ -553,6 +564,11 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
     newPosition.y = NSMaxY(frame) - windowFrame.size.height;
   else
     newPosition.y = newPosition.y - windowFrame.size.height;
+
+  // placing the panel above the line can push its top off the screen
+  if (newPosition.y + windowFrame.size.height > NSMaxY(frame))
+    newPosition.y = NSMaxY(frame) - windowFrame.size.height;
+  if (newPosition.y < NSMinY(frame)) newPosition.y = NSMinY(frame);
 
   if (newPosition.x < NSMinX(frame))
     newPosition.x = NSMinX(frame);
@@ -597,14 +613,13 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
 - (IBAction)updateSelectedCandidate:(id)sender {
   NSInteger selectedItem = [_tableView selectedRow];
   _panel->setHighlightIndex((size_t)selectedItem);
-  NSPoint p = [[self window] frame].origin;
-  p.y = p.y + [[self window] frame].size.height;
-  [self updateDisplay:_panel atPoint:p];
+  [self updateDisplay:_panel atPoint:_cursorPoint];
 }
 
 - (void)updateContent:(PVVerticalCandidatePanel *)panel
               atPoint:(NSPoint)position;
 {
+  _cursorPoint = position;
   [self updateDisplay:panel atPoint:position];
   _panel = panel;
 }
@@ -612,17 +627,15 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
   if (_sending) return;
   _panel->goToNextPage();
   _panel->syncExpandedColumnsToCurrentPage();
-  NSPoint p = [[self window] frame].origin;
-  p.y = NSMaxY([[self window] frame]);
-  [self updateDisplay:_panel atPoint:p];
+  // the window's top may sit on another screen when it opened above the line
+  [self updateDisplay:_panel atPoint:_cursorPoint];
 }
 - (IBAction)gotoPreviousPage:(id)sender {
   if (_sending) return;
   _panel->goToPreviousPage();
   _panel->syncExpandedColumnsToCurrentPage();
-  NSPoint p = [[self window] frame].origin;
-  p.y = NSMaxY([[self window] frame]);
-  [self updateDisplay:_panel atPoint:p];
+  // the window's top may sit on another screen when it opened above the line
+  [self updateDisplay:_panel atPoint:_cursorPoint];
 }
 
 - (void)setCandidateTextHeight:(float)inTextHeight {
