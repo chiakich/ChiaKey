@@ -69,6 +69,9 @@ class OVEncodingService : public OVBase {
   virtual const pair<bool, string> convertEncoding(const string& fromEncoding,
                                                    const string& toEncoding,
                                                    const string& text) = 0;
+
+  // whether any installed font draws it, for rare characters only the user asked for
+  virtual bool codepointDrawableByAnyFont(const string& codepoint) { return true; }
 };
 };  // namespace OpenVanilla
 

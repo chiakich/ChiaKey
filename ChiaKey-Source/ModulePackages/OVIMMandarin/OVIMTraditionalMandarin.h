@@ -115,6 +115,8 @@ class OVIMTraditionalMandarin : public OVInputMethod {
 
   OVKeyValueDataTableInterface* m_punctuationTable;
   OVKeyValueDataTableInterface* m_BPMFTable;
+  // the lexicon's Ext-B characters, listed last only when the user asks for them
+  OVKeyValueDataTableInterface* m_extensionBTable;
   bool m_useStandardLayoutQueryString;
 
   // Smart Mandarin attaches the learning database to the lexicon only once it
@@ -128,6 +130,7 @@ class OVIMTraditionalMandarin : public OVInputMethod {
   string m_cfgKeyboardLayout;
   string m_cfgCandidateSelectionKeys;
   string m_cfgUseCharactersSupportedByEncoding;
+  bool m_cfgShowExtensionBCharacters;
 };
 };  // namespace OpenVanilla
 

@@ -6,8 +6,18 @@ namespace OpenVanilla {
 
 static const UTF32Char kCheckedCodepoints = 0x30000;
 
+// a font installed or removed since may change the answer
+static void CVPlaneTwoFontsChanged(CFNotificationCenterRef, void* observer,
+                                   CFNotificationName, const void*,
+                                   CFDictionaryRef) {
+  vector<signed char>& known = *static_cast<vector<signed char>*>(observer);
+  fill(known.begin(), known.end(), 0);
+}
+
 CVEncodingService::CVEncodingService()
-    : m_systemFontSupportedCharacters(kCheckedCodepoints, false) {
+    : m_systemFontSupportedCharacters(kCheckedCodepoints, false),
+      m_planeTwoDrawable(0x10000, 0),
+      m_fallbackBase(CTFontCreateWithName(CFSTR("PingFangTC-Regular"), 13, NULL)) {
   NSFont* font = [NSFont fontWithName:@"STHeiti" size:[NSFont systemFontSize]];
   if (!font) {
     font = [NSFont fontWithName:@"AppleGothic" size:[NSFont systemFontSize]];
@@ -25,9 +35,44 @@ CVEncodingService::CVEncodingService()
 
   // NSLog(@"Of %d UTF-32 chars, the number of unsupported chars is %d",
   // 0x2ffff, m_systemFontUnsupportedCharacters.size());
+
+  // Font Book installs post on the distributed center, in-process ones locally
+  CFNotificationCenterRef centers[] = {CFNotificationCenterGetLocalCenter(),
+                                       CFNotificationCenterGetDistributedCenter()};
+  for (CFNotificationCenterRef center : centers)
+    CFNotificationCenterAddObserver(
+        center, &m_planeTwoDrawable, CVPlaneTwoFontsChanged,
+        kCTFontManagerRegisteredFontsChangedNotification, NULL,
+        CFNotificationSuspensionBehaviorDeliverImmediately);
 }
 
-CVEncodingService::~CVEncodingService() {}
+CVEncodingService::~CVEncodingService() {
+  CFNotificationCenterRemoveEveryObserver(CFNotificationCenterGetLocalCenter(),
+                                          &m_planeTwoDrawable);
+  CFNotificationCenterRemoveEveryObserver(
+      CFNotificationCenterGetDistributedCenter(), &m_planeTwoDrawable);
+  if (m_fallbackBase) CFRelease(m_fallbackBase);
+}
+
+bool CVEncodingService::codepointDrawableByAnyFont(const string& codepoint) {
+  UTF32Char u32 =
+      (UTF32Char)OVUTF8Helper::CodePointFromSingleUTF8String(codepoint);
+  if (u32 < 0x20000 || u32 >= 0x30000) return codepointSupportedBySystem(codepoint);
+  signed char& known = m_planeTwoDrawable[u32 - 0x20000];
+  if (!known) {
+    NSString* text = [NSString stringWithUTF8String:codepoint.c_str()];
+    CTFontRef font =
+        m_fallbackBase ? CTFontCreateForString(m_fallbackBase, (CFStringRef)text,
+                                               CFRangeMake(0, [text length]))
+                       : NULL;
+    CFStringRef name = font ? CTFontCopyPostScriptName(font) : NULL;
+    // with no font for it, fallback lands on LastResort, which draws a box
+    known = (name && !CFEqual(name, CFSTR("LastResort"))) ? 1 : -1;
+    if (name) CFRelease(name);
+    if (font) CFRelease(font);
+  }
+  return known > 0;
+}
 
 bool CVEncodingService::codepointSupportedByEncoding(const string& codepoint,
                                                      const string& encoding) {

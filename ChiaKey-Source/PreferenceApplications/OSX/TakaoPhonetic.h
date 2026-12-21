@@ -22,6 +22,7 @@ file for terms.
   IBOutlet id _keyboardLayoutPopUpButton;
   IBOutlet id _useCharactersSupportedByEncodingCheckBox;
   IBOutlet id _associatedPhraseSpaceCheckBox;
+  IBOutlet id _extensionBCheckBox;
 
   NSMutableDictionary *_phoneticDictionary;
   NSString *_preferenceFilePath;

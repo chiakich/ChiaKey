@@ -199,6 +199,7 @@ namespace ChiaKey.Settings
         private CheckedListBox menuInputMethods;
         private CheckBox smartAllCharacters;
         private CheckBox traditionalAllCharacters;
+        private CheckBox traditionalExtensionB;
         private CheckBox associatedPhraseSpace;
         private CheckBox cangjieAllCharacters;
         private CheckBox simplexAllCharacters;
@@ -567,6 +568,11 @@ namespace ChiaKey.Settings
             GroupBox traditional = Group(pane, "傳統注音");
             traditionalLayout = Combo(traditional, "鍵盤配置：", Layouts);
             traditionalAllCharacters = Check(traditional, AllCharacters);
+            traditionalExtensionB = Check(traditional, "顯示擴充 B 區罕用字（其他程式也要有字型才看得到）");
+            // the option only adds to the full character set
+            traditionalAllCharacters.CheckedChanged += delegate {
+                traditionalExtensionB.Enabled = traditionalAllCharacters.Checked;
+            };
             associatedPhraseSpace = Check(traditional, "顯示聯想詞時，空白鍵直接輸出空格");
             return pane;
         }
@@ -1086,6 +1092,8 @@ namespace ChiaKey.Settings
             Select(traditionalLayout, Layouts,
                    CanonicalLayout(traditionalMandarin.GetString("KeyboardLayout", "Standard")));
             traditionalAllCharacters.Checked = AllowsAllCharacters(traditionalMandarin);
+            traditionalExtensionB.Checked = traditionalMandarin.GetBool("ShowExtensionBCharacters", false);
+            traditionalExtensionB.Enabled = traditionalAllCharacters.Checked;
             associatedPhraseSpace.Checked = associatedPhrase.GetBool("SpaceInsertsSpace", false);
 
             Select(highlightColor, HighlightColors, frontend.GetString("HighlightColor", "Purple"));
@@ -1175,6 +1183,7 @@ namespace ChiaKey.Settings
 
             traditionalMandarin.SetString("KeyboardLayout", Selected(traditionalLayout));
             SetAllCharacters(traditionalMandarin, traditionalAllCharacters.Checked);
+            traditionalMandarin.SetBool("ShowExtensionBCharacters", traditionalExtensionB.Checked);
             associatedPhrase.SetBool("SpaceInsertsSpace", associatedPhraseSpace.Checked);
 
             cangjie.SetBool("ShouldCommitAtMaximumRadicalLength", cangjieCommitAtMaximum.Checked);

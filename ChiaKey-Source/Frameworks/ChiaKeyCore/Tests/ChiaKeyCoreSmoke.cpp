@@ -417,6 +417,68 @@ int RunTraditionalOrderSmoke(const std::string& repoRoot,
   std::remove(ordered.c_str());
   if (first != "意")
     return Fail("Traditional Mandarin ignored single_char_order, first: " + first);
+
+  // the Ext-B table is listed last, and only when the option asks for it
+  const std::string extended =
+      CopyBigramStoreBeside(lexiconDatabasePath, writableDir + "/extb-package");
+  {
+    std::ifstream in(lexiconDatabasePath.c_str(), std::ios::binary);
+    std::ofstream out(extended.c_str(), std::ios::binary | std::ios::trunc);
+    out << in.rdbuf();
+  }
+  const bool extendedMade =
+      sqlite3_open(extended.c_str(), &db) == SQLITE_OK &&
+      sqlite3_exec(db,
+                   "CREATE TABLE \"ExtensionB-bpmf\" (key, value);"
+                   "INSERT INTO \"ExtensionB-bpmf\" VALUES('5_', '\xf0\xa0\x80\x80');",
+                   nullptr, nullptr, nullptr) == SQLITE_OK;
+  sqlite3_close(db);
+  if (!extendedMade) return Fail("could not add ExtensionB-bpmf to a lexicon copy");
+  const auto extensionBCandidates = [&](const std::string& name, const std::string& keys,
+                                        std::vector<std::string>* candidates) {
+    const std::string writable = writableDir + "/" + name;
+    std::filesystem::create_directories(writable + "/Preferences");
+    std::ofstream(writable + "/Preferences/TraditionalMandarin.plist")
+        << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>"
+        << keys << "</dict></plist>\n";
+    ChiaKey::RuntimePaths paths;
+    paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+    paths.writablePath = writable;
+    paths.lexiconDatabasePath = extended;
+    std::string error;
+    auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+    if (!engine) return Fail("Ext-B engine: " + error);
+    engine->runtime()->setPrimaryInputMethod(
+        ChiaKey::Runtime::TraditionalMandarinIdentifier());
+    engine->reset();
+    for (char key : std::string("u4")) engine->handleAsciiKey(key);
+    *candidates = engine->snapshot().candidateState.candidates;
+    engine->runtime()->setPrimaryInputMethod(
+        ChiaKey::Runtime::SmartMandarinIdentifier());
+    return 0;
+  };
+  const std::string extensionB = "\xf0\xa0\x80\x80";
+  std::vector<std::string> candidates;
+  if (int result = extensionBCandidates("extb-off", "", &candidates)) return result;
+  if (std::find(candidates.begin(), candidates.end(), extensionB) != candidates.end())
+    return Fail("Ext-B characters showed without the option");
+  if (int result = extensionBCandidates(
+          "extb-on", "<key>ShowExtensionBCharacters</key><string>true</string>", &candidates))
+    return result;
+  if (candidates.empty() || candidates.back() != extensionB)
+    return Fail("the option did not list the Ext-B characters last");
+  if (int result = extensionBCandidates(
+          "extb-big5",
+          "<key>ShowExtensionBCharacters</key><string>true</string>"
+          "<key>UseCharactersSupportedByEncoding</key><string>BIG-5</string>",
+          &candidates))
+    return result;
+#if defined(WIN32)
+  // only Windows' core encoding service knows BIG-5; the Mac IME has its own
+  if (std::find(candidates.begin(), candidates.end(), extensionB) != candidates.end())
+    return Fail("Ext-B characters showed while only Big5 is allowed");
+#endif
+  std::remove(extended.c_str());
   return 0;
 }
 

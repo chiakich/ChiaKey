@@ -630,11 +630,11 @@
             <point key="canvasLocation" x="-1483" y="-1659"/>
         </customView>
         <customView id="379" userLabel="Phonetic View">
-            <rect key="frame" x="0.0" y="0.0" width="480" height="475"/>
+            <rect key="frame" x="0.0" y="0.0" width="480" height="497"/>
             <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
             <subviews>
                 <textField verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="punctuationWidthLabel">
-                    <rect key="frame" x="8" y="122" width="134" height="17"/>
+                    <rect key="frame" x="8" y="144" width="134" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="标点符号样式：" id="punctuationWidthLabelCell">
                         <font key="font" metaFont="system"/>
@@ -643,7 +643,7 @@
                     </textFieldCell>
                 </textField>
                 <popUpButton imageHugsTitle="YES" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="punctuationWidthPopUp">
-                    <rect key="frame" x="149" y="116" width="314" height="26"/>
+                    <rect key="frame" x="149" y="138" width="314" height="26"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <popUpButtonCell key="cell" type="push" title="中文标点全角、符号半角" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" inset="2" selectedItem="punctuationWidthItem0" id="punctuationWidthPopUpCell">
                         <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
@@ -673,7 +673,7 @@
                     </connections>
                 </button>
                 <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="toneKeyReplacesPreviousToneCheckbox">
-                    <rect key="frame" x="150" y="152" width="312" height="18"/>
+                    <rect key="frame" x="150" y="174" width="312" height="18"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <buttonCell key="cell" type="check" title="按声调键修改前一字声调" bezelStyle="regularSquare" imagePosition="leading" alignment="left" state="on" inset="2" id="toneKeyReplacesPreviousToneCheckboxCell">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -684,7 +684,7 @@
                     </connections>
                 </button>
                 <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="smartLearningCheckbox">
-                    <rect key="frame" x="150" y="174" width="312" height="18"/>
+                    <rect key="frame" x="150" y="196" width="312" height="18"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <buttonCell key="cell" type="check" title="智能学习" bezelStyle="regularSquare" imagePosition="leading" alignment="left" state="on" inset="2" id="smartLearningCheckboxCell">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -695,7 +695,7 @@
                     </connections>
                 </button>
                 <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="backtickPunctuationCheckbox">
-                    <rect key="frame" x="151" y="196" width="312" height="18"/>
+                    <rect key="frame" x="151" y="218" width="312" height="18"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <buttonCell key="cell" type="check" title="先按 ` 再按标点键输入全角标点" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="backtickPunctuationCheckboxCell">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -706,7 +706,7 @@
                     </connections>
                 </button>
                 <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="shiftUppercaseCheckbox">
-                    <rect key="frame" x="151" y="244" width="312" height="18"/>
+                    <rect key="frame" x="151" y="266" width="312" height="18"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <buttonCell key="cell" type="check" title="按住 Shift 输出英文大写" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="shiftUppercaseCheckboxCell">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -717,7 +717,7 @@
                     </connections>
                 </button>
                 <textField verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="921">
-                    <rect key="frame" x="434" y="277" width="28" height="17"/>
+                    <rect key="frame" x="434" y="299" width="28" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" sendsActionOnEndEditing="YES" title="50" id="922">
                         <font key="font" metaFont="system"/>
@@ -726,7 +726,7 @@
                     </textFieldCell>
                 </textField>
                 <textField verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="919">
-                    <rect key="frame" x="149" y="276" width="28" height="17"/>
+                    <rect key="frame" x="149" y="298" width="28" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" sendsActionOnEndEditing="YES" title="10" id="920">
                         <font key="font" metaFont="system"/>
@@ -735,7 +735,7 @@
                     </textFieldCell>
                 </textField>
                 <slider verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="917">
-                    <rect key="frame" x="180" y="276" width="246" height="17"/>
+                    <rect key="frame" x="180" y="298" width="246" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <sliderCell key="cell" controlSize="small" state="on" alignment="left" minValue="10" maxValue="50" doubleValue="20" tickMarkPosition="below" numberOfTickMarks="9" allowsTickMarkValuesOnly="YES" sliderType="linear" id="918">
                         <font key="font" metaFont="smallSystem"/>
@@ -744,8 +744,19 @@
                         <action selector="writePreference:" target="808" id="924"/>
                     </connections>
                 </slider>
+                <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="extensionBCheckBox">
+                    <rect key="frame" x="168" y="40" width="294" height="18"/>
+                    <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                    <buttonCell key="cell" type="check" title="显示扩展 B 区罕用字（其他程序也要有字体）" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="extensionBCheckBoxCell">
+                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                        <font key="font" metaFont="system"/>
+                    </buttonCell>
+                    <connections>
+                        <action selector="writePreference:" target="560" id="extensionBCheckBoxAction"/>
+                    </connections>
+                </button>
                 <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="405">
-                    <rect key="frame" x="150" y="40" width="219" height="18"/>
+                    <rect key="frame" x="150" y="62" width="219" height="18"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <buttonCell key="cell" type="check" title="使用全字庫罕用字（CNS11643）" bezelStyle="regularSquare" imagePosition="leading" alignment="left" state="on" inset="2" id="406">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -756,7 +767,7 @@
                     </connections>
                 </button>
                 <popUpButton imageHugsTitle="YES" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="769" customClass="TakaoKeyboardLayoutPopUpButton">
-                    <rect key="frame" x="149" y="59" width="314" height="26"/>
+                    <rect key="frame" x="149" y="81" width="314" height="26"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <popUpButtonCell key="cell" type="push" title="標準" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" inset="2" selectedItem="772" id="770">
                         <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
@@ -776,7 +787,7 @@
                     </connections>
                 </popUpButton>
                 <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="793">
-                    <rect key="frame" x="151" y="218" width="219" height="18"/>
+                    <rect key="frame" x="151" y="240" width="219" height="18"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <buttonCell key="cell" type="check" title="使用全字庫罕用字（CNS11643）" bezelStyle="regularSquare" imagePosition="leading" alignment="left" state="on" inset="2" id="796">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -787,7 +798,7 @@
                     </connections>
                 </button>
                 <comboBox verticalHuggingPriority="750" fixedFrame="YES" textCompletion="NO" translatesAutoresizingMaskIntoConstraints="NO" id="866">
-                    <rect key="frame" x="152" y="298" width="310" height="26"/>
+                    <rect key="frame" x="152" y="320" width="310" height="26"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <comboBoxCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" borderStyle="bezel" drawsBackground="YES" completes="NO" numberOfVisibleItems="5" id="867">
                         <font key="font" metaFont="system"/>
@@ -807,7 +818,7 @@
                     </connections>
                 </comboBox>
                 <matrix verticalHuggingPriority="750" fixedFrame="YES" allowsEmptySelection="NO" translatesAutoresizingMaskIntoConstraints="NO" id="799">
-                    <rect key="frame" x="152" y="328" width="307" height="38"/>
+                    <rect key="frame" x="152" y="350" width="307" height="38"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
                     <size key="cellSize" width="307" height="18"/>
@@ -833,7 +844,7 @@
                     </connections>
                 </matrix>
                 <popUpButton imageHugsTitle="YES" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="776" customClass="TakaoKeyboardLayoutPopUpButton">
-                    <rect key="frame" x="149" y="411" width="314" height="26"/>
+                    <rect key="frame" x="149" y="433" width="314" height="26"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <popUpButtonCell key="cell" type="push" title="標準" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" inset="2" selectedItem="784" id="779">
                         <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
@@ -853,7 +864,7 @@
                     </connections>
                 </popUpButton>
                 <textField verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="868">
-                    <rect key="frame" x="43" y="305" width="98" height="17"/>
+                    <rect key="frame" x="43" y="327" width="98" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="選字按鍵設定：" id="869">
                         <font key="font" metaFont="system"/>
@@ -862,7 +873,7 @@
                     </textFieldCell>
                 </textField>
                 <textField verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="915">
-                    <rect key="frame" x="48" y="277" width="94" height="17"/>
+                    <rect key="frame" x="48" y="299" width="94" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="組字區長度：" id="916">
                         <font key="font" metaFont="system"/>
@@ -871,11 +882,11 @@
                     </textFieldCell>
                 </textField>
                 <box autoresizesSubviews="NO" verticalHuggingPriority="750" fixedFrame="YES" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="807">
-                    <rect key="frame" x="117" y="90" width="344" height="5"/>
+                    <rect key="frame" x="117" y="112" width="344" height="5"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                 </box>
                 <textField verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="764">
-                    <rect key="frame" x="17" y="92" width="214" height="17"/>
+                    <rect key="frame" x="17" y="114" width="214" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="left" title="傳統注音輸入法" id="765">
                         <font key="font" metaFont="system"/>
@@ -884,7 +895,7 @@
                     </textFieldCell>
                 </textField>
                 <textField verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="403">
-                    <rect key="frame" x="48" y="42" width="94" height="17"/>
+                    <rect key="frame" x="48" y="64" width="94" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="額外設定：" id="404">
                         <font key="font" metaFont="system"/>
@@ -893,7 +904,7 @@
                     </textFieldCell>
                 </textField>
                 <textField verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="399">
-                    <rect key="frame" x="28" y="65" width="114" height="17"/>
+                    <rect key="frame" x="28" y="87" width="114" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="鍵盤配置：" id="400">
                         <font key="font" metaFont="system"/>
@@ -902,7 +913,7 @@
                     </textFieldCell>
                 </textField>
                 <textField verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="797">
-                    <rect key="frame" x="39" y="353" width="102" height="17"/>
+                    <rect key="frame" x="39" y="375" width="102" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="選字模式：" id="798">
                         <font key="font" metaFont="system"/>
@@ -911,7 +922,7 @@
                     </textFieldCell>
                 </textField>
                 <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="788">
-                    <rect key="frame" x="150" y="392" width="296" height="18"/>
+                    <rect key="frame" x="150" y="414" width="296" height="18"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <buttonCell key="cell" type="check" title="按下 ESC 按鍵後清除全部編輯區內容" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="791">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -922,7 +933,7 @@
                     </connections>
                 </button>
                 <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="787">
-                    <rect key="frame" x="150" y="372" width="287" height="18"/>
+                    <rect key="frame" x="150" y="394" width="287" height="18"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <buttonCell key="cell" type="check" title="使用空白鍵選字" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="792">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -933,7 +944,7 @@
                     </connections>
                 </button>
                 <textField verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="785">
-                    <rect key="frame" x="41" y="393" width="102" height="17"/>
+                    <rect key="frame" x="41" y="415" width="102" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="打字功能：" id="786">
                         <font key="font" metaFont="system"/>
@@ -942,7 +953,7 @@
                     </textFieldCell>
                 </textField>
                 <textField verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="777">
-                    <rect key="frame" x="28" y="418" width="114" height="17"/>
+                    <rect key="frame" x="28" y="440" width="114" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="鍵盤配置：" id="778">
                         <font key="font" metaFont="system"/>
@@ -951,7 +962,7 @@
                     </textFieldCell>
                 </textField>
                 <textField verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="767">
-                    <rect key="frame" x="17" y="443" width="192" height="17"/>
+                    <rect key="frame" x="17" y="465" width="192" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="left" title="好打注音輸入法" id="768">
                         <font key="font" metaFont="system"/>
@@ -960,11 +971,11 @@
                     </textFieldCell>
                 </textField>
                 <box autoresizesSubviews="NO" verticalHuggingPriority="750" fixedFrame="YES" boxType="separator" translatesAutoresizingMaskIntoConstraints="NO" id="766">
-                    <rect key="frame" x="117" y="444" width="343" height="5"/>
+                    <rect key="frame" x="117" y="466" width="343" height="5"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                 </box>
                 <textField verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="794">
-                    <rect key="frame" x="49" y="245" width="94" height="17"/>
+                    <rect key="frame" x="49" y="267" width="94" height="17"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                     <textFieldCell key="cell" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="額外設定：" id="795">
                         <font key="font" metaFont="system"/>
@@ -1690,6 +1701,7 @@
                 <outlet property="_keyboardLayoutPopUpButton" destination="769" id="819"/>
                 <outlet property="_useCharactersSupportedByEncodingCheckBox" destination="405" id="820"/>
                 <outlet property="_associatedPhraseSpaceCheckBox" destination="associatedPhraseSpaceCheckBox" id="associatedPhraseSpaceOutlet"/>
+                <outlet property="_extensionBCheckBox" destination="extensionBCheckBox" id="extensionBCheckBoxOutlet"/>
             </connections>
         </customObject>
         <customObject id="569" userLabel="Takao Cangjie" customClass="TakaoCangjie">

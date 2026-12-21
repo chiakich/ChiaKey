@@ -84,6 +84,7 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
     OVTextBuffer* readingText, OVTextBuffer* composingText,
     OVCandidateService* candidateService, OVLoaderService* loaderService) {
   vector<string> rawResults = dataTable->valuesForKey(queryString);
+  vector<string> extensionRows;
   if (dataTable == m_module->m_BPMFTable && !m_readingBuffer.isEmpty()) {
     OVSQLiteDatabaseService* lexicon = dynamic_cast<OVSQLiteDatabaseService*>(
         loaderService->SQLiteDatabaseService());
@@ -100,6 +101,10 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
             &phrases);
       rawResults.insert(rawResults.begin(), phrases.begin(), phrases.end());
     }
+    // the option only adds to the full character set
+    if (m_module->m_extensionBTable && m_module->m_cfgShowExtensionBCharacters &&
+        m_module->m_cfgUseCharactersSupportedByEncoding.empty())
+      extensionRows = m_module->m_extensionBTable->valuesForKey(qstring);
   }
 
   // now we filter out the characters/strings not supported by the current
@@ -123,6 +128,9 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
       if (encodingService->stringSupportedBySystem(*rsi))
         OVIMMandarinPushUniqueString(&results, *rsi);
   }
+  for (vector<string>::iterator rsi = extensionRows.begin(); rsi != extensionRows.end(); ++rsi)
+    if (encodingService->codepointDrawableByAnyFont(*rsi))
+      OVIMMandarinPushUniqueString(&results, *rsi);
 
   if (!results.size()) {
     // if m_readingBuffer is empty, it's not querying a BPMF
@@ -461,14 +469,17 @@ pair<bool, string> OVIMTraditionalMandarinContext::findPunctuationKey(
 OVIMTraditionalMandarin::OVIMTraditionalMandarin()
     : m_punctuationTable(0),
       m_BPMFTable(0),
+      m_extensionBTable(0),
       m_useStandardLayoutQueryString(false),
-      m_userPhrases(0) {}
+      m_userPhrases(0),
+      m_cfgShowExtensionBCharacters(false) {}
 
 OVIMTraditionalMandarin::~OVIMTraditionalMandarin() {
   if (m_punctuationTable && m_punctuationTable != m_BPMFTable)
     delete m_punctuationTable;
 
   if (m_BPMFTable) delete m_BPMFTable;
+  delete m_extensionBTable;
   delete m_userPhrases;
 }
 
@@ -564,6 +575,11 @@ bool OVIMTraditionalMandarin::initialize(OVPathInfo* pathInfo,
 
   if (!m_punctuationTable) m_punctuationTable = m_BPMFTable;
 
+  // lexicons before this table simply offer no Ext-B characters
+  OVDatabaseService* lexicon = loaderService->SQLiteDatabaseService();
+  if (!m_extensionBTable && lexicon && lexicon->tables(OVWildcard("ExtensionB-bpmf")).size())
+    m_extensionBTable = lexicon->createKeyValueDataTableInterface("ExtensionB-bpmf");
+
   if (!m_punctuationTable || !m_BPMFTable) {
     // loaderService->logger("OVIMTraditionalMandarin") << "Cannot get the
     // proper table." << endl;
@@ -608,6 +624,8 @@ void OVIMTraditionalMandarin::loadConfig(OVKeyValueMap* moduleConfig,
     if (!loaderService->encodingService()->isEncodingSupported(
             m_cfgUseCharactersSupportedByEncoding))
       m_cfgUseCharactersSupportedByEncoding = "";
+
+  m_cfgShowExtensionBCharacters = moduleConfig->isKeyTrue("ShowExtensionBCharacters");
 }
 
 void OVIMTraditionalMandarin::saveConfig(OVKeyValueMap* moduleConfig,
@@ -615,6 +633,7 @@ void OVIMTraditionalMandarin::saveConfig(OVKeyValueMap* moduleConfig,
   moduleConfig->setKeyStringValue("KeyboardLayout", m_cfgKeyboardLayout);
   moduleConfig->setKeyStringValue("UseCharactersSupportedByEncoding",
                                   m_cfgUseCharactersSupportedByEncoding);
+  moduleConfig->setKeyBoolValue("ShowExtensionBCharacters", m_cfgShowExtensionBCharacters);
 
   if (m_cfgCandidateSelectionKeys.size())
     moduleConfig->setKeyStringValue("CandidateSelectionKeys",
