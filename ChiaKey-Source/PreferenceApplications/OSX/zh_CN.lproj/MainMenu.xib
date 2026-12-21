@@ -636,7 +636,7 @@
                 <button imageHugsTitle="YES" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="toneKeyReplacesPreviousToneCheckbox">
                     <rect key="frame" x="150" y="120" width="312" height="18"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                    <buttonCell key="cell" type="check" title="没打注音时按声调键，改前一个字的声调" bezelStyle="regularSquare" imagePosition="leading" alignment="left" state="on" inset="2" id="toneKeyReplacesPreviousToneCheckboxCell">
+                    <buttonCell key="cell" type="check" title="按声调键修改前一字声调" bezelStyle="regularSquare" imagePosition="leading" alignment="left" state="on" inset="2" id="toneKeyReplacesPreviousToneCheckboxCell">
                         <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
                         <font key="font" metaFont="system"/>
                     </buttonCell>

@@ -551,7 +551,7 @@ namespace ChiaKey.Settings
             cursorAtEnd = Check(smart, "選字時游標放在詞尾");
             shiftUppercase = Check(smart, "按住 Shift 時輸入大寫英文");
             backtickPunctuation = Check(smart, "先按 ` 再按標點鍵輸入全形標點");
-            toneReplacesPrevious = Check(smart, "沒打注音時按聲調鍵，改前一個字的聲調");
+            toneReplacesPrevious = Check(smart, "按聲調鍵修改前一字聲調");
             smartLearning = Check(smart, "智慧學習");
             smartAllCharacters = Check(smart, AllCharacters);
             GroupBox traditional = Group(pane, "傳統注音");
