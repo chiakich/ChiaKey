@@ -833,7 +833,7 @@ int RunTraditionalPunctuationWidthSmoke(const std::string& repoRoot,
   Shown list, halfList;
   if (int r = show("", "", '0', false, true, &list)) return r;
   if (int r = show(width("HalfWidth"), "", '0', false, true, &halfList)) return r;
-  if (!list.panel || list.candidates != halfList.candidates)
+  if (!list.panel || !halfList.panel || list.candidates != halfList.candidates)
     return Fail("the width option changed the Ctrl+0 symbol list");
   return 0;
 }
