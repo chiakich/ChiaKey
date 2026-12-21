@@ -765,13 +765,13 @@
                 <popUpButton imageHugsTitle="YES" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="traditionalPunctuationWidthPopUp">
                     <rect key="frame" x="149" y="81" width="314" height="26"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                    <popUpButtonCell key="cell" type="push" title="Show a list to pick from" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" inset="2" selectedItem="traditionalPunctuationWidthItemMenu" id="traditionalPunctuationWidthPopUpCell">
+                    <popUpButtonCell key="cell" type="push" title="Full-width Chinese, half-width symbols" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" inset="2" selectedItem="traditionalPunctuationWidthItem0" id="traditionalPunctuationWidthPopUpCell">
                         <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
                         <font key="font" metaFont="message"/>
                         <menu key="menu" title="OtherViews" id="traditionalPunctuationWidthMenu">
                             <items>
-                                <menuItem title="Full-width Chinese, half-width symbols" id="traditionalPunctuationWidthItem0"/>
-                                <menuItem title="Show a list to pick from" state="on" tag="1" id="traditionalPunctuationWidthItemMenu"/>
+                                <menuItem title="Full-width Chinese, half-width symbols" state="on" id="traditionalPunctuationWidthItem0"/>
+                                <menuItem title="Show a list to pick from" tag="1" id="traditionalPunctuationWidthItemMenu"/>
                                 <menuItem title="Full-width punctuation and symbols" tag="2" id="traditionalPunctuationWidthItem1"/>
                                 <menuItem title="Half-width punctuation and symbols" tag="3" id="traditionalPunctuationWidthItem2"/>
                             </items>

@@ -132,8 +132,8 @@ class OVIMTraditionalMandarin : public OVInputMethod {
   string m_cfgCandidateSelectionKeys;
   string m_cfgUseCharactersSupportedByEncoding;
   bool m_cfgShowExtensionBCharacters;
-  // Lexicon, FullWidth or HalfWidth types a key's mark at once; anything else,
-  // Menu by default, lists the key's marks as before
+  // Menu lists a key's marks; anything else types one at once, Lexicon (the
+  // default) its first, FullWidth or HalfWidth that width
   string m_cfgPunctuationWidth;
 };
 };  // namespace OpenVanilla

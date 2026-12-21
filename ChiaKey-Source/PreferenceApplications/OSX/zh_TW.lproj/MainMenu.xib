@@ -757,13 +757,13 @@
                 <popUpButton imageHugsTitle="YES" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="traditionalPunctuationWidthPopUp">
                     <rect key="frame" x="149" y="81" width="314" height="26"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                    <popUpButtonCell key="cell" type="push" title="跳出選單" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" inset="2" selectedItem="traditionalPunctuationWidthItemMenu" id="traditionalPunctuationWidthPopUpCell">
+                    <popUpButtonCell key="cell" type="push" title="中文標點全形、符號半形" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" inset="2" selectedItem="traditionalPunctuationWidthItem0" id="traditionalPunctuationWidthPopUpCell">
                         <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
                         <font key="font" metaFont="message"/>
                         <menu key="menu" title="OtherViews" id="traditionalPunctuationWidthMenu">
                             <items>
-                                <menuItem title="中文標點全形、符號半形" id="traditionalPunctuationWidthItem0"/>
-                                <menuItem title="跳出選單" state="on" tag="1" id="traditionalPunctuationWidthItemMenu"/>
+                                <menuItem title="中文標點全形、符號半形" state="on" id="traditionalPunctuationWidthItem0"/>
+                                <menuItem title="跳出選單" tag="1" id="traditionalPunctuationWidthItemMenu"/>
                                 <menuItem title="全部使用全形標點" tag="2" id="traditionalPunctuationWidthItem1"/>
                                 <menuItem title="全部使用半形標點" tag="3" id="traditionalPunctuationWidthItem2"/>
                             </items>

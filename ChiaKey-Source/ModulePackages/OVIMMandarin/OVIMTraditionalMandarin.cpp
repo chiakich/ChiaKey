@@ -136,14 +136,14 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
   // every style but the list types one mark at once
   const string& width = m_module->m_cfgPunctuationWidth;
   if (punctuationKey && !results.empty() && !queryString.empty() &&
-      (width == "Lexicon" || width == "FullWidth" || width == "HalfWidth")) {
+      width != "Menu") {
     // the query ends with the character the key typed
     const string typed =
-        width == "Lexicon"
-            ? results[0]
-            : OVIMMandarinPunctuationInWidth(
+        width == "FullWidth" || width == "HalfWidth"
+            ? OVIMMandarinPunctuationInWidth(
                   results, queryString[queryString.size() - 1],
-                  width == "FullWidth");
+                  width == "FullWidth")
+            : results[0];
     if (!typed.empty()) results.assign(1, typed);
   }
 
@@ -488,7 +488,7 @@ OVIMTraditionalMandarin::OVIMTraditionalMandarin()
       m_useStandardLayoutQueryString(false),
       m_userPhrases(0),
       m_cfgShowExtensionBCharacters(false),
-      m_cfgPunctuationWidth("Menu") {}
+      m_cfgPunctuationWidth("Lexicon") {}
 
 OVIMTraditionalMandarin::~OVIMTraditionalMandarin() {
   if (m_punctuationTable && m_punctuationTable != m_BPMFTable)
@@ -564,6 +564,11 @@ bool OVIMTraditionalMandarin::initialize(OVPathInfo* pathInfo,
         m_BPMFTable = (*iter)->createKeyValueDataTableInterface(tables[0]);
     }
   }
+
+  // the lexicon's punctuation rows outrank the older KeyKey table the Mac app bundles
+  if (!m_punctuationTable && m_BPMFTable &&
+      !m_BPMFTable->valuesForKey("_punctuation_list").empty())
+    m_punctuationTable = m_BPMFTable;
 
   for (vector<OVDatabaseService*>::iterator iter = databases.begin();
        iter != databases.end(); ++iter) {
@@ -644,7 +649,7 @@ void OVIMTraditionalMandarin::loadConfig(OVKeyValueMap* moduleConfig,
   m_cfgShowExtensionBCharacters = moduleConfig->isKeyTrue("ShowExtensionBCharacters");
   m_cfgPunctuationWidth = moduleConfig->hasKey("PunctuationWidth")
                               ? moduleConfig->stringValueForKey("PunctuationWidth")
-                              : string("Menu");
+                              : string("Lexicon");
 }
 
 void OVIMTraditionalMandarin::saveConfig(OVKeyValueMap* moduleConfig,
