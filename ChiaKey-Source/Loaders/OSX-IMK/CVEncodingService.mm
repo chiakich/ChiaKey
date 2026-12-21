@@ -6,6 +6,14 @@ namespace OpenVanilla {
 
 static const UTF32Char kCheckedCodepoints = 0x30000;
 
+// a font installed or removed since may change the answer
+static void CVPlaneTwoFontsChanged(CFNotificationCenterRef, void* observer,
+                                   CFNotificationName, const void*,
+                                   CFDictionaryRef) {
+  vector<signed char>& known = *static_cast<vector<signed char>*>(observer);
+  fill(known.begin(), known.end(), 0);
+}
+
 CVEncodingService::CVEncodingService()
     : m_systemFontSupportedCharacters(kCheckedCodepoints, false),
       m_planeTwoDrawable(0x10000, 0),
@@ -27,9 +35,16 @@ CVEncodingService::CVEncodingService()
 
   // NSLog(@"Of %d UTF-32 chars, the number of unsupported chars is %d",
   // 0x2ffff, m_systemFontUnsupportedCharacters.size());
+
+  CFNotificationCenterAddObserver(
+      CFNotificationCenterGetLocalCenter(), &m_planeTwoDrawable,
+      CVPlaneTwoFontsChanged, kCTFontManagerRegisteredFontsChangedNotification,
+      NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
 }
 
 CVEncodingService::~CVEncodingService() {
+  CFNotificationCenterRemoveEveryObserver(CFNotificationCenterGetLocalCenter(),
+                                          &m_planeTwoDrawable);
   if (m_fallbackBase) CFRelease(m_fallbackBase);
 }
 
