@@ -395,6 +395,21 @@ class Graph {
                                 StringFilter* filter = 0);
   bool removeQueryBlockAndBuild(size_t atIndex, StringFilter* filter = 0);
   bool toggleForcedBreakAt(size_t atIndex, StringFilter* filter = 0);
+  bool hasForcedBreakAt(size_t atIndex) const {
+    return m_forcedBreaks.count(atIndex) > 0;
+  }
+  // unlike toggleForcedBreakAt, keeps every node the break does not split
+  void restoreForcedBreakAt(size_t atIndex) {
+    if (!atIndex || atIndex >= m_source.size() - 1) return;
+    m_forcedBreaks.insert(atIndex);
+    for (NodeSet::iterator iter = m_nodes.begin(); iter != m_nodes.end();) {
+      if (crossesForcedBreak((*iter).location()))
+        iter = m_nodes.erase(iter);
+      else
+        ++iter;
+    }
+    invalidateWalk();
+  }
 
   // this is used to "pop" the head node, be sure you pop the one in the path
   // with highest score

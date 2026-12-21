@@ -303,6 +303,48 @@ bool OVIMSmartMandarinContext::addUserUnigram(
   return true;
 }
 
+// A tone key with nothing typed yet re-tones the syllable before the cursor,
+// so a wrong tone needs no Backspace; false leaves the key to start a reading.
+bool OVIMSmartMandarinContext::retonePreviousSyllable(
+    char keyCode, StringFilter* filter, OVLoaderService* loaderService) {
+  if (!m_module->m_cfgToneKeyReplacesPreviousTone || !m_BPMFReading.isEmpty() ||
+      m_cursor <= m_manjusri.cursorLeftBound())
+    return false;
+
+  BopomofoReadingBuffer probe(m_BPMFReading);
+  probe.combineKey(keyCode);
+  if (!probe.hasToneMarkerOnly()) return false;
+
+  const string previous = m_manjusri.queryBlockAt(m_cursor - 1);
+  // readings are two-character blocks; punctuation and passthru are longer
+  if (previous.size() != 2) return false;
+  const BPMF syllable = BPMF::FromAbsoluteOrderString(previous);
+  if (!syllable.hasConsonant() && !syllable.hasMiddleVowel() &&
+      !syllable.hasVowel())
+    return false;
+
+  const BPMF retoned(
+      (syllable.consonantComponent() | syllable.middleVowelComponent() |
+       syllable.vowelComponent()) |
+      probe.syllable().toneMarkerComponent());
+  const string qstring = retoned.absoluteOrderString();
+  if (retoned == syllable) return true;
+  if (!m_module->m_LM->isInDictionary(qstring, true, filter)) {
+    loaderService->beep();
+    return true;
+  }
+
+  // removing the block drops the break before it; put it back
+  const bool brokeBefore = m_manjusri.hasForcedBreakAt(m_cursor - 1);
+  m_manjusri.deleteAt(m_cursor - 1, filter);
+  if (!m_manjusri.insertAt(m_cursor - 1, qstring, filter))
+    m_manjusri.insertAt(m_cursor - 1, previous, filter);
+  if (brokeBefore) m_manjusri.restoreForcedBreakAt(m_cursor - 1);
+  // the tracker's last syllable is no longer on screen
+  CHIAKEY_TYPING_LOG(m_typingRepairTracker.interrupt();)
+  return true;
+}
+
 bool OVIMSmartMandarinContext::handleQuickUserUnigramKey(
     const OVKey* key, OVTextBuffer* composingText,
     OVLoaderService* loaderService) {
@@ -526,6 +568,9 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
     } else {
       loaderService->beep();
     }
+  } else if (isReadingKey && retonePreviousSyllable(key->keyCode(), &filter,
+                                                    loaderService)) {
+    m_markMode = false;
   } else if (isReadingKey) {
     // composing can commit the head of the buffer and leave the mark past its end
     m_markMode = false;
@@ -1007,7 +1052,20 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
             if (!found) {
               loaderService->beep();
             } else {
-              if (m_manjusri.insertAt(m_cursor, punctuation, &filter)) {
+              string inserted;
+              if (prefix == "_punctuation_") {
+                m_manjusri.setPunctuationWidth(m_module->m_cfgPunctuationWidth);
+                // the query ends with the character the key typed
+                inserted = m_manjusri.insertPunctuationAt(
+                    m_cursor, punctuation, punctuation[punctuation.size() - 1],
+                    &filter);
+                // keeps prefix so it stays composing like the lexicon's form
+                if (inserted.size()) punctuation = inserted;
+              } else if (m_manjusri.insertAt(m_cursor, punctuation, &filter)) {
+                inserted = punctuation;
+              }
+
+              if (inserted.size()) {
                 m_cursor++;
 
                 UnigramVector univec =
@@ -1231,6 +1289,7 @@ bool OVIMSmartMandarinContext::candidateSelected(
                               m_cursor - m_manjusri.cursorLeftBound(), index,
                               text);
 #endif
+  m_manjusri.setPunctuationWidth(m_module->m_cfgPunctuationWidth);
   size_t newCursorPosition =
       m_manjusri.chooseCandidate(index, true, !loaderService->secureInputMode());
   composingText->setText(m_manjusri.composedString());
@@ -1807,6 +1866,23 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
       moduleConfig->hasKey("BacktickPunctuationPrefix") &&
       moduleConfig->isKeyTrue("BacktickPunctuationPrefix");
 
+  m_cfgToneKeyReplacesPreviousTone =
+      !moduleConfig->hasKey("ToneKeyReplacesPreviousTone") ||
+      moduleConfig->isKeyTrue("ToneKeyReplacesPreviousTone");
+  // a value this build does not know keeps the lexicon's order
+  const string punctuationWidth =
+      moduleConfig->hasKey("PunctuationWidth")
+          ? moduleConfig->stringValueForKey("PunctuationWidth")
+          : string();
+  if (punctuationWidth == "FullWidth")
+    m_cfgPunctuationWidth = kPunctuationWidthFull;
+  else if (punctuationWidth == "HalfWidth")
+    m_cfgPunctuationWidth = kPunctuationWidthHalf;
+  else if (punctuationWidth == "Remembered")
+    m_cfgPunctuationWidth = kPunctuationWidthRemembered;
+  else
+    m_cfgPunctuationWidth = kPunctuationWidthLexicon;
+
   m_cfgLearningPaused = moduleConfig->hasKey("LearningPaused") &&
                         moduleConfig->isKeyTrue("LearningPaused");
   m_LM->setLearningPaused(m_cfgLearningPaused);
@@ -1836,6 +1912,19 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
   m_LM->loadUserCandidateOverrideCache();
 }
 
+static const char* PunctuationWidthName(PunctuationWidth width) {
+  switch (width) {
+    case kPunctuationWidthFull:
+      return "FullWidth";
+    case kPunctuationWidthHalf:
+      return "HalfWidth";
+    case kPunctuationWidthRemembered:
+      return "Remembered";
+    default:
+      return "Lexicon";
+  }
+}
+
 void OVIMSmartMandarin::saveConfig(OVKeyValueMap* moduleConfig,
                                    OVLoaderService* loaderService) {
   moduleConfig->setKeyStringValue("KeyboardLayout", m_cfgKeyboardLayout);
@@ -1851,7 +1940,11 @@ void OVIMSmartMandarin::saveConfig(OVKeyValueMap* moduleConfig,
                                 m_cfgShiftKeyAlwaysCommitUppercaseCharacters);
   moduleConfig->setKeyBoolValue("BacktickPunctuationPrefix",
                                 m_cfgBacktickPunctuationPrefix);
+  moduleConfig->setKeyBoolValue("ToneKeyReplacesPreviousTone",
+                                m_cfgToneKeyReplacesPreviousTone);
   moduleConfig->setKeyBoolValue("LearningPaused", m_cfgLearningPaused);
+  moduleConfig->setKeyStringValue("PunctuationWidth",
+                                  PunctuationWidthName(m_cfgPunctuationWidth));
 #if CHIAKEY_TYPING_LOGS
   moduleConfig->setKeyBoolValue("TypingRepairLog", m_cfgTypingRepairLog);
   moduleConfig->setKeyBoolValue("TypingSentenceLog", m_cfgTypingSentenceLog);

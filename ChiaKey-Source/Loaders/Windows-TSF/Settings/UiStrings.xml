@@ -195,6 +195,14 @@ Total: {2:N0}</en>
     <en>Full-width punctuation</en>
   </string>
   <string>
+    <source>中文標點全形、符號半形</source>
+    <en>Full-width Chinese, half-width symbols</en>
+  </string>
+  <string>
+    <source>記住每個符號選過的寬度</source>
+    <en>Remember the width picked for each mark</en>
+  </string>
+  <string>
     <source>全部使用全形標點</source>
     <en>Use full-width punctuation</en>
   </string>
@@ -395,6 +403,10 @@ Version </en>
   <string>
     <source>先按 ` 再按標點鍵輸入全形標點</source>
     <en>` then a punctuation key types it full-width</en>
+  </string>
+  <string>
+    <source>按聲調鍵修改前一字聲調</source>
+    <en>Tone keys fix the last tone</en>
   </string>
   <string>
     <source>智慧學習</source>

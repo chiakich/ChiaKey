@@ -538,6 +538,74 @@ int RunAssociatedPhraseSpaceSmoke(const std::string& repoRoot,
   return 0;
 }
 
+int RunToneReplaceSmoke(const std::string& repoRoot,
+                        const std::string& writableDir,
+                        const std::string& lexiconDatabasePath) {
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = writableDir;
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  std::string error;
+  auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+  if (!engine) return Fail("tone replace engine: " + error);
+  engine->runtime()->setPrimaryInputMethod(ChiaKey::Runtime::SmartMandarinIdentifier());
+  engine->runtime()->setAssociatedPhrasesEnabled(false);
+
+  const auto type = [&](const std::string& keys) {
+    engine->reset();
+    for (char key : keys) engine->handleAsciiKey(key);
+    return engine->snapshot();
+  };
+  const std::string huo2 = type("cji6").composingText;
+  const std::string huo3 = type("cji3").composingText;
+  if (huo2.empty() || huo2 == huo3) return Fail("ㄏㄨㄛˊ and ㄏㄨㄛˇ should differ");
+
+  ChiaKey::EngineState state = type("cji63");
+  if (state.composingText != huo3 || !state.readingText.empty())
+    return Fail("ˇ after ㄏㄨㄛˊ should re-tone it, got " + state.composingText);
+  if (type("cji66").composingText != huo2)
+    return Fail("the same tone again should change nothing");
+  // the walker re-runs, so the word around the re-toned syllable can change
+  if (type("su3cl34").composingText != type("su3cl4").composingText)
+    return Fail("re-toning the last syllable of a word should match typing it");
+  const auto press = [&](int code) {
+    ChiaKey::KeyEvent key;
+    key.keyCode = code;
+    engine->handleKey(key);
+  };
+  // a Tab break before the re-toned syllable stays where it was: 天|氣
+  if (type("wu0 fu4").wordSegments.size() != 1)
+    return Fail("ㄊㄧㄢ ㄑㄧˋ should be one word");
+  press(28);
+  press(9);
+  const ChiaKey::EngineState broken = engine->snapshot();
+  if (broken.wordSegments.size() != 2) return Fail("Tab should split 天氣");
+  type("wu0 fu6");
+  press(28);
+  press(9);
+  press(4);
+  engine->handleAsciiKey('4');
+  state = engine->snapshot();
+  if (state.composingText != broken.composingText ||
+      state.wordSegments.size() != broken.wordSegments.size())
+    return Fail("re-toning after a Tab break lost the break");
+
+  type("cji6");
+  ChiaKey::KeyModifiers shift;
+  shift.shift = true;
+  engine->handleAsciiKey('<', shift);
+  engine->handleAsciiKey('3');
+  if (engine->snapshot().composingText.compare(0, huo2.size(), huo2) != 0)
+    return Fail("a tone key after punctuation must not reach past it");
+
+  ChiaKey::EngineConfig config = engine->runtime()->config();
+  config.toneKeyReplacesPreviousTone = false;
+  engine->runtime()->setConfig(config);
+  if (type("cji63").composingText.compare(0, huo2.size(), huo2) != 0)
+    return Fail("with the option off a tone key should leave ㄏㄨㄛˊ alone");
+  return 0;
+}
+
 int RunBacktickPrefixSmoke(const std::string& repoRoot,
                            const std::string& writableDir,
                            const std::string& lexiconDatabasePath) {
@@ -658,6 +726,160 @@ int RunBacktickPrefixSmoke(const std::string& repoRoot,
 
   config.backtickPunctuationPrefix = false;
   engine->runtime()->setConfig(config);
+  return 0;
+}
+
+int RunPunctuationWidthSmoke(const std::string& repoRoot,
+                              const std::string& writableDir,
+                              const std::string& lexiconDatabasePath) {
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = writableDir;
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  std::string error;
+  auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+  if (!engine) return Fail("punctuation width engine: " + error);
+  engine->runtime()->setPrimaryInputMethod(ChiaKey::Runtime::SmartMandarinIdentifier());
+  engine->runtime()->setAssociatedPhrasesEnabled(false);
+
+  ChiaKey::KeyModifiers shift;
+  shift.shift = true;
+  // what the key put on screen, committed or still composing
+  const auto type = [&](char key, bool shifted) {
+    engine->reset();
+    engine->handleAsciiKey(key, shifted ? shift : ChiaKey::KeyModifiers());
+    const ChiaKey::EngineState state = engine->snapshot();
+    return state.committedText + state.composingText;
+  };
+  const auto press = [&](int code) {
+    ChiaKey::KeyEvent key;
+    key.keyCode = code;
+    engine->handleKey(key);
+    return engine->snapshot();
+  };
+  const auto setWidth = [&](const char* width) {
+    ChiaKey::EngineConfig config = engine->runtime()->config();
+    config.punctuationWidth = width;
+    engine->runtime()->setConfig(config);
+  };
+  const auto indexOf = [](const std::vector<std::string>& list,
+                          const std::string& text) {
+    for (size_t i = 0; i < list.size(); ++i)
+      if (list[i] == text) return i;
+    return list.size();
+  };
+
+  struct Case {
+    char key;
+    bool shifted;
+    const char* full;
+    const char* half;
+  };
+  // Shift+, means a comma and Shift+; a colon; [ has no half-width 「
+  const Case cases[] = {
+      {'~', true, "～", "~"}, {'<', true, "，", ","}, {'>', true, "。", "."},
+      {':', true, "：", ":"}, {'!', true, "！", "!"},  {'#', true, "＃", "#"},
+      {'(', true, "（", "("}, {'[', false, nullptr, "["},
+  };
+  std::vector<std::string> lexicon;
+  for (const Case& c : cases) {
+    lexicon.push_back(type(c.key, c.shifted));
+    if (lexicon.back().empty()) return Fail(std::string("nothing typed for ") + c.key);
+  }
+
+  for (const char* width : {"FullWidth", "HalfWidth"}) {
+    setWidth(width);
+    const bool full = width[0] == 'F';
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+      const Case& c = cases[i];
+      const std::string expected =
+          full ? (c.full ? c.full : lexicon[i]) : c.half;
+      const std::string text = type(c.key, c.shifted);
+      if (text != expected)
+        return Fail(std::string(width) + " " + c.key + " typed " + text +
+                    ", expected " + expected);
+    }
+  }
+
+  setWidth("FullWidth");
+  type('~', true);
+  std::vector<std::string> list = press(31).candidateState.candidates;
+  if (indexOf(list, "~") == list.size())
+    return Fail("full width ~ should still offer the half-width one");
+
+  // a pinned width has to survive the blocks typed after it and a pick next to it
+  setWidth("HalfWidth");
+  engine->reset();
+  for (char key : std::string("su3")) engine->handleAsciiKey(key);
+  engine->handleAsciiKey('<', shift);
+  for (char key : std::string("su3")) engine->handleAsciiKey(key);
+  std::string composed = engine->snapshot().composingText;
+  if (composed.find(",") == std::string::npos)
+    return Fail("a half-width comma inside a sentence was lost: " + composed);
+  list = press(31).candidateState.candidates;
+  if (list.size() < 2 || !engine->selectCandidate(1))
+    return Fail("cannot pick a candidate after the comma");
+  if (engine->snapshot().composingText.find(",") == std::string::npos)
+    return Fail("a pick after the comma changed its width: " +
+                engine->snapshot().composingText);
+  const ChiaKey::EngineState committed = press(13);
+  if (committed.committedText.find(",") == std::string::npos ||
+      committed.committedText.find("，") != std::string::npos)
+    return Fail("the committed sentence lost the half-width comma: " +
+                committed.committedText);
+
+  // a width the lexicon does not list must not undo the pick before it
+  engine->reset();
+  for (char key : std::string("su3")) engine->handleAsciiKey(key);
+  list = press(31).candidateState.candidates;
+  if (list.size() < 4 || !engine->selectCandidate(3))
+    return Fail("cannot pick the fourth candidate of su3");
+  const std::string picked = engine->snapshot().composingText;
+  engine->handleAsciiKey(':', shift);
+  if (engine->snapshot().composingText != picked + ":")
+    return Fail("a half-width colon undid the pick before it: " + picked +
+                " became " + engine->snapshot().composingText);
+
+  setWidth("Bogus");
+  if (type('~', true) != lexicon[0]) return Fail("an unknown width should keep the lexicon's");
+
+  setWidth("Remembered");
+  const std::string tilde = lexicon[0];
+  if (type('~', true) != tilde) return Fail("nothing learned yet should type the lexicon's ~");
+  const std::string other = tilde == "~" ? "～" : "~";
+  list = press(31).candidateState.candidates;
+  size_t index = indexOf(list, other);
+  if (index == list.size() || !engine->selectCandidate(index))
+    return Fail("cannot pick the other width of ~");
+  std::string text;
+  if ((text = type('~', true)) != other)
+    return Fail("~ should remember the width picked last, typed: " + text);
+  if (type('<', true) != lexicon[1]) return Fail("a pick on ~ must not change Shift+,");
+
+  // remembered across a settings reload and a restart
+  setWidth("Remembered");
+  if (type('~', true) != other) return Fail("a settings reload forgot the width of ~");
+  engine->reset();
+  if (!engine->runtime()->saveLearning()) return Fail("cannot save the width of ~");
+  engine.reset();
+  ChiaKey::EngineConfig remembered;
+  remembered.punctuationWidth = "Remembered";
+  engine = ChiaKey::Engine::Create(paths, remembered, &error);
+  if (!engine) return Fail("punctuation width engine: " + error);
+  engine->runtime()->setPrimaryInputMethod(ChiaKey::Runtime::SmartMandarinIdentifier());
+  engine->runtime()->setAssociatedPhrasesEnabled(false);
+  if ((text = type('~', true)) != other)
+    return Fail("a restart forgot the width of ~, typed: " + text);
+
+  list = press(31).candidateState.candidates;
+  index = indexOf(list, tilde);
+  if (index == list.size() || !engine->selectCandidate(index))
+    return Fail("cannot pick the lexicon's ~ back");
+  if ((text = type('~', true)) != tilde)
+    return Fail("picking the lexicon's width should forget the other, typed: " + text);
+
+  setWidth("Lexicon");
+  engine->reset();
   return 0;
 }
 
@@ -2762,7 +2984,12 @@ int main(int argc, char* argv[]) {
   if (int result =
           RunCandidateExpansionSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
+  if (int result = RunToneReplaceSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
   if (int result = RunBacktickPrefixSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result =
+          RunPunctuationWidthSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
   if (int result = RunCppSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
