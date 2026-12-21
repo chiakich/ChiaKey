@@ -23,6 +23,7 @@ file for terms.
   IBOutlet id _useCharactersSupportedByEncodingCheckBox;
   IBOutlet id _associatedPhraseSpaceCheckBox;
   IBOutlet id _extensionBCheckBox;
+  IBOutlet id _punctuationWidthPopUpButton;
 
   NSMutableDictionary *_phoneticDictionary;
   NSString *_preferenceFilePath;

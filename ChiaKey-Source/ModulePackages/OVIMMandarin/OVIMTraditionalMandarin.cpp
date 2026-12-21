@@ -82,7 +82,8 @@ void OVIMTraditionalMandarinContext::stopSession(
 bool OVIMTraditionalMandarinContext::queryAndCompose(
     OVKeyValueDataTableInterface* dataTable, const string& queryString,
     OVTextBuffer* readingText, OVTextBuffer* composingText,
-    OVCandidateService* candidateService, OVLoaderService* loaderService) {
+    OVCandidateService* candidateService, OVLoaderService* loaderService,
+    bool punctuationKey) {
   vector<string> rawResults = dataTable->valuesForKey(queryString);
   vector<string> extensionRows;
   if (dataTable == m_module->m_BPMFTable && !m_readingBuffer.isEmpty()) {
@@ -131,6 +132,20 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
   for (vector<string>::iterator rsi = extensionRows.begin(); rsi != extensionRows.end(); ++rsi)
     if (encodingService->codepointDrawableByAnyFont(*rsi))
       OVIMMandarinPushUniqueString(&results, *rsi);
+
+  // every style but the list types one mark at once
+  const string& width = m_module->m_cfgPunctuationWidth;
+  if (punctuationKey && !results.empty() && !queryString.empty() &&
+      (width == "Lexicon" || width == "FullWidth" || width == "HalfWidth")) {
+    // the query ends with the character the key typed
+    const string typed =
+        width == "Lexicon"
+            ? results[0]
+            : OVIMMandarinPunctuationInWidth(
+                  results, queryString[queryString.size() - 1],
+                  width == "FullWidth");
+    if (!typed.empty()) results.assign(1, typed);
+  }
 
   if (!results.size()) {
     // if m_readingBuffer is empty, it's not querying a BPMF
@@ -363,7 +378,7 @@ bool OVIMTraditionalMandarinContext::handleKey(
   if (hasPunctuation.first)
     return queryAndCompose(m_module->m_punctuationTable, hasPunctuation.second,
                            readingText, composingText, candidateService,
-                           loaderService);
+                           loaderService, true);
 
   if (key->receivedString().size()) {
     composingText->setText(key->receivedString());
@@ -442,7 +457,7 @@ bool OVIMTraditionalMandarinContext::candidateNonPanelKeyReceived(
         readingText->updateDisplay();
         queryAndCompose(m_module->m_punctuationTable, hasPunctuation.second,
                         readingText, composingText, candidateService,
-                        loaderService);
+                        loaderService, true);
       }
 
       return true;
@@ -472,7 +487,8 @@ OVIMTraditionalMandarin::OVIMTraditionalMandarin()
       m_extensionBTable(0),
       m_useStandardLayoutQueryString(false),
       m_userPhrases(0),
-      m_cfgShowExtensionBCharacters(false) {}
+      m_cfgShowExtensionBCharacters(false),
+      m_cfgPunctuationWidth("Menu") {}
 
 OVIMTraditionalMandarin::~OVIMTraditionalMandarin() {
   if (m_punctuationTable && m_punctuationTable != m_BPMFTable)
@@ -626,6 +642,9 @@ void OVIMTraditionalMandarin::loadConfig(OVKeyValueMap* moduleConfig,
       m_cfgUseCharactersSupportedByEncoding = "";
 
   m_cfgShowExtensionBCharacters = moduleConfig->isKeyTrue("ShowExtensionBCharacters");
+  m_cfgPunctuationWidth = moduleConfig->hasKey("PunctuationWidth")
+                              ? moduleConfig->stringValueForKey("PunctuationWidth")
+                              : string("Menu");
 }
 
 void OVIMTraditionalMandarin::saveConfig(OVKeyValueMap* moduleConfig,
@@ -634,6 +653,7 @@ void OVIMTraditionalMandarin::saveConfig(OVKeyValueMap* moduleConfig,
   moduleConfig->setKeyStringValue("UseCharactersSupportedByEncoding",
                                   m_cfgUseCharactersSupportedByEncoding);
   moduleConfig->setKeyBoolValue("ShowExtensionBCharacters", m_cfgShowExtensionBCharacters);
+  moduleConfig->setKeyStringValue("PunctuationWidth", m_cfgPunctuationWidth);
 
   if (m_cfgCandidateSelectionKeys.size())
     moduleConfig->setKeyStringValue("CandidateSelectionKeys",
