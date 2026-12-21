@@ -36,15 +36,21 @@ CVEncodingService::CVEncodingService()
   // NSLog(@"Of %d UTF-32 chars, the number of unsupported chars is %d",
   // 0x2ffff, m_systemFontUnsupportedCharacters.size());
 
-  CFNotificationCenterAddObserver(
-      CFNotificationCenterGetLocalCenter(), &m_planeTwoDrawable,
-      CVPlaneTwoFontsChanged, kCTFontManagerRegisteredFontsChangedNotification,
-      NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+  // Font Book installs post on the distributed center, in-process ones locally
+  CFNotificationCenterRef centers[] = {CFNotificationCenterGetLocalCenter(),
+                                       CFNotificationCenterGetDistributedCenter()};
+  for (CFNotificationCenterRef center : centers)
+    CFNotificationCenterAddObserver(
+        center, &m_planeTwoDrawable, CVPlaneTwoFontsChanged,
+        kCTFontManagerRegisteredFontsChangedNotification, NULL,
+        CFNotificationSuspensionBehaviorDeliverImmediately);
 }
 
 CVEncodingService::~CVEncodingService() {
   CFNotificationCenterRemoveEveryObserver(CFNotificationCenterGetLocalCenter(),
                                           &m_planeTwoDrawable);
+  CFNotificationCenterRemoveEveryObserver(
+      CFNotificationCenterGetDistributedCenter(), &m_planeTwoDrawable);
   if (m_fallbackBase) CFRelease(m_fallbackBase);
 }
 
