@@ -93,7 +93,8 @@ class OVAFAssociatedPhrase : public OVAroundFilter {
   vector<string> userPhrasesAfter(const string& head);
 
   OVSQLiteConnection* m_phraseDB;
-  // the learning database, when it is not attached to m_phraseDB
+  // the learning database, on a connection of its own: a key waits less for a
+  // locked one here than on m_phraseDB, which waits as long as a save may
   OVSQLiteConnection* m_userPhrases;
   string m_userPhrasePath;
   bool m_cfgSpaceInsertsSpace;

@@ -32,28 +32,6 @@
 
 namespace OpenVanilla {
 
-namespace {
-// False when the table cannot be read.
-bool SelectUserPhrasesAfter(OVSQLiteConnection* db, const char* table,
-                            const string& head, vector<string>* tails) {
-  if (!db) return false;
-  // a range rather than LIKE, so the index on current serves it; no UTF-8 text
-  // sorts after \xff
-  OVSQLiteStatementRef select = db->prepare(
-      "SELECT current FROM %s WHERE current > ?1 AND current < ?2 "
-      "ORDER BY probability DESC, rowid",
-      table);
-  if (!select) return false;
-  select->bindTextToColumn(head, 1);
-  select->bindTextToColumn(head + "\xff", 2);
-  while (select->step() == SQLITE_ROW) {
-    const char* text = select->textOfColumn(0);
-    if (text) tails->push_back(string(text).substr(head.size()));
-  }
-  return true;
-}
-}  // namespace
-
 const string RemoveHeadChar(const string& s) {
   vector<string> v = OVUTF8Helper::SplitStringByCodePoint(s);
   v.erase(v.begin());
@@ -250,14 +228,25 @@ OVAFAssociatedPhrase::~OVAFAssociatedPhrase() {
 
 vector<string> OVAFAssociatedPhrase::userPhrasesAfter(const string& head) {
   vector<string> tails;
-  // Smart Mandarin attaches the learning database to the lexicon
-  if (SelectUserPhrasesAfter(m_phraseDB, "userdb.user_unigrams", head, &tails))
-    return tails;
   // never creates the file: that is Smart Mandarin's to set up
   if (!m_userPhrases && m_userPhrasePath.size() &&
       OVPathHelper::PathExists(m_userPhrasePath))
+    // no busy timeout: while another program writes, the bundled phrases will
+    // do, and even a short one holds the key up for a third of a second
     m_userPhrases = OVSQLiteConnection::Open(m_userPhrasePath);
-  SelectUserPhrasesAfter(m_userPhrases, "user_unigrams", head, &tails);
+  if (!m_userPhrases) return tails;
+  // a range rather than LIKE, so an index on current can serve it; no UTF-8
+  // text sorts after \xff
+  OVSQLiteStatementRef select = m_userPhrases->prepare(
+      "SELECT current FROM user_unigrams WHERE current > ?1 AND current < ?2 "
+      "ORDER BY probability DESC, rowid");
+  if (!select) return tails;
+  select->bindTextToColumn(head, 1);
+  select->bindTextToColumn(head + "\xff", 2);
+  while (select->step() == SQLITE_ROW) {
+    const char* text = select->textOfColumn(0);
+    if (text) tails.push_back(string(text).substr(head.size()));
+  }
   return tails;
 }
 
