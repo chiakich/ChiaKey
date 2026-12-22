@@ -2514,8 +2514,12 @@ int RunSharedLoaderConfigSmoke(const std::string& repoRoot,
   const auto here = open();
   const auto there = open();
   if (!here || !there) return Fail("shared loader runtimes: " + error);
+  // only Windows builds have any
   const auto lookups = there->reverseLookupMethods();
+#if defined(_WIN32)
   if (lookups.empty()) return Fail("no reverse lookup method to test with");
+#endif
+  const std::string lookup = lookups.empty() ? "" : lookups.front().first;
   // a new Engine is what makes a Runtime read the file again
   const auto focus = [&]() { return here->createEngine() != nullptr; };
 
@@ -2527,7 +2531,7 @@ int RunSharedLoaderConfigSmoke(const std::string& repoRoot,
   tick();
   here->setPrimaryInputMethod(smart);
   tick();
-  if (!there->setReverseLookupMethod(lookups.front().first))
+  if (!there->setReverseLookupMethod(lookup))
     return Fail("the reverse lookup method was refused");
   if (!focus() || here->primaryInputMethod() != smart)
     return Fail("reverse lookup set elsewhere undid the input method");
@@ -2539,7 +2543,7 @@ int RunSharedLoaderConfigSmoke(const std::string& repoRoot,
   if (!later) return Fail("shared loader reopened: " + error);
   if (later->primaryInputMethod() != traditional ||
       later->associatedPhrasesEnabled() ||
-      later->reverseLookupMethod() != lookups.front().first)
+      later->reverseLookupMethod() != lookup)
     return Fail("switching the input method undid what was set elsewhere");
   return 0;
 }
