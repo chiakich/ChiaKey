@@ -90,6 +90,7 @@ class OVAFAssociatedPhrase : public OVAroundFilter {
 
  protected:
   // What follows head in the user's phrases that start with it
+  bool openUserPhrases();
   vector<string> userPhrasesAfter(const string& head);
 
   OVSQLiteConnection* m_phraseDB;

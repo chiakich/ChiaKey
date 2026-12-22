@@ -226,15 +226,19 @@ OVAFAssociatedPhrase::~OVAFAssociatedPhrase() {
   delete m_userPhrases;
 }
 
-vector<string> OVAFAssociatedPhrase::userPhrasesAfter(const string& head) {
-  vector<string> tails;
+bool OVAFAssociatedPhrase::openUserPhrases() {
   // never creates the file: that is Smart Mandarin's to set up
   if (!m_userPhrases && m_userPhrasePath.size() &&
       OVPathHelper::PathExists(m_userPhrasePath))
     // no busy timeout: while another program writes, the bundled phrases will
     // do, and even a short one holds the key up for a third of a second
     m_userPhrases = OVSQLiteConnection::Open(m_userPhrasePath);
-  if (!m_userPhrases) return tails;
+  return m_userPhrases != 0;
+}
+
+vector<string> OVAFAssociatedPhrase::userPhrasesAfter(const string& head) {
+  vector<string> tails;
+  if (!openUserPhrases()) return tails;
   // a range rather than LIKE, so an index on current can serve it; no UTF-8
   // text sorts after \xff
   OVSQLiteStatementRef select = m_userPhrases->prepare(
@@ -310,6 +314,13 @@ bool OVAFAssociatedPhrase::initialize(OVPathInfo* pathInfo,
 
   m_userPhrasePath =
       OVPathHelper::PathCat(pathInfo->writablePath, "SmartMandarinUserData.db");
+  // Without it every character typed scans all of the user's phrases, and only
+  // new databases and those the phrase editor opened have it. Done here, not by
+  // Smart Mandarin, as the Mac may never load that.
+  if (openUserPhrases())
+    m_userPhrases->execute(
+        "CREATE INDEX IF NOT EXISTS user_unigrams_current_index "
+        "ON user_unigrams (current)");
   return true;
 }
 

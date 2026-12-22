@@ -549,8 +549,7 @@ int RunAssociatedUserPhraseSmoke(const std::string& repoRoot,
   auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
   if (!engine) return Fail("user phrase engine: " + error);
 
-  // without the index every committed character scans all of the user's phrases;
-  // one opened by an earlier version gets it too
+  // without the index every committed character scans all of the user's phrases
   const std::string userDatabase = paths.writablePath + "/SmartMandarinUserData.db";
   const auto onUserDatabase = [&](const char* sql) {
     sqlite3* database = nullptr;
@@ -571,12 +570,11 @@ int RunAssociatedUserPhraseSmoke(const std::string& repoRoot,
     return Fail("could not drop the phrase index");
   engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
   if (!engine) return Fail("user phrase engine reopened: " + error);
-  if (!onUserDatabase(useIndex))
-    return Fail("an existing learning database should gain the phrase index");
-
   engine->runtime()->setPrimaryInputMethod(
       ChiaKey::Runtime::TraditionalMandarinIdentifier());
   engine->runtime()->setAssociatedPhrasesEnabled(true);
+  if (!onUserDatabase(useIndex))
+    return Fail("associated phrases should index an older learning database");
 
   // ㄖㄣˊ, first candidate; returns the associated phrases of what it typed
   std::string head;
@@ -612,6 +610,19 @@ int RunAssociatedUserPhraseSmoke(const std::string& repoRoot,
     if (phrase != bundled[1]) expected.push_back(phrase);
   if (phrases() != expected)
     return Fail("the user's phrases should come first, each listed once");
+
+  const auto raise = [&](const char* by) {
+    return onUserDatabase(("UPDATE user_unigrams SET probability = probability + " +
+                           std::string(by) + " WHERE current = '" + head +
+                           bundled[1] + "'").c_str());
+  };
+  if (!raise("1")) return Fail("could not make a user phrase more probable");
+  std::vector<std::string> byProbability = expected;
+  std::swap(byProbability[0], byProbability[1]);
+  if (phrases() != byProbability)
+    return Fail("the more probable of the user's phrases should come first");
+  if (!raise("-1") || phrases() != expected)
+    return Fail("equally probable phrases should keep the order they were added");
   ChiaKey::KeyModifiers shift;
   shift.shift = true;
   engine->handleAsciiKey('!', shift);
