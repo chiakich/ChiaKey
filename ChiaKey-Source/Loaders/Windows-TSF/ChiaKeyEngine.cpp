@@ -37,6 +37,7 @@ constexpr char kV2TypedMarker[] = "LexiconV2Typed";
 // in Preferences but not a module's: the rest are, user tables included
 constexpr const wchar_t* kNonModulePlists[] = {
     L"SmartMandarin.plist", L"Windows.plist", L"Loader.plist", L"SymbolWindow.plist", L"StatusWindow.plist",
+    L"SettingsWindow.plist",
 };
 
 bool BoolValue(OVKeyValueMap& map, const char* key, bool fallback) {

@@ -207,6 +207,7 @@ if(CHIAKEY_CSC)
         "${CMAKE_CURRENT_SOURCE_DIR}/Settings/DictionaryForm.cs"
         "${CMAKE_CURRENT_SOURCE_DIR}/Settings/SettingsForm.cs"
         "${CMAKE_CURRENT_SOURCE_DIR}/Settings/PreferenceLayout.cs"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Settings/WindowPlacement.cs"
         "${CMAKE_CURRENT_SOURCE_DIR}/Settings/PhraseEditor.cs"
         "${CMAKE_CURRENT_SOURCE_DIR}/Settings/UpdateService.cs"
         "${CMAKE_CURRENT_SOURCE_DIR}/Settings/UpdatePane.cs"

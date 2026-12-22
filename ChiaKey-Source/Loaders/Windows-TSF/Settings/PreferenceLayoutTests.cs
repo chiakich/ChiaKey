@@ -78,6 +78,52 @@ internal static class PreferenceLayoutTests
         return count;
     }
 
+    private static void CheckFit(MethodInfo fit, Rectangle saved, Rectangle? expected, string what)
+    {
+        // the second screen stands to the left of the first
+        Rectangle[] areas = { new Rectangle(0, 0, 1920, 1040), new Rectangle(-1280, 0, 1280, 984) };
+        object actual = fit.Invoke(null, new object[] { saved, new Size(620, 480), areas });
+        if (!object.Equals(actual, expected.HasValue ? (object)expected.Value : null))
+            throw new Exception(what + ": got " + (actual ?? "none"));
+    }
+
+    // the settings window opens where, and as large as, the user left it
+    private static void CheckPlacement(Assembly assembly, Type type, string root)
+    {
+        MethodInfo fit = assembly.GetType("ChiaKey.Settings.WindowPlacement").GetMethod("Fit",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        CheckFit(fit, new Rectangle(100, 50, 900, 950), new Rectangle(100, 50, 900, 950), "A visible window stays put");
+        CheckFit(fit, new Rectangle(-1200, 20, 700, 700), new Rectangle(-1200, 20, 700, 700), "The second screen is kept");
+        CheckFit(fit, new Rectangle(1700, 900, 800, 600), new Rectangle(1120, 440, 800, 600), "Moved back on screen");
+        CheckFit(fit, new Rectangle(-1200, 20, 1200, 2000), new Rectangle(-1200, 0, 1200, 984), "Shrunk to the screen");
+        CheckFit(fit, new Rectangle(10, 10, 50, 50), new Rectangle(10, 10, 620, 480), "Never below the minimum");
+        CheckFit(fit, new Rectangle(4000, 100, 800, 600), null, "A screen that is gone");
+
+        string file = Path.Combine(root, "Preferences", "SettingsWindow.plist");
+        Rectangle area = Screen.PrimaryScreen.WorkingArea;
+        Rectangle moved;
+        using (Form form = (Form)Activator.CreateInstance(type, new object[] { root, 0 }))
+        {
+            if (form.StartPosition != FormStartPosition.CenterScreen)
+                throw new Exception("The first window must open in the centre");
+            type.GetField("openedBounds", Fields).SetValue(form, form.Bounds);
+            type.GetMethod("SavePlacement", Fields).Invoke(form, null);
+            if (File.Exists(file)) throw new Exception("A window left alone must not be remembered");
+            // rounding to 96 DPI and back may cost a pixel
+            moved = new Rectangle(area.Left + 12, area.Top + 8, form.MinimumSize.Width + 40, form.MinimumSize.Height + 60);
+            form.Bounds = moved;
+            type.GetMethod("SavePlacement", Fields).Invoke(form, null);
+        }
+        using (Form form = (Form)Activator.CreateInstance(type, new object[] { root, 0 }))
+        {
+            if (form.StartPosition != FormStartPosition.Manual || form.Location != moved.Location ||
+                Math.Abs(form.Width - moved.Width) > 1 || Math.Abs(form.Height - moved.Height) > 1)
+                throw new Exception("Reopened at " + form.Bounds + " instead of " + moved);
+        }
+        File.Delete(file);
+        Console.WriteLine("PASS: window placement");
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -111,6 +157,7 @@ internal static class PreferenceLayoutTests
                 }
                 if (clicks != 2) throw new Exception("Toolbar keyboard activation failed");
             }
+            CheckPlacement(assembly, type, root);
             var watch = System.Diagnostics.Stopwatch.StartNew();
             using (Form form = (Form)Activator.CreateInstance(type, new object[] { root, 0 }))
             {
