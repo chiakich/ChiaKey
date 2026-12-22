@@ -376,6 +376,11 @@ run /bin/rm -rf "${BUILT_RESOURCES}/Databases" "${BUILT_RESOURCES}/Scripts/insta
 
 copy_legal_notices
 bundle_lexicon_v2
+# made by Scripts/build-component-compositions.py; without it Ctrl+/ finds nothing
+COMPOSITIONS_DB="${ROOT_DIR}/build/ComponentCompositions.db"
+if [[ -f "${COMPOSITIONS_DB}" ]]; then
+  run /bin/cp "${COMPOSITIONS_DB}" "${BUILT_RESOURCES}/"
+fi
 
 if [[ "${RESET_USER_STATE}" == "1" ]]; then
   run_allow_fail /usr/bin/pkill -f "${DEV_APP_NAME}/Contents/MacOS/${PROCESS_NAME}"

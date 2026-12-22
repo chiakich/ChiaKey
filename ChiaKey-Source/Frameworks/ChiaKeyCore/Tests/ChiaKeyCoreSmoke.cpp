@@ -732,6 +732,123 @@ int RunToneReplaceSmoke(const std::string& repoRoot,
   return 0;
 }
 
+int RunComponentCompositionSmoke(const std::string& repoRoot,
+                                 const std::string& writableDir,
+                                 const std::string& lexiconDatabasePath) {
+  const std::string resources = writableDir + "/compose-resources";
+  std::filesystem::create_directories(resources);
+  const auto readingOf = [&](const std::string& character) {
+    std::string reading;
+    sqlite3* db = nullptr;
+    sqlite3_stmt* statement = nullptr;
+    if (sqlite3_open_v2(lexiconDatabasePath.c_str(), &db, SQLITE_OPEN_READONLY,
+                        nullptr) == SQLITE_OK &&
+        sqlite3_prepare_v2(db,
+                           "SELECT qstring FROM unigrams WHERE current = ? "
+                           "ORDER BY probability DESC LIMIT 1",
+                           -1, &statement, nullptr) == SQLITE_OK) {
+      sqlite3_bind_text(statement, 1, character.c_str(), -1, SQLITE_TRANSIENT);
+      if (sqlite3_step(statement) == SQLITE_ROW)
+        reading = reinterpret_cast<const char*>(sqlite3_column_text(statement, 0));
+    }
+    sqlite3_finalize(statement);
+    sqlite3_close(db);
+    return reading;
+  };
+  const std::string wood = readingOf("木"), lin = readingOf("林"), sen = readingOf("森");
+  if (wood.size() != 2 || lin.size() != 2 || sen.size() != 2)
+    return Fail("the lexicon has no readings for 木 林 森");
+  sqlite3* db = nullptr;
+  const std::string table = resources + "/ComponentCompositions.db";
+  std::remove(table.c_str());
+  const auto row = [](const std::string& key, const std::string& value) {
+    char* sql = sqlite3_mprintf("INSERT INTO compositions VALUES(%Q, %Q);",
+                                key.c_str(), value.c_str());
+    const std::string result = sql;
+    sqlite3_free(sql);
+    return result;
+  };
+  const std::string sql =
+      "CREATE TABLE compositions (key TEXT PRIMARY KEY, value TEXT NOT NULL);" +
+      row(wood + wood, lin + "林" + lin + "琳") + row(wood + wood + wood, sen + "森");
+  const bool made = sqlite3_open(table.c_str(), &db) == SQLITE_OK &&
+                    sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
+  sqlite3_close(db);
+  if (!made) return Fail("could not make a composition table");
+
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = repoRoot + "/ChiaKey-Source";
+  paths.resourcePath = resources;
+  paths.writablePath = writableDir + "/compose";
+  std::filesystem::create_directories(paths.writablePath);
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  std::string error;
+  auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+  if (!engine) return Fail("composition engine: " + error);
+  engine->runtime()->setPrimaryInputMethod(ChiaKey::Runtime::SmartMandarinIdentifier());
+  engine->runtime()->setAssociatedPhrasesEnabled(false);
+  const auto type = [&](const std::string& keys) {
+    engine->reset();
+    for (char key : keys) engine->handleAsciiKey(key);
+    return engine->snapshot().composingText;
+  };
+  const auto compose = [&]() {
+    ChiaKey::KeyEvent key;
+    key.keyCode = '/';
+    key.receivedString = "/";
+    key.modifiers.ctrl = true;
+    return engine->handleKey(key);
+  };
+  typedef std::vector<std::string> Strings;
+  const std::string plainLin = type("xup6");
+
+  type("aj4aj4");
+  const std::string parts = engine->snapshot().composingText;
+  if (!compose() || engine->snapshot().candidateState.candidates != Strings({"林", "琳"}))
+    return Fail("Ctrl+/ after ㄇㄨˋㄇㄨˋ should list 林 琳");
+  ChiaKey::KeyEvent esc;
+  esc.keyCode = 27;
+  engine->handleKey(esc);
+  if (engine->snapshot().composingText != parts || engine->snapshot().candidateState.visible)
+    return Fail("Esc should leave the parts as they were");
+
+  // text before the parts stays, and typing goes on after the new character
+  const std::string you = type("su3");
+  type("su3aj4aj4");
+  compose();
+  engine->handleAsciiKey('2');
+  ChiaKey::EngineState state = engine->snapshot();
+  if (state.composingText != you + "琳" || state.cursorPosition != 2 ||
+      state.candidateState.visible)
+    return Fail("picking 琳 gave " + state.composingText);
+  engine->handleAsciiKey('s');
+  engine->handleAsciiKey('u');
+  engine->handleAsciiKey('3');
+  if (engine->snapshot().composingText.compare(0, 6, you + "琳") != 0)
+    return Fail("typing on lost 琳: " + engine->snapshot().composingText);
+  if (type("xup6") != plainLin) return Fail("picking 琳 was learned for ㄌㄧㄣˊ");
+
+  type("aj4aj4aj4");
+  compose();
+  if (engine->snapshot().candidateState.candidates != Strings({"森", "林", "琳"}))
+    return Fail("three parts should list 森 before the last two parts");
+  engine->handleAsciiKey('1');
+  if (engine->snapshot().composingText != "森")
+    return Fail("picking 森 gave " + engine->snapshot().composingText);
+
+  type("su3");
+  if (!compose() || !engine->snapshot().beeped || engine->snapshot().composingText != you)
+    return Fail("parts that build nothing should only beep");
+  type("aj");
+  if (!compose() || engine->snapshot().readingText.empty())
+    return Fail("Ctrl+/ inside a reading should be kept from the app and leave the reading");
+  type("aj4aj4aj");
+  if (!compose()) return Fail("Ctrl+/ inside a later reading should be kept from the app");
+  engine->reset();
+  if (compose()) return Fail("Ctrl+/ with nothing composed belongs to the app");
+  return 0;
+}
+
 int RunBacktickPrefixSmoke(const std::string& repoRoot,
                            const std::string& writableDir,
                            const std::string& lexiconDatabasePath) {
@@ -3292,6 +3409,9 @@ int main(int argc, char* argv[]) {
           RunCandidateExpansionSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
   if (int result = RunToneReplaceSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result =
+          RunComponentCompositionSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
   if (int result = RunBacktickPrefixSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;

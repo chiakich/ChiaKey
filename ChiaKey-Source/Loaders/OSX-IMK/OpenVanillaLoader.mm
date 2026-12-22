@@ -383,6 +383,7 @@ using namespace OpenVanilla;
 - (void)_addInitializedStaticMoudlePackages {
   OVModulePackage *pkg;
   OVPathInfo pathInfo = _loaderPolicy->modulePackagePathInfoFromPath("");
+  pathInfo.resourcePath = [[[NSBundle mainBundle] resourcePath] UTF8String];
 
   // Each initialize() reads its own data -- the Mandarin package constructs
   // the language model over the cooked lexicon -- so on a cold disk this is

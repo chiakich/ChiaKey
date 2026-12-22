@@ -74,6 +74,13 @@ struct PhraseCompletion {
   string suffix;
 };
 
+// A character its parts spell: 木木 before the cursor can become 林.
+struct ComponentComposition {
+  string qstring;
+  string text;
+  size_t blocks = 0;
+};
+
 enum PunctuationWidth {
   kPunctuationWidthLexicon,
   kPunctuationWidthFull,
@@ -301,6 +308,35 @@ class ManjusriComposer {
         update();
         return true;
       }
+    }
+    return false;
+  }
+
+  bool composeBlocks(size_t from, const ComponentComposition& composition,
+                     StringFilter* filter = 0) {
+    // staged so a refused reading leaves the parts as they were
+    Graph staged(m_graph);
+    const bool brokeBefore = staged.hasForcedBreakAt(from);
+    for (size_t i = 0; i < composition.blocks; ++i)
+      if (!staged.removeQueryBlockAndBuild(from, filter)) return false;
+    if (!staged.insertQueryBlockAndBuild(composition.qstring, from, filter))
+      return false;
+    if (brokeBefore) staged.restoreForcedBreakAt(from);
+
+    const CandidateVector candidates = staged.candidatesAtIndex(from, false);
+    for (const Candidate& candidate : candidates) {
+      const Node& node = *candidate.second;
+      if (node.location() != Location(from, 1) ||
+          candidate.first.first != composition.text)
+        continue;
+      // never learned: the reading itself still means its usual character
+      staged.overrideNodeCandidate(node, composition.text, false);
+      m_pendingStartEnd = 0;
+      m_graph = staged;
+      m_latestCandidate.clear();
+      m_latestCandidateContextPicks.clear();
+      update();
+      return true;
     }
     return false;
   }
@@ -672,7 +708,7 @@ class OVIMSmartMandarinContext : public OVEventHandlingContext {
   // aligned with the candidate list the composer last collected
   const vector<bool>& latestCandidateContextPicks() const {
     static const vector<bool> empty;
-    if (!m_completions.empty()) return empty;
+    if (!m_completions.empty() || !m_compositions.empty()) return empty;
     return m_manjusri.latestCandidateContextPicks();
   }
 
@@ -684,6 +720,14 @@ class OVIMSmartMandarinContext : public OVEventHandlingContext {
                       OVLoaderService* loaderService);
   bool handleQuickUserUnigramKey(const OVKey* key, OVTextBuffer* composingText,
                                  OVLoaderService* loaderService);
+  bool handleComposeByComponentsKey(const OVKey* key,
+                                    OVTextBuffer* composingText,
+                                    OVCandidateService* candidateService,
+                                    OVLoaderService* loaderService,
+                                    StringFilter* filter);
+  void showCandidatePanel(const vector<string>& candidates,
+                          OVCandidateService* candidateService,
+                          OVLoaderService* loaderService);
   void refreshComposingText(OVTextBuffer* composingText);
   void refreshPhraseCompletion(OVTextBuffer* composingText,
                                OVCandidateService* candidateService,
@@ -706,6 +750,8 @@ class OVIMSmartMandarinContext : public OVEventHandlingContext {
   bool m_markMode;
   size_t m_markCursor;
   vector<PhraseCompletion> m_completions;
+  // what the open candidate panel lists, when Ctrl+/ opened it
+  vector<ComponentComposition> m_compositions;
   bool m_phraseCompletionEnabled = false;
   bool m_completionShiftCyclePending = false;
   string m_completionDismissedText;
@@ -746,7 +792,12 @@ class OVIMSmartMandarin : public OVInputMethod {
 #endif
 
  protected:
+  // likeliest first; empty without the table
+  vector<ComponentComposition> compositionsForKey(const string& key);
+
   LanguageModel* m_LM;
+  string m_compositionsPath;
+  OVSQLiteConnection* m_compositionsDB = 0;
 
 #if CHIAKEY_TYPING_LOGS
   TypingRepairStore* m_typingRepairStore = 0;

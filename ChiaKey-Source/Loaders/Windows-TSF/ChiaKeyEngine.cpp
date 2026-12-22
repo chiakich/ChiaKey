@@ -295,8 +295,10 @@ ChiaKey::RuntimePaths DefaultPaths(const std::wstring& writableRoot, bool shareW
     const std::wstring moduleDirectory = ModuleDirectory();
     ChiaKey::RuntimePaths paths;
     paths.loadedPath = WideToUtf8(moduleDirectory);
-    paths.resourcePath = paths.loadedPath;
-    paths.lexiconDatabasePath = WideToUtf8(BundledLexiconPath(moduleDirectory, PublishedBackendDirectory()));
+    const std::wstring published = PublishedBackendDirectory();
+    const std::wstring compositions = BundledFilePath(moduleDirectory, published, L"ComponentCompositions.db");
+    paths.resourcePath = WideToUtf8(compositions.substr(0, compositions.find_last_of(L"\\/")));
+    paths.lexiconDatabasePath = WideToUtf8(BundledLexiconPath(moduleDirectory, published));
     paths.lexiconPackageRoot = LexiconPackageRoot();
     if (!writableRoot.empty()) {
         const std::wstring writable = writableRoot + L"\\ChiaKey";
@@ -656,22 +658,31 @@ bool IsQuickUserPhraseKey(const KeyEvent& event) {
 
 }  // namespace
 
-std::wstring BundledLexiconPath(const std::wstring& moduleDirectory,
-                                const std::wstring& publishedDirectory) {
-    // the installer puts the 32-bit DLL in a subfolder and ships the package once
-    auto inFolderOrParent = [](const std::wstring& directory) {
-        std::wstring lexicon = directory + L"\\LexiconV2\\lexicon.db";
-        if (GetFileAttributesW(lexicon.c_str()) != INVALID_FILE_ATTRIBUTES) return lexicon;
+std::wstring BundledFilePath(const std::wstring& moduleDirectory,
+                             const std::wstring& publishedDirectory, const std::wstring& name) {
+    // the installer puts the 32-bit DLL in a subfolder and ships shared files once
+    auto inFolderOrParent = [&name](const std::wstring& directory) {
+        std::wstring file = directory + L"\\" + name;
+        if (GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES) return file;
         const size_t separator = directory.find_last_of(L"\\/");
         if (separator == std::wstring::npos) return std::wstring();
-        lexicon = directory.substr(0, separator) + L"\\LexiconV2\\lexicon.db";
-        return GetFileAttributesW(lexicon.c_str()) != INVALID_FILE_ATTRIBUTES ? lexicon : std::wstring();
+        file = directory.substr(0, separator) + L"\\" + name;
+        return GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES ? file : std::wstring();
     };
-    std::wstring lexicon = inFolderOrParent(moduleDirectory);
+    std::wstring file = inFolderOrParent(moduleDirectory);
     // An app still running an earlier version after an upgrade removed that version's folder
-    // (it switches to the new one only when idle) types on the installed version's lexicon.
-    if (lexicon.empty() && !publishedDirectory.empty()) lexicon = inFolderOrParent(publishedDirectory);
-    return lexicon.empty() ? moduleDirectory + L"\\LexiconV2\\lexicon.db" : lexicon;
+    // (it switches to the new one only when idle) types with the installed version's files.
+    if (file.empty() && !publishedDirectory.empty()) file = inFolderOrParent(publishedDirectory);
+    return file.empty() ? moduleDirectory + L"\\" + name : file;
+}
+
+std::wstring BundledLexiconPath(const std::wstring& moduleDirectory,
+                                const std::wstring& publishedDirectory) {
+    return BundledFilePath(moduleDirectory, publishedDirectory, L"LexiconV2\\lexicon.db");
+}
+
+bool IsComposeByComponentsKey(const KeyEvent& event) {
+    return event.control && !event.alt && !event.shift && PrintableAsciiFromVirtualKey(event) == '/';
 }
 
 bool IsInputMethodControlKey(const KeyEvent& event) {
@@ -1470,6 +1481,10 @@ bool EngineSession::wantsKey(const KeyEvent& event) const {
     if (!composing && IsNavigationOrEditingKey(event.virtualKey)) return false;
     // Ctrl+1..9 marks the last N composed characters as a user phrase
     if (IsQuickUserPhraseKey(event)) return composing;
+    // apps use Ctrl+/ too (editors toggle comments), so only the mode that composes takes it
+    if (IsComposeByComponentsKey(event))
+        return composing && engine_->runtime()->primaryInputMethod() ==
+                                ChiaKey::Runtime::SmartMandarinIdentifier();
     // punctuation chords always type; Ctrl+0/1 is left to app zoom and tab keys when idle
     if (IsInputMethodControlKey(event)) return composing || !IsPunctuationListKey(event);
     if (event.control || event.alt) return false;

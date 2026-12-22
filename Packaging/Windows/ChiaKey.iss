@@ -101,6 +101,10 @@ Source: "{#X64Dir}\LexiconV2\*"; DestDir: "{app}\{#Version}\LexiconV2"; Flags: i
 #else
   #error LexiconV2\manifest.json is missing next to the x64 build: the installer ships no other lexicon
 #endif
+; what Ctrl+/ composes characters from; without it the key only beeps
+#if FileExists(AddBackslash(X64Dir) + "ComponentCompositions.db")
+Source: "{#X64Dir}\ComponentCompositions.db"; DestDir: "{app}\{#Version}"; Flags: ignoreversion uninsrestartdelete
+#endif
 Source: "{#X64Dir}\WebView2-LICENSE.txt"; DestDir: "{app}\{#Version}"; Flags: ignoreversion
 Source: "{#X64Dir}\phrase-editor.ico"; DestDir: "{app}\{#Version}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}\{#Version}"; DestName: "LICENSE.txt"; Flags: ignoreversion
