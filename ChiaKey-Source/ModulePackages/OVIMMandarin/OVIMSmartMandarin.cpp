@@ -1628,6 +1628,11 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
       userDB->createIndexOnTable("user_unigrams_index", "user_unigrams",
                                  "qstring");
     }
+    // associated phrases look the user's up by their first character; made here
+    // for databases the phrase editor, which adds it too, never opened
+    userDB->execute(
+        "CREATE INDEX IF NOT EXISTS user_unigrams_current_index "
+        "ON user_unigrams (current)");
 
     if (!userDB->hasTable("user_bigram_cache")) {
       userDB->createTable("user_bigram_cache",

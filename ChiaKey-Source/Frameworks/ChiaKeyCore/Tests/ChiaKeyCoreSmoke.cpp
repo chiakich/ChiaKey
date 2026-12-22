@@ -548,6 +548,32 @@ int RunAssociatedUserPhraseSmoke(const std::string& repoRoot,
   std::string error;
   auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
   if (!engine) return Fail("user phrase engine: " + error);
+
+  // without the index every committed character scans all of the user's phrases;
+  // one opened by an earlier version gets it too
+  const std::string userDatabase = paths.writablePath + "/SmartMandarinUserData.db";
+  const auto onUserDatabase = [&](const char* sql) {
+    sqlite3* database = nullptr;
+    const bool ok = sqlite3_open(userDatabase.c_str(), &database) == SQLITE_OK &&
+                    sqlite3_exec(database, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
+    sqlite3_close(database);
+    return ok;
+  };
+  // refused when there is no such index
+  const char* const useIndex =
+      "SELECT current FROM user_unigrams INDEXED BY user_unigrams_current_index "
+      "WHERE current > 'a' AND current < 'b'";
+  if (!onUserDatabase(useIndex))
+    return Fail("a new learning database should index its phrases");
+  engine.reset();
+  if (!onUserDatabase("DROP INDEX user_unigrams_current_index") ||
+      onUserDatabase(useIndex))
+    return Fail("could not drop the phrase index");
+  engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+  if (!engine) return Fail("user phrase engine reopened: " + error);
+  if (!onUserDatabase(useIndex))
+    return Fail("an existing learning database should gain the phrase index");
+
   engine->runtime()->setPrimaryInputMethod(
       ChiaKey::Runtime::TraditionalMandarinIdentifier());
   engine->runtime()->setAssociatedPhrasesEnabled(true);
@@ -597,7 +623,6 @@ int RunAssociatedUserPhraseSmoke(const std::string& repoRoot,
   // another program holding the learning database must not hold up the key that
   // brings up the phrases; the reading before it waits for its own query
   sqlite3* writer = nullptr;
-  const std::string userDatabase = paths.writablePath + "/SmartMandarinUserData.db";
   if (sqlite3_open(userDatabase.c_str(), &writer) != SQLITE_OK ||
       sqlite3_exec(writer, "BEGIN EXCLUSIVE", nullptr, nullptr, nullptr) != SQLITE_OK) {
     sqlite3_close(writer);
