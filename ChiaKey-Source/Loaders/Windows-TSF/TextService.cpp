@@ -608,6 +608,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadManager, TfClientId cli
             Trace("AdviseFunctionProvider hr=0x%08lX", static_cast<unsigned long>(providerResult));
         }
         setChineseMode(startupChineseMode(CurrentFrontendSettings().initialInputMode), false);
+        startupModePending_ = !engine_ || !engine_->ready();
         setFullWidthMode(false);
         BOOL threadFocused = FALSE;
         if (SUCCEEDED(threadManager_->IsThreadFocus(&threadFocused)) && threadFocused &&
@@ -1008,6 +1009,8 @@ void TextService::notifyMode(const std::wstring& text) {
 
 void TextService::setChineseMode(bool enabled, bool notify) {
     ReloadActivity activity(reloadActivity_);
+    // a mode chosen since the activation is not one to start over
+    startupModePending_ = false;
     // ending a composition without clearing its range commits the visible text
     if (!enabled && !requestCommitComposition()) {
         Trace("InputMode switch deferred: composition commit unavailable");
@@ -1191,6 +1194,7 @@ bool TextService::selectInputMethod(const std::string& identifier) {
         if (!requestCommitComposition()) return false;
         if (!SelectInputMethod(identifier)) return false;
     }
+    startupModePending_ = false;
     if (!chineseMode_) {
         setChineseMode(true);
         publishInputMode();
@@ -1230,7 +1234,13 @@ KeyEvent TextService::translateKey(WPARAM wparam, LPARAM lparam) const {
 // keys and focus bring back an engine the activation could not open; otherwise only switching
 // input methods would
 void TextService::reopenEngine() {
-    if (engine_ && !engine_->ready()) engine_->reopen();
+    if (!engine_ || engine_->ready() || !engine_->reopen()) return;
+    applyPendingStartupMode(CurrentFrontendSettings().initialInputMode);
+}
+
+// the settings open with the runtime, so an activation without one started in Chinese
+void TextService::applyPendingStartupMode(InitialInputMode mode) {
+    if (startupModePending_) setChineseMode(startupChineseMode(mode), false);
 }
 
 bool TextService::isPotentialKey(const KeyEvent& event) const {

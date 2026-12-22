@@ -1248,7 +1248,13 @@ void TestRuntimeLetGo(const std::string& writable) {
 // a session that started while its runtime could not open types once it can
 void TestSessionReopens(const std::string& lexicon) {
     Check(RuntimeGoneWithin(20000), "no runtime is open before the lexicon is held shut");
-    HANDLE held = CreateFileA(lexicon.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    // the runtime leaves the holder just before it closes the lexicon
+    HANDLE held = INVALID_HANDLE_VALUE;
+    for (const ULONGLONG until = GetTickCount64() + 5000;; Sleep(20)) {
+        held = CreateFileA(lexicon.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (held != INVALID_HANDLE_VALUE || GetLastError() != ERROR_SHARING_VIOLATION ||
+            GetTickCount64() >= until) break;
+    }
     Check(held != INVALID_HANDLE_VALUE, "the lexicon can be held shut");
     if (held == INVALID_HANDLE_VALUE) return;
     std::unique_ptr<EngineSession> session = EngineSession::Create();
