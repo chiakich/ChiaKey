@@ -538,6 +538,132 @@ int RunAssociatedPhraseSpaceSmoke(const std::string& repoRoot,
   return 0;
 }
 
+int RunAssociatedUserPhraseSmoke(const std::string& repoRoot,
+                                 const std::string& writableDir,
+                                 const std::string& lexiconDatabasePath) {
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = writableDir + "/phrase-user";
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  std::string error;
+  auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+  if (!engine) return Fail("user phrase engine: " + error);
+
+  // without the index every committed character scans all of the user's phrases
+  const std::string userDatabase = paths.writablePath + "/SmartMandarinUserData.db";
+  const auto onUserDatabase = [&](const char* sql) {
+    sqlite3* database = nullptr;
+    const bool ok = sqlite3_open(userDatabase.c_str(), &database) == SQLITE_OK &&
+                    sqlite3_exec(database, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
+    sqlite3_close(database);
+    return ok;
+  };
+  // refused when there is no such index
+  const char* const useIndex =
+      "SELECT current FROM user_unigrams INDEXED BY user_unigrams_current_index "
+      "WHERE current > 'a' AND current < 'b'";
+  if (!onUserDatabase(useIndex))
+    return Fail("a new learning database should index its phrases");
+  engine.reset();
+  if (!onUserDatabase("DROP INDEX user_unigrams_current_index") ||
+      onUserDatabase(useIndex))
+    return Fail("could not drop the phrase index");
+  engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+  if (!engine) return Fail("user phrase engine reopened: " + error);
+  engine->runtime()->setPrimaryInputMethod(
+      ChiaKey::Runtime::TraditionalMandarinIdentifier());
+  engine->runtime()->setAssociatedPhrasesEnabled(true);
+  if (!onUserDatabase(useIndex))
+    return Fail("associated phrases should index an older learning database");
+
+  // ㄖㄣˊ, first candidate; returns the associated phrases of what it typed
+  std::string head;
+  std::chrono::steady_clock::duration commitTime{};
+  const auto phrases = [&]() {
+    engine->reset();
+    for (char key : std::string("bp6")) engine->handleAsciiKey(key);
+    const auto start = std::chrono::steady_clock::now();
+    if (engine->snapshot().candidateState.visible) engine->handleAsciiKey('1');
+    commitTime = std::chrono::steady_clock::now() - start;
+    const auto state = engine->snapshot();
+    head = state.committedText;
+    engine->acknowledgeCommit();
+    return state.candidateState.visible ? state.candidateState.candidates
+                                        : std::vector<std::string>();
+  };
+
+  const std::vector<std::string> bundled = phrases();
+  if (head.empty() || bundled.size() < 2)
+    return Fail("expected bundled associated phrases after ㄖㄣˊ");
+
+  auto store = ChiaKey::UserPhraseStore::Open(paths.writablePath,
+                                              lexiconDatabasePath, "", &error);
+  if (!store) return Fail("user phrase store: " + error);
+  ChiaKey::UserPhrase own, repeated, inner;
+  if (!store->add(head + "宙無敵", "", &own) ||
+      !store->add(head + bundled[1], "", &repeated) ||
+      !store->add("宙" + head, "", &inner))
+    return Fail("could not add phrases starting with " + head);
+
+  std::vector<std::string> expected = {"宙無敵", bundled[1]};
+  for (const std::string& phrase : bundled)
+    if (phrase != bundled[1]) expected.push_back(phrase);
+  if (phrases() != expected)
+    return Fail("the user's phrases should come first, each listed once");
+
+  const auto raise = [&](const char* by) {
+    return onUserDatabase(("UPDATE user_unigrams SET probability = probability + " +
+                           std::string(by) + " WHERE current = '" + head +
+                           bundled[1] + "'").c_str());
+  };
+  if (!raise("1")) return Fail("could not make a user phrase more probable");
+  std::vector<std::string> byProbability = expected;
+  std::swap(byProbability[0], byProbability[1]);
+  if (phrases() != byProbability)
+    return Fail("the more probable of the user's phrases should come first");
+  if (!raise("-1") || phrases() != expected)
+    return Fail("equally probable phrases should keep the order they were added");
+  ChiaKey::KeyModifiers shift;
+  shift.shift = true;
+  engine->handleAsciiKey('!', shift);
+  if (engine->snapshot().committedText != "宙無敵")
+    return Fail("Shift+1 should type the rest of the user's phrase, got: [" +
+                engine->snapshot().committedText + "]");
+  engine->acknowledgeCommit();
+
+  // another program holding the learning database must not hold up the key that
+  // brings up the phrases; the reading before it waits for its own query
+  sqlite3* writer = nullptr;
+  if (sqlite3_open(userDatabase.c_str(), &writer) != SQLITE_OK ||
+      sqlite3_exec(writer, "BEGIN EXCLUSIVE", nullptr, nullptr, nullptr) != SQLITE_OK) {
+    sqlite3_close(writer);
+    return Fail("could not lock the learning database");
+  }
+  const std::vector<std::string> whileLocked = phrases();
+  auto quickest = commitTime;
+  // a busy machine can slow one try, not every one
+  for (int i = 0; i < 4; ++i) {
+    phrases();
+    quickest = std::min(quickest, commitTime);
+  }
+  sqlite3_exec(writer, "ROLLBACK", nullptr, nullptr, nullptr);
+  sqlite3_close(writer);
+  // a WAL database, as the Mac app's, stays readable meanwhile
+  if (whileLocked != bundled && whileLocked != expected)
+    return Fail("a locked learning database should leave the bundled phrases");
+  // even a short busy timeout takes about 350 ms on Windows; none, about 45
+  if (quickest > std::chrono::milliseconds(200))
+    return Fail("associated phrases waited for a locked learning database");
+  if (phrases() != expected)
+    return Fail("the user's phrases should be back once it is unlocked");
+
+  if (!store->remove({own.rowid, repeated.rowid, inner.rowid}))
+    return Fail("could not remove the phrases again");
+  if (phrases() != bundled)
+    return Fail("removed phrases should no longer be suggested");
+  return 0;
+}
+
 int RunToneReplaceSmoke(const std::string& repoRoot,
                         const std::string& writableDir,
                         const std::string& lexiconDatabasePath) {
@@ -3095,6 +3221,9 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result = RunAssociatedPhraseSpaceSmoke(repoRoot, writableDir,
                                                  lexiconDatabasePath))
+    return result;
+  if (int result = RunAssociatedUserPhraseSmoke(repoRoot, writableDir,
+                                                lexiconDatabasePath))
     return result;
   if (int result =
           RunCandidateExpansionSmoke(repoRoot, writableDir, lexiconDatabasePath))

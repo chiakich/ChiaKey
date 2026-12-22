@@ -733,8 +733,8 @@ Version </en>
     <en>Canned messages</en>
   </string>
   <string>
-    <source>符號表最後一頁的自訂訊息，一行一則。</source>
-    <en>Custom messages on the last symbol page, one per line.</en>
+    <source>加入的訊息會列在符號表最後一頁，一行一則。按 Ctrl+Alt+. 開啟符號表。</source>
+    <en>Messages you add, one per line, appear on the last page of the symbol table. Press Ctrl+Alt+. to open it.</en>
   </string>
   <string>
     <source>符號表資料</source>

@@ -120,9 +120,13 @@ class OVSQLiteStatement {
 inline sqlite3* OVSQLiteConnection::connection() { return m_connection; }
 
 inline OVSQLiteConnection* OVSQLiteConnection::Open(const string& filename) {
-  sqlite3* connection;
+  sqlite3* connection = 0;
 
-  if (sqlite3_open(filename.c_str(), &connection) != SQLITE_OK) return 0;
+  if (sqlite3_open(filename.c_str(), &connection) != SQLITE_OK) {
+    // as below: a failed open still hands back a handle
+    if (connection) sqlite3_close(connection);
+    return 0;
+  }
 
   if (!connection) return 0;
 

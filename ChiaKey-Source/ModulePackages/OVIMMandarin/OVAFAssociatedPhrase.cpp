@@ -28,6 +28,8 @@
 
 #include "OVAFAssociatedPhrase.h"
 
+#include <set>
+
 namespace OpenVanilla {
 
 const string RemoveHeadChar(const string& s) {
@@ -171,9 +173,16 @@ bool OVAFAssociatedPhraseContext::handleDirectText(
     m_selectStatement->bindTextToColumn(chrs[0], 1);
 
     // it's guaranteed to have only one row, so...
+    vector<string> phrases;
     while (m_selectStatement->step() == SQLITE_ROW)
-      m_candidates =
-          OVStringHelper::Split(m_selectStatement->textOfColumn(0), ',');
+      phrases = OVStringHelper::Split(m_selectStatement->textOfColumn(0), ',');
+
+    // the user's own phrases come first
+    vector<string> ordered = m_module->userPhrasesAfter(chrs[0]);
+    ordered.insert(ordered.end(), phrases.begin(), phrases.end());
+    set<string> seen;
+    for (size_t i = 0; i < ordered.size(); ++i)
+      if (seen.insert(ordered[i]).second) m_candidates.push_back(ordered[i]);
 
     if (m_candidates.size()) {
       //            OVOneDimensionalCandidatePanel* panel =
@@ -207,13 +216,42 @@ bool OVAFAssociatedPhraseContext::handleDirectText(
 }
 
 OVAFAssociatedPhrase::OVAFAssociatedPhrase()
-    : m_phraseDB(0), m_cfgSpaceInsertsSpace(false) {}
+    : m_phraseDB(0), m_userPhrases(0), m_cfgSpaceInsertsSpace(false) {}
 
 OVAFAssociatedPhrase::~OVAFAssociatedPhrase() {
   // DON'T DELETE THE DB FROM LOADER SERVICE HERE!
 
   // if (m_phraseDB)
   //     delete m_phraseDB;
+  delete m_userPhrases;
+}
+
+bool OVAFAssociatedPhrase::openUserPhrases() {
+  // never creates the file: that is Smart Mandarin's to set up
+  if (!m_userPhrases && m_userPhrasePath.size() &&
+      OVPathHelper::PathExists(m_userPhrasePath))
+    // no busy timeout: while another program writes, the bundled phrases will
+    // do, and even a short one holds the key up for a third of a second
+    m_userPhrases = OVSQLiteConnection::Open(m_userPhrasePath);
+  return m_userPhrases != 0;
+}
+
+vector<string> OVAFAssociatedPhrase::userPhrasesAfter(const string& head) {
+  vector<string> tails;
+  if (!openUserPhrases()) return tails;
+  // a range rather than LIKE, so an index on current can serve it; no UTF-8
+  // text sorts after \xff
+  OVSQLiteStatementRef select = m_userPhrases->prepare(
+      "SELECT current FROM user_unigrams WHERE current > ?1 AND current < ?2 "
+      "ORDER BY probability DESC, rowid");
+  if (!select) return tails;
+  select->bindTextToColumn(head, 1);
+  select->bindTextToColumn(head + "\xff", 2);
+  while (select->step() == SQLITE_ROW) {
+    const char* text = select->textOfColumn(0);
+    if (text) tails.push_back(string(text).substr(head.size()));
+  }
+  return tails;
 }
 
 OVEventHandlingContext* OVAFAssociatedPhrase::createContext() {
@@ -274,10 +312,22 @@ bool OVAFAssociatedPhrase::initialize(OVPathInfo* pathInfo,
     return false;
   }
 
+  m_userPhrasePath =
+      OVPathHelper::PathCat(pathInfo->writablePath, "SmartMandarinUserData.db");
+  // Without it every character typed scans all of the user's phrases, and only
+  // new databases and those the phrase editor opened have it. Done here, not by
+  // Smart Mandarin, as the Mac may never load that.
+  if (openUserPhrases())
+    m_userPhrases->execute(
+        "CREATE INDEX IF NOT EXISTS user_unigrams_current_index "
+        "ON user_unigrams (current)");
   return true;
 }
 
-void OVAFAssociatedPhrase::finalize() {}
+void OVAFAssociatedPhrase::finalize() {
+  delete m_userPhrases;
+  m_userPhrases = 0;
+}
 
 void OVAFAssociatedPhrase::loadConfig(OVKeyValueMap* moduleConfig,
                                       OVLoaderService* loaderService) {
