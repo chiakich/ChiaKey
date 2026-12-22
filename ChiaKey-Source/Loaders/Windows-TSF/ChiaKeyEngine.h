@@ -170,8 +170,8 @@ bool InitializeRuntime(const ChiaKey::RuntimePaths& paths, std::string* errorMes
 bool RuntimeLoaded();
 // for tests: how long a runtime outlives its last session (30 s otherwise)
 void SetRuntimeReleaseDelayForTests(unsigned milliseconds);
-// for tests: runtimes this process has opened so far
-unsigned RuntimesOpenedForTests();
+// runtimes this process has opened so far
+unsigned RuntimesOpened();
 // for tests: how soon learning is saved after a key, and at the latest while typing (1 s and 5 s
 // otherwise). Waits out a save already running and calls off the next, until a key or saveLearningSoon().
 void SetLearningSaveDelaysForTests(unsigned idleMilliseconds, unsigned maxMilliseconds);
@@ -212,6 +212,7 @@ private:
         : engine_(std::move(engine)) {}
     std::unique_ptr<ChiaKey::Engine> engine_;
     unsigned long long nextReopen_ = 0;
+    unsigned runtimesOpenedAtReopen_ = 0;
 };
 
 }  // namespace ChiaKey::WindowsTsf

@@ -538,14 +538,17 @@ STDMETHODIMP TextService::GetReloadState(DWORD* state) {
 
 STDMETHODIMP TextService::RestoreReloadState(DWORD state) {
     ReloadActivity activity(reloadActivity_);
-    // a reload that is recovering asks again every few seconds
-    if (!engine_ || !engine_->reopen()) return E_FAIL;
-    // follows ActivateEx, which may have started in English; not a switch to announce
-    setChineseMode((state & kReloadChinese) != 0, false);
-    setFullWidthMode((state & kReloadFullWidth) != 0);
-    // the restored mode is this thread's own, not one to replace on the next focus
-    markSharedInputModeSeen();
-    return S_OK;
+    // a reload that is recovering asks again every few seconds until there is an engine;
+    // the modes come back the first time, so nothing chosen or typed since is undone
+    if (!reloadStateRestored_) {
+        reloadStateRestored_ = true;
+        // follows ActivateEx, which may have started in English; not a switch to announce
+        setChineseMode((state & kReloadChinese) != 0, false);
+        setFullWidthMode((state & kReloadFullWidth) != 0);
+        // the restored mode is this thread's own, not one to replace on the next focus
+        markSharedInputModeSeen();
+    }
+    return engine_ && engine_->reopen() ? S_OK : E_FAIL;
 }
 
 STDMETHODIMP TextService::Activate(ITfThreadMgr* threadManager, TfClientId clientId) {
@@ -575,6 +578,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadManager, TfClientId cli
     if (!threadManager || clientId == TF_CLIENTID_NULL) return E_INVALIDARG;
     if (threadManager_) return S_OK;
 
+    reloadStateRestored_ = false;
     secureMode_ = (flags & TF_TMAE_SECUREMODE) != 0;
     uiLessMode_ = (flags & TF_TMAE_UIELEMENTENABLEDONLY) != 0;
     threadManager->QueryInterface(IID_PPV_ARGS(&uiElementManager_));

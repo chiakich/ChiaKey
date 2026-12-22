@@ -1133,8 +1133,8 @@ void TestLearningSavedWhileActive(const std::string& writable) {
     session->saveLearningSoon();
     Check(PicksRiseWithin(writable, picks, 20000), "a pick is saved before the lexicon changes");
     SetLearningSaveDelaysForTests(kNever, kNever);
-    const unsigned opened = RuntimesOpenedForTests();
-    Check(SwitchRuntimeForTests() && RuntimesOpenedForTests() == opened + 1, "a second runtime opens");
+    const unsigned opened = RuntimesOpened();
+    Check(SwitchRuntimeForTests() && RuntimesOpened() == opened + 1, "a second runtime opens");
     before = LearnedOnDisk(writable);
     Check(session->handleKey(Key(VK_DOWN)).candidatesVisible, "the composition goes on");
     KeyEvent pick;
@@ -1197,7 +1197,7 @@ void TestRuntimeLetGo(const std::string& writable) {
     SetRuntimeReleaseDelayForTests(60000);
     std::unique_ptr<EngineSession> first = EngineSession::Create();
     std::unique_ptr<EngineSession> second = EngineSession::Create();
-    const unsigned opened = RuntimesOpenedForTests();
+    const unsigned opened = RuntimesOpened();
     Check(RuntimeLoaded(), "a session holds the runtime");
     first.reset();
     Check(RuntimeLoaded(), "the runtime stays while another session lives");
@@ -1206,14 +1206,14 @@ void TestRuntimeLetGo(const std::string& writable) {
 
     // back within the delay: the pending release is called off, caches still warm
     first = EngineSession::Create();
-    Check(RuntimesOpenedForTests() == opened, "a session started within the delay reuses the runtime");
+    Check(RuntimesOpened() == opened, "a session started within the delay reuses the runtime");
 
     // a release falling due while a session lives must not take the runtime
     SetRuntimeReleaseDelayForTests(1000);
     first.reset();
     first = EngineSession::Create();
     Sleep(2000);
-    Check(RuntimeLoaded() && RuntimesOpenedForTests() == opened,
+    Check(RuntimeLoaded() && RuntimesOpened() == opened,
           "a release overtaken by a new session is called off");
     SetRuntimeReleaseDelayForTests(delay);
     first.reset();
@@ -1245,8 +1245,9 @@ void TestRuntimeLetGo(const std::string& writable) {
     Check(RuntimeGoneWithin(20000), "once that learning is saved the runtime goes");
 }
 
-// a session that started while its runtime could not open types once it can
-void TestSessionReopens(const std::string& lexicon) {
+// a session that started while its runtime could not open types once it can: within a second,
+// or at once when something else opens the runtime
+void TestSessionReopens(const std::string& lexicon, bool openedElsewhere) {
     Check(RuntimeGoneWithin(20000), "no runtime is open before the lexicon is held shut");
     // the runtime leaves the holder just before it closes the lexicon
     HANDLE held = INVALID_HANDLE_VALUE;
@@ -1265,8 +1266,15 @@ void TestSessionReopens(const std::string& lexicon) {
     Check(stillWithout, "and gets none while the lexicon stays shut");
     if (!session) return;
     Check(!session->reopen(), "a second try within the second is not made");
-    Sleep(1100);
-    Check(session->reopen() && session->ready(), "once the lexicon opens the same session gets an engine");
+    if (openedElsewhere) {
+        RefreshSettings(true);  // as every key does before it asks for an engine
+        Check(RuntimeLoaded(), "a key opens the runtime by reading the settings");
+    } else {
+        Sleep(1100);
+    }
+    Check(session->reopen() && session->ready(), openedElsewhere
+              ? "that same key gets an engine"
+              : "once the lexicon opens the same session gets an engine");
     if (!session->ready()) return;
     Type(*session, "su3cl3");
     // the test before taught this reading another phrase, so any Han composition will do
@@ -1367,7 +1375,8 @@ int main(int argc, char* argv[]) {
     TestReverseLookup(paths);
     TestPhraseCompletion();
     TestRuntimeLetGo(argv[2]);
-    TestSessionReopens(paths.lexiconDatabasePath);
+    TestSessionReopens(paths.lexiconDatabasePath, false);
+    TestSessionReopens(paths.lexiconDatabasePath, true);
     TestLearningSavedWhileActive(argv[2]);
     TestBundledLexiconFallback(argv[2]);
     if (failures) return 1;
