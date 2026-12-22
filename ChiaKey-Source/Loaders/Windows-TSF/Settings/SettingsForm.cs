@@ -846,7 +846,7 @@ namespace ChiaKey.Settings
             editor.Click += delegate { System.Diagnostics.Process.Start(Application.ExecutablePath, PhraseEditorArgument); };
             PreferenceLayout.Row(phrases, PreferenceLayout.Inline(editor));
             GroupBox messages = Group(pane, "符號表常用語");
-            Note(messages, "按 Ctrl+Alt+. 開啟符號表，最後一頁就是這些自訂訊息，一行一則。");
+            Note(messages, "加入的訊息會列在符號表最後一頁，一行一則。按 Ctrl+Alt+. 開啟符號表。");
             Button edit = PreferenceLayout.Button(Ui.Text("編輯常用語…"));
             edit.Click += delegate { EditCannedMessages(); };
             PreferenceLayout.Row(messages, PreferenceLayout.Inline(edit));

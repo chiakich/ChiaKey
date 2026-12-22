@@ -554,10 +554,13 @@ int RunAssociatedUserPhraseSmoke(const std::string& repoRoot,
 
   // ㄖㄣˊ, first candidate; returns the associated phrases of what it typed
   std::string head;
+  std::chrono::steady_clock::duration commitTime{};
   const auto phrases = [&]() {
     engine->reset();
     for (char key : std::string("bp6")) engine->handleAsciiKey(key);
+    const auto start = std::chrono::steady_clock::now();
     if (engine->snapshot().candidateState.visible) engine->handleAsciiKey('1');
+    commitTime = std::chrono::steady_clock::now() - start;
     const auto state = engine->snapshot();
     head = state.committedText;
     engine->acknowledgeCommit();
@@ -591,7 +594,8 @@ int RunAssociatedUserPhraseSmoke(const std::string& repoRoot,
                 engine->snapshot().committedText + "]");
   engine->acknowledgeCommit();
 
-  // another program holding the learning database must not hold up the keys
+  // another program holding the learning database must not hold up the key that
+  // brings up the phrases; the reading before it waits for its own query
   sqlite3* writer = nullptr;
   const std::string userDatabase = paths.writablePath + "/SmartMandarinUserData.db";
   if (sqlite3_open(userDatabase.c_str(), &writer) != SQLITE_OK ||
@@ -599,13 +603,21 @@ int RunAssociatedUserPhraseSmoke(const std::string& repoRoot,
     sqlite3_close(writer);
     return Fail("could not lock the learning database");
   }
-  engine->reset();
   const std::vector<std::string> whileLocked = phrases();
+  auto quickest = commitTime;
+  // a busy machine can slow one try, not every one
+  for (int i = 0; i < 4; ++i) {
+    phrases();
+    quickest = std::min(quickest, commitTime);
+  }
   sqlite3_exec(writer, "ROLLBACK", nullptr, nullptr, nullptr);
   sqlite3_close(writer);
   // a WAL database, as the Mac app's, stays readable meanwhile
   if (whileLocked != bundled && whileLocked != expected)
     return Fail("a locked learning database should leave the bundled phrases");
+  // even a short busy timeout takes about 350 ms on Windows; none, about 45
+  if (quickest > std::chrono::milliseconds(200))
+    return Fail("associated phrases waited for a locked learning database");
   if (phrases() != expected)
     return Fail("the user's phrases should be back once it is unlocked");
 
