@@ -263,6 +263,9 @@ namespace ChiaKey.Settings
         private CheckBox simplexComposeWhileTyping;
         private CheckBox simplexClearOnError;
         private ListBox userTables;
+        private readonly WindowPlacement placement;
+        // as opened, so a window the user never moved keeps opening in the centre
+        private Rectangle openedBounds;
 
         public SettingsForm(string dataPath, int initialPane = 0)
         {
@@ -270,6 +273,7 @@ namespace ChiaKey.Settings
             // the engine names Tables\Generic\x.cin the Generic-x-cin input method
             tablesPath = Path.Combine(dataPath, "Tables", "Generic");
             frontend = new Plist(Path.Combine(preferencesPath, "Windows.plist"));
+            placement = new WindowPlacement(Path.Combine(preferencesPath, "SettingsWindow.plist"));
             smartMandarin = new Plist(Path.Combine(preferencesPath, "SmartMandarin.plist"));
             traditionalMandarin = new Plist(Path.Combine(preferencesPath, "TraditionalMandarin.plist"));
             associatedPhrase = new Plist(Path.Combine(preferencesPath, "AssociatedPhrase.plist"));
@@ -319,6 +323,14 @@ namespace ChiaKey.Settings
             // scale it again, so margins grew with depth on high-DPI screens.
             foreach (Control pane in panes) PreferenceLayout.Finish(pane);
             PerformLayout();
+            Rectangle? saved = placement.Load(MinimumSize, DisplayScale);
+            if (saved.HasValue)
+            {
+                StartPosition = FormStartPosition.Manual;
+                Bounds = saved.Value;
+                openedBounds = Bounds;
+                return;
+            }
             Shown += delegate
             {
                 Rectangle area = Screen.FromControl(this).WorkingArea;
@@ -326,7 +338,22 @@ namespace ChiaKey.Settings
                 if (Width > area.Width) Width = area.Width;
                 Location = new Point(Math.Max(area.Left, area.Left + (area.Width - Width) / 2),
                                      Math.Max(area.Top, area.Top + (area.Height - Height) / 2));
+                openedBounds = Bounds;
             };
+        }
+
+        private float DisplayScale { get { return CurrentAutoScaleDimensions.Width / 96F; } }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            SavePlacement();
+            base.OnFormClosed(e);
+        }
+
+        private void SavePlacement()
+        {
+            Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            if (!openedBounds.IsEmpty && bounds != openedBounds) placement.Save(bounds, DisplayScale);
         }
 
         private static Image LoadIcon(string name)

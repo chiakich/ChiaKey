@@ -49,7 +49,7 @@
 | 標點螢幕鍵盤 | BIKeyboardForm，Ctrl+Alt+, 開啟後選一鍵送符號 | 第二批補上 46 鍵、原版 420×127 版面／停用鍵／綠色鍵名、一次選鍵與滑鼠點選；物理按鍵走 DirectText，保留句子組字。焦點／外觀仍待實機 |
 | 螢幕鍵盤跟隨游標 | KeyboardFormShouldFollowCursor | 第二批補上；預設停用，開啟時由 TSF selection 取得游標位置，跨螢幕邊界限制與 DPI scaling 尚待實機 |
 | 詞彙增刪／詞文／讀音／匯入匯出 | EditorForm／ReadingForm／PanelPhrases | 已有，前批補上多音字選讀音與原子寫入；本批補上剪下／複製／貼上選單、依焦點操作與整列複製、說明／關於 |
-| 設定的確定／取消／套用 | TakaoPreference | 已有；取消不寫未套用設定。本批新增欄位沿用同一儲存流程 |
+| 設定的確定／取消／套用 | TakaoPreference | 已有；取消不寫未套用設定。本批新增欄位沿用同一儲存流程。設定視窗的位置與大小在關閉時另存於 SettingsWindow.plist，與設定值無關 |
 | 關於頁與選單 | BIAboutPanel／BIStatusBarForm | 本批補上設定關於頁、語言列關於入口與詞彙編輯器關於；保留千秋名稱、版本與專案網址 |
 | 獨立浮動狀態列、半透明、最小化到 system tray | BIStatusBarForm／PanelMisc | 目前暫停：TSF 不建立或連結浮動列元件，設定中不提供浮動列、半透明或 tray 選項；模式通知仍獨立保留 |
 | 字典搜尋與歷史 | BIDictionaryForm 的 Yahoo 網路查詢／內嵌瀏覽器 | 第五批補上獨立字典、HTTPS 搜尋、八筆歷史、複製／全選與瀏覽器開啟；內嵌頁面改用 WebView2，舊 XML API／Flash 與將字典文字直接送回宿主的橋接未恢復 |
