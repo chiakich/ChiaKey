@@ -98,7 +98,10 @@ internal static class PreferenceLayoutTests
         CheckFit(fit, new Rectangle(10, 10, 50, 50), new Rectangle(10, 10, 620, 480), "Never below the minimum");
         CheckFit(fit, new Rectangle(4000, 100, 800, 600), new Rectangle(560, 220, 800, 600), "A screen that is gone");
 
-        string file = Path.Combine(root, "Preferences", "SettingsWindow.plist");
+        CheckFit(fit, new Rectangle(1913, 0, 974, 1039), new Rectangle(473, 0, 974, 1039), "Snapped on a screen that is gone");
+
+        string preferences = Path.Combine(root, "Preferences");
+        string file = Path.Combine(preferences, "SettingsWindow.plist");
         Rectangle area = Screen.PrimaryScreen.WorkingArea;
         Rectangle moved = Rectangle.Empty;
         ShowAndClose(type, root, delegate { });
@@ -110,7 +113,18 @@ internal static class PreferenceLayoutTests
             // closing a minimized window keeps the place it would return to
             form.WindowState = FormWindowState.Minimized;
         });
-        ShowAndClose(type, root, delegate(Form form) { CheckNear(form.Bounds, moved, "Reopened"); });
+        ShowAndClose(type, root, delegate(Form form)
+        {
+            CheckNear(form.Bounds, moved, "Reopened");
+            // a window opened where it was left is remembered again when it moves
+            moved.Offset(20, 10);
+            form.Bounds = moved;
+            CheckBox setting = (CheckBox)type.GetField("beep", Fields).GetValue(form);
+            setting.Checked = !setting.Checked;
+        });
+        ShowAndClose(type, root, delegate(Form form) { CheckNear(form.Bounds, moved, "Reopened again"); });
+        if (Directory.GetFiles(preferences).Length != 1)
+            throw new Exception("Closing must not save settings that were not applied");
 
         // saved at 150%, opened at 200%: the size follows the scale, the position does not
         Type placement = assembly.GetType("ChiaKey.Settings.WindowPlacement");
@@ -130,7 +144,7 @@ internal static class PreferenceLayoutTests
             throw new Exception(what + " at " + actual + " instead of " + expected);
     }
 
-    // a real window, invisible and without focus
+    // a real window, though an invisible one
     private static void ShowAndClose(Type type, string root, Action<Form> use)
     {
         using (Form form = (Form)Activator.CreateInstance(type, new object[] { root, 0 }))

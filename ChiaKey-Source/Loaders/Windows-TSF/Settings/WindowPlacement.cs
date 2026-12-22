@@ -57,6 +57,8 @@ namespace ChiaKey.Settings
             foreach (Rectangle area in areas)
             {
                 Rectangle shown = Rectangle.Intersect(area, saved);
+                // a window snapped to the next screen reaches a few pixels into this one
+                if (shown.Width < 50 || shown.Height < 50) continue;
                 long size = (long)shown.Width * shown.Height;
                 if (size > most) { most = size; best = area; }
             }
