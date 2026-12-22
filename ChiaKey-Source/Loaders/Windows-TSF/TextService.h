@@ -138,6 +138,8 @@ private:
     ~TextService();
 
     bool isPotentialKey(const KeyEvent& event) const;
+    void reopenEngine();
+    void applyPendingStartupMode(InitialInputMode mode);
     bool isModeToggleKey(const KeyEvent& event) const;
     bool isWidthToggleKey(const KeyEvent& event) const;
     bool isShiftToggleKey(const KeyEvent& event) const;
@@ -201,6 +203,10 @@ private:
     TfGuidAtom inputAttributeAtom_ = TF_INVALID_GUIDATOM;
     TfGuidAtom focusedAttributeAtom_ = TF_INVALID_GUIDATOM;
     bool chineseMode_ = true;
+    // activated without an engine, so without settings to say which mode to start in
+    bool startupModePending_ = false;
+    // the modes from before a reload are back; those chosen since then stand
+    bool reloadStateRestored_ = false;
     // the shared mode value, generation included, this thread last applied or wrote
     LONG sharedInputModeSeen_ = -1;
     bool secureMode_ = false;

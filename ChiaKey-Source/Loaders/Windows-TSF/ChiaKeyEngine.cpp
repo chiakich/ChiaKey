@@ -355,7 +355,7 @@ struct RuntimeHolder {
     ULONGLONG releaseDue = 0;  // 0: no release pending
     DWORD releaseDelay = kRuntimeReleaseDelayMilliseconds;
     DWORD releaseRetry = 0;  // grows while learning cannot be saved
-    unsigned runtimesOpened = 0;  // for tests
+    unsigned runtimesOpened = 0;
     PTP_TIMER learningTimer = nullptr;
     // Every runtime still alive: usually one, but a session in the middle of a
     // composition keeps the one it started on after a package switch.
@@ -1059,7 +1059,7 @@ bool SwitchRuntimeForTests() {
     return true;
 }
 
-unsigned RuntimesOpenedForTests() {
+unsigned RuntimesOpened() {
     RuntimeHolder& holder = Holder();
     std::lock_guard<std::mutex> lock(holder.mutex);
     return holder.runtimesOpened;
@@ -1427,6 +1427,27 @@ std::unique_ptr<EngineSession> EngineSession::Create() {
         SessionEnded();
         throw;
     }
+}
+
+bool EngineSession::reopen() {
+    if (engine_) return true;
+    const ULONGLONG now = GetTickCount64();
+    // a runtime opened elsewhere since the last try, e.g. by this very key, needs no wait
+    if (now < nextReopen_ && RuntimesOpened() == runtimesOpenedAtReopen_) return false;
+    nextReopen_ = now + 1000;
+    try {
+        // throttled: with no runtime this opens one, as an activation would
+        if (const auto runtime = SharedRuntime(true)) {
+            std::string error;
+            engine_ = runtime->createEngine(&error);
+            if (!engine_) Trace("createEngine (retry) failed: %s", error.c_str());
+        }
+    } catch (...) {
+        Trace("createEngine (retry) threw");
+    }
+    runtimesOpenedAtReopen_ = RuntimesOpened();
+    if (engine_) Trace("Engine opened after a failed start");
+    return engine_ != nullptr;
 }
 
 EngineSession::~EngineSession() {

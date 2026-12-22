@@ -469,6 +469,38 @@ struct TextServiceFocusTest {
         second->composition_.Reset(); second->compositionContext_.Reset();
         secondManager->local.Reset();
 
+        // an activation that could not read the settings started in Chinese
+        first->setChineseMode(true, false);
+        first->startupModePending_ = true;
+        const unsigned writes = global->writes;
+        first->applyPendingStartupMode(InitialInputMode::English);
+        Check(!first->chineseMode_ && !first->startupModePending_ && global->writes == writes,
+              "an engine that opens late still starts in English when that is chosen");
+        first->setChineseMode(true, false);
+        first->applyPendingStartupMode(InitialInputMode::English);
+        Check(first->chineseMode_, "the start mode is applied once");
+        global->value = (((global->value >> 2) + 1) << 2) | 2;
+        first->startupModePending_ = true;
+        first->applyPendingStartupMode(InitialInputMode::LastUsed);
+        Check(!first->chineseMode_ && first->sharedInputModeSeen_ == global->value,
+              "an engine that opens late starts in the last mode when that is chosen");
+        first->startupModePending_ = true;
+        first->toggleChineseMode();
+        first->applyPendingStartupMode(InitialInputMode::English);
+        Check(first->chineseMode_, "a switch made before the engine opens is kept");
+
+        // a reload that fell back to a backend without an engine asks again until it has one
+        first->reloadStateRestored_ = false;
+        first->startupModePending_ = true;
+        Check(first->RestoreReloadState(kReloadFullWidth) == E_FAIL && !first->chineseMode_ &&
+                  first->fullWidthMode_ && !first->startupModePending_,
+              "the modes from before a reload come back without waiting for the engine");
+        first->toggleChineseMode();
+        first->setFullWidthMode(false);
+        Check(first->RestoreReloadState(kReloadFullWidth) == E_FAIL && first->chineseMode_ &&
+                  !first->fullWidthMode_,
+              "asking again keeps the modes chosen since");
+
         first->setChineseMode(true, false);
         firstManager->global.Reset();
         first->toggleChineseMode();

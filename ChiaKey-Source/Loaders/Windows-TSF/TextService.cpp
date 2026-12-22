@@ -538,13 +538,17 @@ STDMETHODIMP TextService::GetReloadState(DWORD* state) {
 
 STDMETHODIMP TextService::RestoreReloadState(DWORD state) {
     ReloadActivity activity(reloadActivity_);
-    if (!engine_ || !engine_->ready()) return E_FAIL;
-    // follows ActivateEx, which may have started in English; not a switch to announce
-    setChineseMode((state & kReloadChinese) != 0, false);
-    setFullWidthMode((state & kReloadFullWidth) != 0);
-    // the restored mode is this thread's own, not one to replace on the next focus
-    markSharedInputModeSeen();
-    return S_OK;
+    // a reload that is recovering asks again every few seconds until there is an engine;
+    // the modes come back the first time, so nothing chosen or typed since is undone
+    if (!reloadStateRestored_) {
+        reloadStateRestored_ = true;
+        // follows ActivateEx, which may have started in English; not a switch to announce
+        setChineseMode((state & kReloadChinese) != 0, false);
+        setFullWidthMode((state & kReloadFullWidth) != 0);
+        // the restored mode is this thread's own, not one to replace on the next focus
+        markSharedInputModeSeen();
+    }
+    return engine_ && engine_->reopen() ? S_OK : E_FAIL;
 }
 
 STDMETHODIMP TextService::Activate(ITfThreadMgr* threadManager, TfClientId clientId) {
@@ -574,6 +578,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadManager, TfClientId cli
     if (!threadManager || clientId == TF_CLIENTID_NULL) return E_INVALIDARG;
     if (threadManager_) return S_OK;
 
+    reloadStateRestored_ = false;
     secureMode_ = (flags & TF_TMAE_SECUREMODE) != 0;
     uiLessMode_ = (flags & TF_TMAE_UIELEMENTENABLEDONLY) != 0;
     threadManager->QueryInterface(IID_PPV_ARGS(&uiElementManager_));
@@ -607,6 +612,7 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* threadManager, TfClientId cli
             Trace("AdviseFunctionProvider hr=0x%08lX", static_cast<unsigned long>(providerResult));
         }
         setChineseMode(startupChineseMode(CurrentFrontendSettings().initialInputMode), false);
+        startupModePending_ = !engine_ || !engine_->ready();
         setFullWidthMode(false);
         BOOL threadFocused = FALSE;
         if (SUCCEEDED(threadManager_->IsThreadFocus(&threadFocused)) && threadFocused &&
@@ -1007,6 +1013,8 @@ void TextService::notifyMode(const std::wstring& text) {
 
 void TextService::setChineseMode(bool enabled, bool notify) {
     ReloadActivity activity(reloadActivity_);
+    // a mode chosen since the activation is not one to start over
+    startupModePending_ = false;
     // ending a composition without clearing its range commits the visible text
     if (!enabled && !requestCommitComposition()) {
         Trace("InputMode switch deferred: composition commit unavailable");
@@ -1190,6 +1198,7 @@ bool TextService::selectInputMethod(const std::string& identifier) {
         if (!requestCommitComposition()) return false;
         if (!SelectInputMethod(identifier)) return false;
     }
+    startupModePending_ = false;
     if (!chineseMode_) {
         setChineseMode(true);
         publishInputMode();
@@ -1224,6 +1233,18 @@ KeyEvent TextService::translateKey(WPARAM wparam, LPARAM lparam) const {
                                    GetKeyboardLayout(0));
     if (length > 0) event.text.assign(characters, characters + length);
     return event;
+}
+
+// keys and focus bring back an engine the activation could not open; otherwise only switching
+// input methods would
+void TextService::reopenEngine() {
+    if (!engine_ || engine_->ready() || !engine_->reopen()) return;
+    applyPendingStartupMode(CurrentFrontendSettings().initialInputMode);
+}
+
+// the settings open with the runtime, so an activation without one started in Chinese
+void TextService::applyPendingStartupMode(InitialInputMode mode) {
+    if (startupModePending_) setChineseMode(startupChineseMode(mode), false);
 }
 
 bool TextService::isPotentialKey(const KeyEvent& event) const {
@@ -1340,6 +1361,7 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext* context, WPARAM wparam, LPAR
         return S_OK;
     }
     if (!engine_ || !engine_->hasComposition()) RefreshSettings(true);
+    reopenEngine();
     const KeyEvent event = translateKey(wparam, lparam);
     if (!IsShiftKey(event.virtualKey)) {
         shiftTogglePending_ = false;
@@ -1399,6 +1421,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* context, WPARAM wparam, LPARAM l
     // a host may call this without testing the key first
     if (IsShiftKey(static_cast<UINT>(wparam))) shiftReleaseSeen_ = false;
     if (!keyboardAvailable(context)) return S_OK;
+    reopenEngine();
     KeyEvent event = translateKey(wparam, lparam);
     pressedVirtualKeys_.insert(static_cast<UINT>(wparam));
     if (punctuationKeyboard_.isVisible()) {
@@ -1525,6 +1548,7 @@ STDMETHODIMP TextService::OnPreservedKey(ITfContext* context, REFGUID guid, BOOL
     *eaten = FALSE;
     if (!keyboardAvailable(context)) return S_OK;
     if (!engine_ || !engine_->hasComposition()) RefreshSettings(true);
+    reopenEngine();
     if (guid == kSymbolWindowKeyGuid) {
         if (punctuationKeyboard_.isVisible() && context) {
             KeyEvent event;
@@ -2276,6 +2300,7 @@ STDMETHODIMP TextService::OnPopContext(ITfContext* context) {
 STDMETHODIMP TextService::OnSetThreadFocus() {
     ReloadActivity activity(reloadActivity_);
     RefreshSettings();
+    reopenEngine();
     followSharedInputMode(CurrentFrontendSettings().initialInputMode);
     if (!symbolWindow_.isVisible() && ReadSymbolWindowState().visible) showSymbolWindow();
     return S_OK;

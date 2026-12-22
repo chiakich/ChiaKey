@@ -1133,8 +1133,8 @@ void TestLearningSavedWhileActive(const std::string& writable) {
     session->saveLearningSoon();
     Check(PicksRiseWithin(writable, picks, 20000), "a pick is saved before the lexicon changes");
     SetLearningSaveDelaysForTests(kNever, kNever);
-    const unsigned opened = RuntimesOpenedForTests();
-    Check(SwitchRuntimeForTests() && RuntimesOpenedForTests() == opened + 1, "a second runtime opens");
+    const unsigned opened = RuntimesOpened();
+    Check(SwitchRuntimeForTests() && RuntimesOpened() == opened + 1, "a second runtime opens");
     before = LearnedOnDisk(writable);
     Check(session->handleKey(Key(VK_DOWN)).candidatesVisible, "the composition goes on");
     KeyEvent pick;
@@ -1197,7 +1197,7 @@ void TestRuntimeLetGo(const std::string& writable) {
     SetRuntimeReleaseDelayForTests(60000);
     std::unique_ptr<EngineSession> first = EngineSession::Create();
     std::unique_ptr<EngineSession> second = EngineSession::Create();
-    const unsigned opened = RuntimesOpenedForTests();
+    const unsigned opened = RuntimesOpened();
     Check(RuntimeLoaded(), "a session holds the runtime");
     first.reset();
     Check(RuntimeLoaded(), "the runtime stays while another session lives");
@@ -1206,14 +1206,14 @@ void TestRuntimeLetGo(const std::string& writable) {
 
     // back within the delay: the pending release is called off, caches still warm
     first = EngineSession::Create();
-    Check(RuntimesOpenedForTests() == opened, "a session started within the delay reuses the runtime");
+    Check(RuntimesOpened() == opened, "a session started within the delay reuses the runtime");
 
     // a release falling due while a session lives must not take the runtime
     SetRuntimeReleaseDelayForTests(1000);
     first.reset();
     first = EngineSession::Create();
     Sleep(2000);
-    Check(RuntimeLoaded() && RuntimesOpenedForTests() == opened,
+    Check(RuntimeLoaded() && RuntimesOpened() == opened,
           "a release overtaken by a new session is called off");
     SetRuntimeReleaseDelayForTests(delay);
     first.reset();
@@ -1243,6 +1243,48 @@ void TestRuntimeLetGo(const std::string& writable) {
     // no session needed: a later try saves it, then lets the runtime go
     DeleteFileA(lock.c_str());
     Check(RuntimeGoneWithin(20000), "once that learning is saved the runtime goes");
+}
+
+// a session that started while its runtime could not open types once it can: within a second,
+// or at once when something else opens the runtime
+void TestSessionReopens(const std::string& lexicon, bool openedElsewhere) {
+    Check(RuntimeGoneWithin(20000), "no runtime is open before the lexicon is held shut");
+    // the runtime leaves the holder just before it closes the lexicon
+    HANDLE held = INVALID_HANDLE_VALUE;
+    for (const ULONGLONG until = GetTickCount64() + 5000;; Sleep(20)) {
+        held = CreateFileA(lexicon.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (held != INVALID_HANDLE_VALUE || GetLastError() != ERROR_SHARING_VIOLATION ||
+            GetTickCount64() >= until) break;
+    }
+    Check(held != INVALID_HANDLE_VALUE, "the lexicon can be held shut");
+    if (held == INVALID_HANDLE_VALUE) return;
+    std::unique_ptr<EngineSession> session = EngineSession::Create();
+    const bool startedWithout = session && !session->ready();
+    const bool stillWithout = session && !session->reopen();
+    CloseHandle(held);
+    Check(startedWithout, "a session started while the runtime cannot open has no engine");
+    Check(stillWithout, "and gets none while the lexicon stays shut");
+    if (!session) return;
+    Check(!session->reopen(), "a second try within the second is not made");
+    if (openedElsewhere) {
+        RefreshSettings(true);  // as every key does before it asks for an engine
+        Check(RuntimeLoaded(), "a key opens the runtime by reading the settings");
+    } else {
+        Sleep(1100);
+    }
+    Check(session->reopen() && session->ready(), openedElsewhere
+              ? "that same key gets an engine"
+              : "once the lexicon opens the same session gets an engine");
+    if (!session->ready()) return;
+    Type(*session, "su3cl3");
+    // the test before taught this reading another phrase, so any Han composition will do
+    const std::wstring typed = session->handleKey(Key(VK_RIGHT)).compositionText;
+    Check(!typed.empty() && typed.find_first_of(L"su3cl") == std::wstring::npos &&
+              typed.front() >= 0x4E00 && typed.front() <= 0x9FFF,
+          "and the reopened engine types Chinese");
+    session->reset();
+    session.reset();
+    Check(RuntimeGoneWithin(20000), "the reopened runtime is let go like any other");
 }
 
 void TestBundledLexiconFallback(const std::string& writable) {
@@ -1333,6 +1375,8 @@ int main(int argc, char* argv[]) {
     TestReverseLookup(paths);
     TestPhraseCompletion();
     TestRuntimeLetGo(argv[2]);
+    TestSessionReopens(paths.lexiconDatabasePath, false);
+    TestSessionReopens(paths.lexiconDatabasePath, true);
     TestLearningSavedWhileActive(argv[2]);
     TestBundledLexiconFallback(argv[2]);
     if (failures) return 1;
