@@ -538,6 +538,66 @@ int RunAssociatedPhraseSpaceSmoke(const std::string& repoRoot,
   return 0;
 }
 
+int RunAssociatedUserPhraseSmoke(const std::string& repoRoot,
+                                 const std::string& writableDir,
+                                 const std::string& lexiconDatabasePath) {
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = writableDir + "/phrase-user";
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  std::string error;
+  auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+  if (!engine) return Fail("user phrase engine: " + error);
+  engine->runtime()->setPrimaryInputMethod(
+      ChiaKey::Runtime::TraditionalMandarinIdentifier());
+  engine->runtime()->setAssociatedPhrasesEnabled(true);
+
+  // ㄖㄣˊ, first candidate; returns the associated phrases of what it typed
+  std::string head;
+  const auto phrases = [&]() {
+    engine->reset();
+    for (char key : std::string("bp6")) engine->handleAsciiKey(key);
+    if (engine->snapshot().candidateState.visible) engine->handleAsciiKey('1');
+    const auto state = engine->snapshot();
+    head = state.committedText;
+    engine->acknowledgeCommit();
+    return state.candidateState.visible ? state.candidateState.candidates
+                                        : std::vector<std::string>();
+  };
+
+  const std::vector<std::string> bundled = phrases();
+  if (head.empty() || bundled.size() < 2)
+    return Fail("expected bundled associated phrases after ㄖㄣˊ");
+
+  auto store = ChiaKey::UserPhraseStore::Open(paths.writablePath,
+                                              lexiconDatabasePath, "", &error);
+  if (!store) return Fail("user phrase store: " + error);
+  ChiaKey::UserPhrase own, repeated, inner;
+  if (!store->add(head + "宙無敵", "", &own) ||
+      !store->add(head + bundled[1], "", &repeated) ||
+      !store->add("宙" + head, "", &inner))
+    return Fail("could not add phrases starting with " + head);
+
+  std::vector<std::string> expected = {"宙無敵", bundled[1]};
+  for (const std::string& phrase : bundled)
+    if (phrase != bundled[1]) expected.push_back(phrase);
+  if (phrases() != expected)
+    return Fail("the user's phrases should come first, each listed once");
+  ChiaKey::KeyModifiers shift;
+  shift.shift = true;
+  engine->handleAsciiKey('!', shift);
+  if (engine->snapshot().committedText != "宙無敵")
+    return Fail("Shift+1 should type the rest of the user's phrase, got: [" +
+                engine->snapshot().committedText + "]");
+  engine->acknowledgeCommit();
+
+  if (!store->remove({own.rowid, repeated.rowid, inner.rowid}))
+    return Fail("could not remove the phrases again");
+  if (phrases() != bundled)
+    return Fail("removed phrases should no longer be suggested");
+  return 0;
+}
+
 int RunToneReplaceSmoke(const std::string& repoRoot,
                         const std::string& writableDir,
                         const std::string& lexiconDatabasePath) {
@@ -3095,6 +3155,9 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result = RunAssociatedPhraseSpaceSmoke(repoRoot, writableDir,
                                                  lexiconDatabasePath))
+    return result;
+  if (int result = RunAssociatedUserPhraseSmoke(repoRoot, writableDir,
+                                                lexiconDatabasePath))
     return result;
   if (int result =
           RunCandidateExpansionSmoke(repoRoot, writableDir, lexiconDatabasePath))

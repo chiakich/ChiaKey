@@ -89,7 +89,13 @@ class OVAFAssociatedPhrase : public OVAroundFilter {
   virtual int suggestedOrder() const { return -1; }
 
  protected:
+  // What follows head in the user's phrases that start with it
+  vector<string> userPhrasesAfter(const string& head);
+
   OVSQLiteConnection* m_phraseDB;
+  // the learning database, when it is not attached to m_phraseDB
+  OVSQLiteConnection* m_userPhrases;
+  string m_userPhrasePath;
   bool m_cfgSpaceInsertsSpace;
 };
 
