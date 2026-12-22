@@ -56,6 +56,13 @@ inline bool ShiftHeld(bool threadState, bool physicallyDown, bool releaseSeenLas
     return threadState && (physicallyDown || !releaseSeenLast);
 }
 
+// Microsoft Bopomofo types Chinese with Caps Lock on, and the taskbar still shows Chinese, so
+// the latch reaches the engine only when it is set to switch to English. The key's text keeps
+// it, so full-width English letters still follow Caps Lock.
+inline bool CapsLockForKeys(bool latched, const FrontendSettings& settings) {
+    return latched && settings.capsLockTogglesEnglish;
+}
+
 inline bool CapsLockAlphanumeric(const KeyEvent& event, const FrontendSettings& settings) {
     return settings.capsLockTogglesEnglish && event.capsLock;
 }

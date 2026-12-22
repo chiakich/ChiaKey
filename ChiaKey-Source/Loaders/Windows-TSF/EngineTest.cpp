@@ -213,6 +213,17 @@ void TestSession() {
     Check(reading.handled && reading.committedText.empty() && !reading.compositionText.empty(),
           "space finishes a reading without inserting host whitespace");
     session->reset();
+    // Caps Lock latched: ToUnicodeEx reports uppercase text, and the engine sees no latch
+    const FrontendSettings capsDefaults;
+    for (const char key : std::string("SU3CL3")) {
+        KeyEvent event = Key(static_cast<UINT>(key));
+        event.text.assign(1, static_cast<wchar_t>(key));
+        event.capsLock = CapsLockForKeys(true, capsDefaults);
+        session->handleKey(event);
+    }
+    Check(session->handleKey(Key(VK_RIGHT)).compositionText == L"你好",
+          "Caps Lock on types Chinese, as in Microsoft Bopomofo");
+    session->reset();
     Check(Type(*session, "su3cl3"), "你好 keys are handled");
     EngineResult result = session->handleKey(Key(VK_RIGHT));
     Check(result.compositionText == L"你好", "composes 你好");
@@ -748,7 +759,10 @@ void TestLegacyFrontendBehavior() {
 
     KeyEvent latin = Key('A'); latin.capsLock = true; latin.text = L"A";
     Check(!CapsLockAlphanumeric(latin, settings), "Caps Lock mode is opt in");
+    Check(!CapsLockForKeys(true, settings), "Caps Lock does not reach the engine by default");
     settings.capsLockTogglesEnglish = true;
+    Check(CapsLockForKeys(true, settings) && !CapsLockForKeys(false, settings),
+          "Caps Lock reaches the keys when it switches to English");
     Check(CapsLockAlphanumeric(latin, settings) && AlphanumericCharacter(latin, settings) == L'a',
           "Caps Lock English mode removes uppercase latch");
     latin.shift = true; latin.text = L"a";

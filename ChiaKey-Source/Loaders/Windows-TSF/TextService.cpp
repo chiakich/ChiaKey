@@ -1216,7 +1216,7 @@ KeyEvent TextService::translateKey(WPARAM wparam, LPARAM lparam) const {
                             shiftReleaseSeen_);
     event.control = IsKeyDown(VK_CONTROL);
     event.alt = IsKeyDown(VK_MENU);
-    event.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
+    event.capsLock = CapsLockForKeys((GetKeyState(VK_CAPITAL) & 1) != 0, CurrentFrontendSettings());
     event.numLock = (GetKeyState(VK_NUMLOCK) & 1) != 0;
 
     BYTE keyboardState[256]{};
@@ -1566,7 +1566,7 @@ STDMETHODIMP TextService::OnPreservedKey(ITfContext* context, REFGUID guid, BOOL
         event.virtualKey = kPunctuationChordKeys[index];
         event.control = true;
         event.alt = true;
-        event.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
+        event.capsLock = CapsLockForKeys((GetKeyState(VK_CAPITAL) & 1) != 0, CurrentFrontendSettings());
         event.numLock = (GetKeyState(VK_NUMLOCK) & 1) != 0;
         if (punctuationKeyboard_.isVisible() && context) return runKeySession(context, event, eaten);
         const HRESULT shortcutResult = handleFrontendShortcut(context, event, eaten);
