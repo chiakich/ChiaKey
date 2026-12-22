@@ -2485,6 +2485,65 @@ std::vector<std::string> CodePoints(const std::string& text) {
   return points;
 }
 
+// Every app has a Runtime of its own over the same Loader.plist. One that
+// changes its part must not write back what it remembers of the rest.
+int RunSharedLoaderConfigSmoke(const std::string& repoRoot,
+                               const std::string& writableDir,
+                               const std::string& lexiconDatabasePath) {
+  const std::string smart = ChiaKey::Runtime::SmartMandarinIdentifier();
+  const std::string traditional = ChiaKey::Runtime::TraditionalMandarinIdentifier();
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = writableDir + "/shared-loader";
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  std::string error;
+  const auto open = [&]() {
+    return ChiaKey::Runtime::Create(paths, ChiaKey::EngineConfig(), &error);
+  };
+  // a change is noticed by the file's time, which may tick only every 16 ms
+  const auto tick = []() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  };
+  const auto setUp = open();
+  if (!setUp) return Fail("shared loader runtime: " + error);
+  setUp->setPrimaryInputMethod(smart);
+  setUp->setAssociatedPhrasesEnabled(false);
+  setUp->setReverseLookupMethod("");
+  tick();
+
+  const auto here = open();
+  const auto there = open();
+  if (!here || !there) return Fail("shared loader runtimes: " + error);
+  const auto lookups = there->reverseLookupMethods();
+  if (lookups.empty()) return Fail("no reverse lookup method to test with");
+  // a new Engine is what makes a Runtime read the file again
+  const auto focus = [&]() { return here->createEngine() != nullptr; };
+
+  here->setPrimaryInputMethod(traditional);
+  tick();
+  there->setAssociatedPhrasesEnabled(true);
+  if (!focus() || here->primaryInputMethod() != traditional)
+    return Fail("associated phrases turned on elsewhere undid the input method");
+  tick();
+  here->setPrimaryInputMethod(smart);
+  tick();
+  if (!there->setReverseLookupMethod(lookups.front().first))
+    return Fail("the reverse lookup method was refused");
+  if (!focus() || here->primaryInputMethod() != smart)
+    return Fail("reverse lookup set elsewhere undid the input method");
+  tick();
+  there->setAssociatedPhrasesEnabled(false);
+  tick();
+  here->setPrimaryInputMethod(traditional);
+  const auto later = open();
+  if (!later) return Fail("shared loader reopened: " + error);
+  if (later->primaryInputMethod() != traditional ||
+      later->associatedPhrasesEnabled() ||
+      later->reverseLookupMethod() != lookups.front().first)
+    return Fail("switching the input method undid what was set elsewhere");
+  return 0;
+}
+
 int RunComposingEditSmoke(const std::string& repoRoot,
                           const std::string& writableDir,
                           const std::string& lexiconDatabasePath) {
@@ -3119,6 +3178,9 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result =
           RunTeardownLearningSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result = RunSharedLoaderConfigSmoke(repoRoot, writableDir,
+                                              lexiconDatabasePath))
     return result;
   if (int result =
           RunComposingEditSmoke(repoRoot, writableDir, lexiconDatabasePath))
