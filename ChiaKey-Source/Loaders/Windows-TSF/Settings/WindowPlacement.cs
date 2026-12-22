@@ -30,7 +30,7 @@ namespace ChiaKey.Settings
             catch (UnauthorizedAccessException) { }
         }
 
-        // null when nothing usable was saved, or the screen it was on is gone
+        // null when nothing usable was saved
         public Rectangle? Load(Size minimum, float scale)
         {
             Plist plist;
@@ -43,15 +43,16 @@ namespace ChiaKey.Settings
                 Math.Abs((long)left) > Limit || Math.Abs((long)top) > Limit) return null;
             Rectangle[] areas = Array.ConvertAll(Screen.AllScreens, delegate(Screen screen) { return screen.WorkingArea; });
             return Fit(new Rectangle(left, top, (int)Math.Round(width * scale), (int)Math.Round(height * scale)),
-                       minimum, areas);
+                       minimum, areas, Screen.PrimaryScreen.WorkingArea);
         }
 
         private const int Limit = 100000;
 
-        // Moved and shrunk to lie within the screen that shows most of it.
-        internal static Rectangle? Fit(Rectangle saved, Size minimum, Rectangle[] areas)
+        // Moved and shrunk to lie within the screen that shows most of it; once that
+        // screen is gone, as large as it was in the centre of the primary one.
+        internal static Rectangle Fit(Rectangle saved, Size minimum, Rectangle[] areas, Rectangle primary)
         {
-            Rectangle best = Rectangle.Empty;
+            Rectangle best = primary;
             long most = 0;
             foreach (Rectangle area in areas)
             {
@@ -59,9 +60,11 @@ namespace ChiaKey.Settings
                 long size = (long)shown.Width * shown.Height;
                 if (size > most) { most = size; best = area; }
             }
-            if (most == 0) return null;
             int width = Math.Min(Math.Max(saved.Width, minimum.Width), best.Width);
             int height = Math.Min(Math.Max(saved.Height, minimum.Height), best.Height);
+            if (most == 0)
+                return new Rectangle(best.Left + (best.Width - width) / 2, best.Top + (best.Height - height) / 2,
+                                     width, height);
             return new Rectangle(Math.Max(best.Left, Math.Min(saved.Left, best.Right - width)),
                                  Math.Max(best.Top, Math.Min(saved.Top, best.Bottom - height)), width, height);
         }

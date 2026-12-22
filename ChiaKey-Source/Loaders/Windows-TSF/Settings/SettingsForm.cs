@@ -353,7 +353,7 @@ namespace ChiaKey.Settings
         private void SavePlacement()
         {
             Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-            if (bounds != openedBounds) placement.Save(bounds, DisplayScale);
+            if (!openedBounds.IsEmpty && bounds != openedBounds) placement.Save(bounds, DisplayScale);
         }
 
         private static Image LoadIcon(string name)
