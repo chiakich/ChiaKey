@@ -331,6 +331,7 @@ class ManjusriComposer {
         continue;
       // never learned: the reading itself still means its usual character
       staged.overrideNodeCandidate(node, composition.text, false);
+      keepWordsAround(staged, from, composition.blocks);
       m_pendingStartEnd = 0;
       m_graph = staged;
       m_latestCandidate.clear();
@@ -339,6 +340,34 @@ class ManjusriComposer {
       return true;
     }
     return false;
+  }
+
+  // Rebuilding rescores the words next to the edit. As with a candidate pick,
+  // the left stays as shown and the right only where the user picked.
+  void keepWordsAround(Graph& staged, size_t from, size_t blocks) {
+    for (size_t i = 1; i + 1 < m_latestFastPath.size(); ++i) {
+      const Node& node = *(m_latestFastPath[i].nodePointer);
+      const string& text = m_latestFastPath[i].text;
+      const size_t begin = node.location().first;
+      const size_t end = begin + node.location().second;
+      if (end <= from) {
+        staged.keepWord(node, begin, text);
+      } else if (begin >= from + blocks) {
+        if (node.isOverridden()) staged.keepWord(node, begin + 1 - blocks, text);
+      } else if (begin < from) {
+        // a word that ran into the parts: its characters before them stay
+        const vector<string> chars = OVUTF8Helper::SplitStringByCodePoint(text);
+        if (chars.size() != end - begin) continue;
+        for (size_t at = begin; at < from; ++at) {
+          const CandidateVector candidates = staged.candidatesAtIndex(at, false);
+          for (const Candidate& candidate : candidates)
+            if (candidate.second->location() == Location(at, 1)) {
+              staged.pinNodeText(*candidate.second, chars[at - begin]);
+              break;
+            }
+        }
+      }
+    }
   }
 
 #if CHIAKEY_TYPING_LOGS
@@ -793,11 +822,11 @@ class OVIMSmartMandarin : public OVInputMethod {
 
  protected:
   // likeliest first; empty without the table
-  vector<ComponentComposition> compositionsForKey(const string& key);
+  vector<ComponentComposition> compositionsForKey(OVSQLiteConnection* db,
+                                                  const string& key);
 
   LanguageModel* m_LM;
   string m_compositionsPath;
-  OVSQLiteConnection* m_compositionsDB = 0;
 
 #if CHIAKEY_TYPING_LOGS
   TypingRepairStore* m_typingRepairStore = 0;

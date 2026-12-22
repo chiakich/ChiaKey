@@ -400,6 +400,11 @@ bool OVIMSmartMandarinContext::handleComposeByComponentsKey(
       m_markMode || !m_BPMFReading.isEmpty() || composingText->isEmpty())
     return false;
 
+  // open only for the lookup: on Windows an open file blocks the installer
+  const unique_ptr<OVSQLiteConnection> db(
+      m_module->m_compositionsPath.empty()
+          ? 0
+          : OVSQLiteConnection::OpenReadOnly(m_module->m_compositionsPath));
   set<string> seen;
   vector<string> candidates;
   // the longest run first: 木木木 means 森 before its last two mean 林
@@ -416,7 +421,7 @@ bool OVIMSmartMandarinContext::handleComposeByComponentsKey(
       query += block;
     }
     if (query.empty()) continue;
-    vector<ComponentComposition> found = m_module->compositionsForKey(query);
+    vector<ComponentComposition> found = m_module->compositionsForKey(db.get(), query);
     for (ComponentComposition& composition : found) {
       if (!filter->shouldPass(composition.text) ||
           !seen.insert(composition.text).second)
@@ -1498,21 +1503,17 @@ OVIMSmartMandarin::~OVIMSmartMandarin() {
     m_LM->saveUserBigramCacheAndCandidateOverrideCache(true, true);
     delete m_LM;
   }
-  delete m_compositionsDB;
 
   // if (m_BPMFDB)
   //     delete m_BPMFDB;
 }
 
 vector<ComponentComposition> OVIMSmartMandarin::compositionsForKey(
-    const string& key) {
+    OVSQLiteConnection* db, const string& key) {
   vector<ComponentComposition> results;
-  // opened on first use, so nobody else pays for it
-  if (!m_compositionsDB && !m_compositionsPath.empty())
-    m_compositionsDB = OVSQLiteConnection::OpenReadOnly(m_compositionsPath);
-  if (!m_compositionsDB) return results;
+  if (!db) return results;
   OVSQLiteStatementRef statement =
-      m_compositionsDB->prepare("SELECT value FROM compositions WHERE key = ?");
+      db->prepare("SELECT value FROM compositions WHERE key = ?");
   if (!statement) return results;
   statement->bindTextToColumn(key, 1);
   if (statement->step() != SQLITE_ROW) return results;

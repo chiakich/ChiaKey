@@ -839,13 +839,58 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   type("su3");
   if (!compose() || !engine->snapshot().beeped || engine->snapshot().composingText != you)
     return Fail("parts that build nothing should only beep");
+  // what the parts replace must not change the words around them, picked or not
+  const auto press = [&](int code) {
+    ChiaKey::KeyEvent key;
+    key.keyCode = code;
+    engine->handleKey(key);
+  };
+  const int kHome = 1, kEnd = 4, kDown = 31;
+  size_t picked = 0;
+  for (const std::string before : {"rup g4", "rup g4su3", "g4g4", "ru04b06", "u06jp3"}) {
+    for (size_t pick = 0; pick < 8; ++pick) {
+      type(before);
+      press(kDown);
+      const auto listed = engine->snapshot().candidateState.candidates.size();
+      if (pick < listed) {
+        engine->selectCandidate(pick);
+        ++picked;
+      } else {
+        press(27);
+      }
+      press(kEnd);
+      for (char key : std::string("aj4aj4")) engine->handleAsciiKey(key);
+      std::string shown = engine->snapshot().composingText;
+      shown.resize(shown.size() - 6);
+      if (!compose()) return Fail("no composition after " + before);
+      engine->selectCandidate(0);
+      if (engine->snapshot().composingText != shown + "林")
+        return Fail("composing turned " + shown + " into " + engine->snapshot().composingText);
+    }
+  }
+  if (picked < 20) return Fail("too few picks before the parts were tried");
+  // the parts are typed before a word that was picked
+  type("rup g4");
+  press(kDown);
+  engine->selectCandidate(engine->snapshot().candidateState.candidates.size() > 1 ? 1 : 0);
+  const std::string after = engine->snapshot().composingText;
+  press(kHome);
+  for (char key : std::string("aj4aj4")) engine->handleAsciiKey(key);
+  if (!compose()) return Fail("no composition before a picked word");
+  engine->selectCandidate(0);
+  if (engine->snapshot().composingText != "林" + after)
+    return Fail("composing before " + after + " gave " + engine->snapshot().composingText);
+
   type("aj");
   if (!compose() || engine->snapshot().readingText.empty())
     return Fail("Ctrl+/ inside a reading should be kept from the app and leave the reading");
   type("aj4aj4aj");
   if (!compose()) return Fail("Ctrl+/ inside a later reading should be kept from the app");
+#if defined(__APPLE__)
+  // elsewhere the loader never forwards the idle key, and the module eats any it gets
   engine->reset();
   if (compose()) return Fail("Ctrl+/ with nothing composed belongs to the app");
+#endif
   return 0;
 }
 
