@@ -870,6 +870,9 @@ bool Runtime::setPrimaryInputMethod(const std::string& identifier) {
   OVModule* module = impl_->loader->moduleWithName(identifier);
   if (!module || !module->isInputMethod()) return false;
 
+  // Saving writes the whole Loader.plist, so each of these setters first takes
+  // in what other apps saved; otherwise it would put their choices back.
+  impl_->loader->syncLoaderConfig();
   impl_->loader->setPrimaryInputMethod(identifier);
   impl_->loader->syncSandwichConfig();
   return impl_->loader->primaryInputMethod() == identifier;
@@ -882,6 +885,7 @@ bool Runtime::associatedPhrasesEnabled() const {
 
 void Runtime::setAssociatedPhrasesEnabled(bool enabled) {
   std::lock_guard<std::recursive_mutex> lock(impl_->mutex);
+  impl_->loader->syncLoaderConfig();
   if (associatedPhrasesEnabled() == enabled) return;
   impl_->loader->toggleAroundFilter(OVAFASSOCIATEDPHRASE_IDENTIFIER);
   impl_->loader->syncSandwichConfig();
@@ -908,6 +912,7 @@ bool Runtime::setReverseLookupMethod(const std::string& identifier) {
   bool known = identifier.empty();
   for (const auto& method : methods) if (method.first == identifier) known = true;
   if (!known) return false;
+  impl_->loader->syncLoaderConfig();
   bool changed = false;
   for (const auto& method : methods) {
     const bool wanted = method.first == identifier;
