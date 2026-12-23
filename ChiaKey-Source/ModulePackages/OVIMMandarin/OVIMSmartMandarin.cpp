@@ -395,9 +395,8 @@ bool OVIMSmartMandarinContext::handleComposeByComponentsKey(
     const OVKey* key, OVTextBuffer* composingText,
     OVCandidateService* candidateService, OVLoaderService* loaderService,
     StringFilter* filter) {
-  if (key->keyCode() != '/' || !key->isCtrlPressed() || key->isShiftPressed() ||
-      key->isAltPressed() || key->isOptPressed() || key->isCommandPressed() ||
-      m_markMode || !m_BPMFReading.isEmpty() || composingText->isEmpty())
+  if (!OVIMMandarinIsComposeByComponentsKey(key) || m_markMode ||
+      !m_BPMFReading.isEmpty() || composingText->isEmpty())
     return false;
 
   // open only for the lookup: on Windows an open file blocks the installer
@@ -407,6 +406,7 @@ bool OVIMSmartMandarinContext::handleComposeByComponentsKey(
           : OVSQLiteConnection::OpenReadOnly(m_module->m_compositionsPath));
   set<string> seen;
   vector<string> candidates;
+  vector<string> readings;
   // the longest run first: 木木木 means 森 before its last two mean 林
   for (size_t blocks = 4; blocks >= 2; --blocks) {
     if (m_cursor < m_manjusri.cursorLeftBound() + blocks) continue;
@@ -429,13 +429,18 @@ bool OVIMSmartMandarinContext::handleComposeByComponentsKey(
       composition.blocks = blocks;
       m_compositions.push_back(composition);
       candidates.push_back(composition.text);
+      readings.push_back(
+          OVIMMandarinReadingsOfCharacter(db.get(), composition.text));
     }
   }
 
-  if (candidates.empty())
+  if (candidates.empty()) {
     loaderService->beep();
-  else
-    showCandidatePanel(candidates, candidateService, loaderService);
+    return true;
+  }
+  showCandidatePanel(candidates, candidateService, loaderService);
+  candidateService->useOneDimensionalCandidatePanel()->setCandidatePrompts(
+      readings);
   return true;
 }
 

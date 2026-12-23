@@ -33,6 +33,29 @@ inline void OVIMMandarinPushUniqueString(vector<string>* items,
   items->push_back(item);
 }
 
+inline bool OVIMMandarinIsComposeByComponentsKey(const OVKey* key) {
+  return key->keyCode() == '/' && key->isCtrlPressed() &&
+         !key->isShiftPressed() && !key->isAltPressed() &&
+         !key->isOptPressed() && !key->isCommandPressed();
+}
+
+// What a composed character is read as, for someone who only knew its parts.
+inline string OVIMMandarinReadingsOfCharacter(OVSQLiteConnection* db,
+                                              const string& character) {
+  OVSQLiteStatementRef statement =
+      db->prepare("SELECT value FROM readings WHERE key = ?");
+  if (!statement) return string();
+  statement->bindTextToColumn(character, 1);
+  if (statement->step() != SQLITE_ROW) return string();
+  const string value = statement->textOfColumn(0);
+  string result;
+  for (size_t at = 0; at + 2 <= value.size(); at += 2) {
+    if (at) result += " / ";
+    result += BPMF::FromAbsoluteOrderString(value.substr(at, 2)).composedString();
+  }
+  return result;
+}
+
 inline string OVIMMandarinShiftedASCIIString(unsigned int keyCode) {
   switch (keyCode) {
     case '`':

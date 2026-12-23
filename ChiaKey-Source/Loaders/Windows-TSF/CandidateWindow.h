@@ -38,6 +38,9 @@ private:
     void paintMessage(HDC dc, const RECT& client);
     void paintExpanded(HDC dc, const RECT& client);
     void paintKey(HDC dc, int left, int rowTop, const std::wstring& key, bool highlighted);
+    void paintPrompt(HDC dc, const RECT& client, int left);
+    int promptWidth(HDC dc) const;
+    int headerHeight() const;
     void paintIndicator(HDC dc, const RECT& client, int footerTop, int arrowsLeft);
     void ensureWindow(HWND owner);
     void updateFonts(UINT dpi);
@@ -60,6 +63,7 @@ private:
     HFONT indicatorFont_ = nullptr;
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
     int rowHeight_ = 0;
+    int promptHeaderHeight_ = 0;
     // the selection-key badge, sized from keyFont_: its height, and its width for the keys shown
     int keyHeight_ = 0;
     int keyWidth_ = 0;
@@ -83,6 +87,7 @@ private:
     size_t expandedPageCount_ = 0;
     std::vector<std::wstring> allCandidates_;
     HFONT hintFont_ = nullptr;
+    HFONT promptFont_ = nullptr;
     std::vector<RECT> candidateRects_;
     // absolute candidate index of each rect
     std::vector<size_t> rectIndexes_;

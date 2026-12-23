@@ -102,9 +102,9 @@ This is the part of the project with the deepest investment. Both are produced b
 
 ## Composing a character you cannot read
 
-If you don't know how a character is pronounced, type the readings of its parts in Smart Phonetic (好打注音), press `Ctrl+/` before committing, and pick it from the list. For example, 木木 followed by `Ctrl+/` offers 林, and 女子 offers 好.
+If you don't know how a character is pronounced, type the readings of its parts in Smart Phonetic (好打注音), press `Ctrl+/` before committing, and pick it from the list. For example, 木木 followed by `Ctrl+/` offers 林, and 女子 offers 好. In Traditional Phonetic (傳統注音), press `Ctrl+/` first and pick each part as usual: the second 木 lists 林, which Enter, `Shift+1` to `Shift+9` or a click accepts, and typing a third 木 lists 森 instead. Esc leaves.
 
-It takes two to four parts and lists the longest combination first; the characters before them are left alone. On a Mac it is the `Control` key too. Only Smart Phonetic supports it, and only for characters in the lexicon. The parts data comes from [BabelStone IDS](https://www.babelstone.co.uk/CJK/IDS.HTML).
+It takes two to four parts and lists the longest combination first in Smart Phonetic; the characters before them are left alone. The top of the list shows how the highlighted character is read, with up to two readings. On a Mac it is the `Control` key too. It only offers characters in the lexicon. The parts data comes from [BabelStone IDS](https://www.babelstone.co.uk/CJK/IDS.HTML).
 
 ## Importing custom input methods (.cin tables)
 

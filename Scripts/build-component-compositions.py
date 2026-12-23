@@ -3,8 +3,10 @@
 
 Usage: Scripts/build-component-compositions.py LEXICON.db OUT.db
 
-The parts come from Packaging/ComponentCompositions. Each row maps the readings of a character's parts to
-the characters they form, likeliest first, each preceded by its own reading.
+The parts come from Packaging/ComponentCompositions. compositions maps the readings of a character's
+parts to the characters they form, likeliest first, each preceded by its own reading. characters maps
+the parts themselves, for Traditional Mandarin, where each part is picked. readings holds up to two
+readings of each character formed, likeliest first, shown above the list.
 """
 import collections
 import itertools
@@ -84,6 +86,7 @@ def main(lexicon_path, out_path):
             heard[q] += 10**p
 
     rows = collections.defaultdict(dict)
+    characters = collections.defaultdict(set)
     for target in readings:
         spellings = set()
         for tree in trees.get(target, []):
@@ -95,6 +98,7 @@ def main(lexicon_path, out_path):
                             spellings.update(spell(tree[:i] + (inner,) + tree[i + 1:]))
         for parts in spellings:
             if 2 <= len(parts) <= 4:
+                characters["".join(parts)].add(target)
                 for key in itertools.product(*(readings[c] for c in parts)):
                     found = rows["".join(key)]
                     score = usage[target]
@@ -104,7 +108,7 @@ def main(lexicon_path, out_path):
 
     # 林 from 木木: a lexicon or parts file that changed shape must stop the build
     wood = max(readings["木"], key=readings["木"].get) if readings["木"] else ""
-    if len(rows) < 100000 or "林" not in rows[wood * 2]:
+    if len(rows) < 100000 or "林" not in rows[wood * 2] or "林" not in characters["木木"]:
         sys.exit("only %d keys, or 林 is missing: not writing %s" % (len(rows), out_path))
 
     if os.path.exists(out_path):
@@ -116,10 +120,18 @@ def main(lexicon_path, out_path):
         ((key, "".join(max(readings[c], key=readings[c].get) + c
                        for c in sorted(found, key=lambda c: (-found[c], c))))
          for key, found in sorted(rows.items())))
+    out.execute("CREATE TABLE characters (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    out.executemany("INSERT INTO characters VALUES (?, ?)",
+                    ((key, "".join(sorted(found, key=lambda c: (-usage[c], c))))
+                     for key, found in sorted(characters.items())))
+    out.execute("CREATE TABLE readings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    out.executemany("INSERT INTO readings VALUES (?, ?)",
+                    ((c, "".join(sorted(readings[c], key=lambda q: (-readings[c][q], q))[:2]))
+                     for c in sorted(set().union(*characters.values()))))
     out.commit()
     out.execute("VACUUM")
     out.close()
-    print("%d keys, %d bytes" % (len(rows), os.path.getsize(out_path)))
+    print("%d readings, %d part runs, %d bytes" % (len(rows), len(characters), os.path.getsize(out_path)))
 
 
 if __name__ == "__main__":

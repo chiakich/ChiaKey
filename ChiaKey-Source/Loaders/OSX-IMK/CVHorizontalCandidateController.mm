@@ -152,17 +152,28 @@
     [_pageTextField setHidden:YES];
   }
 
-  if ([prompt length]) {
+  // a reading's tone marks are hard to tell apart at 9 points
+  BOOL reading = panel->hasCandidatePrompts();
+  [_promptTextField setFont:[NSFont systemFontOfSize:reading ? 12 : 9]];
+  if ([prompt length] || reading) {
     CGFloat promptHeight = ceil([_promptTextField intrinsicContentSize].height);
-    windowFrame.size.height = candidateSize.height + promptHeight + 6;
+    windowFrame.size.height = candidateSize.height + promptHeight + (reading ? 11 : 6);
     [_promptTextField setHidden:NO];
+    CGFloat promptWidth = 0;
+    // size for every row's prompt, so moving the highlight never resizes
+    for (size_t row = 0; row < count; row++) {
+      string rowPrompt = panel->candidatePromptAtIndex(fromIndex + row);
+      if (rowPrompt.empty()) continue;
+      [_promptTextField setStringValue:[NSString stringWithUTF8String:rowPrompt.c_str()]];
+      promptWidth = MAX(promptWidth, ceil([[_promptTextField attributedStringValue] size].width));
+    }
     [_promptTextField setStringValue:prompt];
-    CGFloat promptWidth = ceil([[_promptTextField attributedStringValue] size].width);
+    promptWidth = MAX(promptWidth, ceil([[_promptTextField attributedStringValue] size].width));
     windowFrame.size.width = MAX(windowFrame.size.width, promptWidth + 20);
     NSRect promptFrame = [_promptTextField frame];
     promptFrame.size.width = windowFrame.size.width - 20;
     promptFrame.size.height = promptHeight;
-    promptFrame.origin = NSMakePoint(10, NSMaxY(candidateFrame) + 2);
+    promptFrame.origin = NSMakePoint(10, NSMaxY(candidateFrame) + (reading ? 4 : 2));
     [_promptTextField setFrame:promptFrame];
   } else {
     [_promptTextField setHidden:YES];
