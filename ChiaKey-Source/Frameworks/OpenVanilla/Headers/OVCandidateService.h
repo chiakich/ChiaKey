@@ -91,10 +91,6 @@ class OVOneDimensionalCandidatePanel : public OVCandidatePanel {
   virtual bool isVertical() const = 0;
 
   virtual OVCandidateList* candidateList() = 0;
-  // one per candidate; the highlighted one's shows in place of the prompt
-  virtual void setCandidatePrompts(const vector<string>&) {}
-  // what a click sends while the list is shown without taking control
-  virtual void setClickKeys(const OVKeyVector&) {}
 
   virtual size_t candidatesPerPage() const = 0;
   virtual void setCandidatesPerPage(size_t number) = 0;
@@ -139,6 +135,13 @@ class OVOneDimensionalCandidatePanel : public OVCandidatePanel {
   virtual const OVKeyVector defaultPreviousCandidateKeys() const = 0;
   virtual const OVKeyVector defaultCancelKeys() const = 0;
   virtual const OVKeyVector defaultChooseHighlightedCandidateKeys() const = 0;
+
+  // last, so that modules built with the older header keep their vtable slots
+
+  // one per candidate; the highlighted one's shows in place of the prompt
+  virtual void setCandidatePrompts(const vector<string>&) {}
+  // what a click sends while the list is shown without taking control
+  virtual void setClickKeys(const OVKeyVector&) {}
 };
 
 class OVFreeContentStorage : public OVBase {

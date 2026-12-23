@@ -603,7 +603,8 @@ class ManjusriComposer {
           }
         }
 
-        if (previous != m_LM->BOSQueryString()) {
+        if (previous != m_LM->BOSQueryString() &&
+            !(*(*fpiter).nodePointer).isUnlistedCandidate((*fpiter).text)) {
           // cerr << "caching user bigram, preceeding text = " << (*fpiter).text
           // << ", our text = " << candi.first.first << ", so qstring: "
           //     << previous << " + " << node.queryString() << endl;

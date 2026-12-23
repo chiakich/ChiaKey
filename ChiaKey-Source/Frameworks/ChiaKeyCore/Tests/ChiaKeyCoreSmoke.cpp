@@ -745,6 +745,26 @@ int RunToneReplaceSmoke(const std::string& repoRoot,
   return 0;
 }
 
+// -1 when the tables cannot be read
+int LearnedRowsWithText(const std::string& path, const std::string& text) {
+  sqlite3* db = nullptr;
+  sqlite3_stmt* query = nullptr;
+  int rows = -1;
+  if (sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK &&
+      sqlite3_prepare_v2(db,
+                         "SELECT (SELECT COUNT(*) FROM user_bigram_cache"
+                         " WHERE previous = ?1 OR current = ?1) +"
+                         " (SELECT COUNT(*) FROM user_candidate_override_cache"
+                         " WHERE current = ?1)",
+                         -1, &query, nullptr) == SQLITE_OK) {
+    sqlite3_bind_text(query, 1, text.c_str(), -1, SQLITE_TRANSIENT);
+    if (sqlite3_step(query) == SQLITE_ROW) rows = sqlite3_column_int(query, 0);
+  }
+  sqlite3_finalize(query);
+  sqlite3_close(db);
+  return rows;
+}
+
 int RunComponentCompositionSmoke(const std::string& repoRoot,
                                  const std::string& writableDir,
                                  const std::string& lexiconDatabasePath) {
@@ -908,6 +928,18 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   sendKey(kBackspace);
   if (engine->snapshot().composingText != "𩼣")
     return Fail("deleting before 𩼣 left " + engine->snapshot().composingText);
+  // an ordinary pick right after it must not store it as the previous word
+  type("aj4xup6");
+  compose();
+  engine->handleAsciiKey('1');
+  for (char key : std::string("xup6")) engine->handleAsciiKey(key);
+  sendKey(31);
+  const Strings following = engine->snapshot().candidateState.candidates;
+  const auto pickedLin = std::find(following.begin(), following.end(), "琳");
+  if (pickedLin == following.end() ||
+      !engine->selectCandidate(pickedLin - following.begin()) ||
+      engine->snapshot().composingText != "𩼣琳")
+    return Fail("picking 琳 after 𩼣 gave " + engine->snapshot().composingText);
   type("su3aj4xup6");
   compose();
   engine->handleAsciiKey('1');
@@ -926,14 +958,12 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   };
   const int kHome = 1, kEnd = 4, kDown = 31;
   size_t picked = 0;
-  std::string lastPicked;
   for (const std::string before : {"rup g4", "rup g4su3", "g4g4", "ru04b06", "u06jp3"}) {
     for (size_t pick = 0; pick < 8; ++pick) {
       type(before);
       press(kDown);
       const Strings choices = engine->snapshot().candidateState.candidates;
       if (pick < choices.size()) {
-        lastPicked = choices[pick];
         engine->selectCandidate(pick);
         ++picked;
       } else {
@@ -951,10 +981,11 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   }
   if (picked < 20) return Fail("too few picks before the parts were tried");
   if (!engine->runtime()->saveLearning()) return Fail("cannot save the picks");
-  std::ifstream learned(paths.writablePath + "/SmartMandarinUserData.db", std::ios::binary);
-  const std::string stored((std::istreambuf_iterator<char>(learned)), std::istreambuf_iterator<char>());
-  if (stored.find(lastPicked) == std::string::npos) return Fail("the picks were not saved");
-  if (stored.find("𩼣") != std::string::npos) return Fail("𩼣 was stored as learned");
+  const std::string userDatabase = paths.writablePath + "/SmartMandarinUserData.db";
+  if (LearnedRowsWithText(userDatabase, "琳") < 1)
+    return Fail("the pick after 𩼣 was not saved");
+  if (LearnedRowsWithText(userDatabase, "𩼣") != 0)
+    return Fail("𩼣 was stored as learned");
   // the parts are typed before a word that was picked
   type("rup g4");
   press(kDown);
