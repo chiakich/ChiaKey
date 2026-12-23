@@ -755,6 +755,8 @@ int LearnedRowsWithText(const std::string& path, const std::string& text) {
                          "SELECT (SELECT COUNT(*) FROM user_bigram_cache"
                          " WHERE previous = ?1 OR current = ?1) +"
                          " (SELECT COUNT(*) FROM user_candidate_override_cache"
+                         " WHERE current = ?1) +"
+                         " (SELECT COUNT(*) FROM user_context_override_cache"
                          " WHERE current = ?1)",
                          -1, &query, nullptr) == SQLITE_OK) {
     sqlite3_bind_text(query, 1, text.c_str(), -1, SQLITE_TRANSIENT);
@@ -940,6 +942,32 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
       !engine->selectCandidate(pickedLin - following.begin()) ||
       engine->snapshot().composingText != "𩼣琳")
     return Fail("picking 琳 after 𩼣 gave " + engine->snapshot().composingText);
+  const auto pick = [&](const std::string& text) {
+    sendKey(31);
+    const Strings listed = engine->snapshot().candidateState.candidates;
+    const auto at = std::find(listed.begin(), listed.end(), text);
+    return at != listed.end() && engine->selectCandidate(at - listed.begin());
+  };
+  // a word picked over 𩼣 replaces it for good
+  for (const bool byBreak : {false, true}) {
+    type("xu3aj4xup6");
+    compose();
+    engine->handleAsciiKey('1');
+    if (!pick("李某")) return Fail("李某 should be listed at 𩼣");
+    for (char key : std::string("su3")) engine->handleAsciiKey(key);
+    if (byBreak) sendKey(kLeft);
+    sendKey(byBreak ? kTab : kBackspace);
+    if (engine->snapshot().composingText != (byBreak ? "李某" + you : "李某"))
+      return Fail("𩼣 came back over 李某: " + engine->snapshot().composingText);
+  }
+  // a homophone taken back for 𩼣 is not learned with what follows
+  const std::string plainStart = type("a.3su3");
+  type("aj4xup6");
+  compose();
+  engine->handleAsciiKey('1');
+  if (!pick("牡") || !pick("𩼣")) return Fail("牡 and 𩼣 should both be listed");
+  for (char key : std::string("su3")) engine->handleAsciiKey(key);
+  if (type("a.3su3") != plainStart) return Fail("牡 was learned after being taken back");
   type("su3aj4xup6");
   compose();
   engine->handleAsciiKey('1');

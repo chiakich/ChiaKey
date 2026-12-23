@@ -503,8 +503,11 @@ class ManjusriComposer {
 
     Candidate& candi = m_latestCandidate[index];
     const Node& node = *(candi.second);
-    if (node.isUnlistedCandidate(candi.first.first))
+    if (node.isUnlistedCandidate(candi.first.first)) {
       shouldLearnFromSelection = false;
+      // the pick this one takes back is not learned either
+      m_pendingStartEnd = 0;
+    }
     bool shouldCacheSelection = shouldLearnFromSelection;
 
     // we disallow BPMF symbols

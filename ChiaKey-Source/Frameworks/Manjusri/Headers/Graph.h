@@ -1291,6 +1291,14 @@ inline bool Graph::overrideNodeCandidate(const Node& queryNode,
       existing.cancelOverride();
     }
 
+    // rebuilding keeps unlisted text, so one hidden under this pick would return
+    const size_t from = queryNode.location().first;
+    const size_t to = from + queryNode.location().second;
+    for (NodeSet::iterator iter = m_nodes.begin(); iter != m_nodes.end(); ++iter)
+      if ((*iter).holdsUnlistedText() && (*iter).location().first >= from &&
+          (*iter).location().first < to)
+        const_cast<Node&>(*iter).cancelOverride();
+
     Node& node = const_cast<Node&>(*niter);
     // if (!node.isTextLexiconFirstCandidate(currentText))
     node.overrideWithText(currentText);
