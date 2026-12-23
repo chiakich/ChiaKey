@@ -474,9 +474,10 @@ class PVOneDimensionalCandidatePanel : public OVOneDimensionalCandidatePanel {
   virtual string prompt() {
     if (m_currentHighlightedCandidateIndex >= m_candidatesPerPage)
       return m_prompt;
-    const string own =
-        candidatePromptAtIndex(currentHightlightIndexInCandidateList());
-    return own.empty() ? m_prompt : own;
+    // blank for one without its own: the list is sized for the others'
+    return hasCandidatePrompts()
+               ? candidatePromptAtIndex(currentHightlightIndexInCandidateList())
+               : m_prompt;
   }
 
   virtual void setCandidatePrompts(const vector<string>& prompts) {
