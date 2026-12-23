@@ -663,10 +663,7 @@ void CandidateWindow::paintExpanded(HDC dc, const RECT& client) {
                               {left, middle + size / 2}};
         FillPolygon(dc, more, 3, chrome_.indicator);
     }
-    // past the page arrow, but never off the window's edge
-    const int promptRight = static_cast<int>(client.right) - promptWidth(dc);
-    paintPrompt(dc, client,
-                std::max(0, std::min(arrowsLeft - arrowLeft() + textLeft(), promptRight)));
+    paintPrompt(dc, client, textLeft());
     paintIndicator(dc, client,
                    headerHeight() + static_cast<int>(candidatesPerPage_) * rowHeight_,
                    arrowsLeft);
@@ -708,8 +705,10 @@ void CandidateWindow::paintIndicator(HDC dc, const RECT& client, int footerTop, 
         const int left = arrowsLeft;
         const int size = scale(kArrowSize);
         const int upTop = scale(kArrowTop);
-        const POINT up[] = {{left, upTop + size}, {left + size, upTop + size},
-                            {left + size / 2, upTop}};
+        // over a later column it would cover the reading
+        const int upLeft = promptWidth(dc) ? arrowLeft() : left;
+        const POINT up[] = {{upLeft, upTop + size}, {upLeft + size, upTop + size},
+                            {upLeft + size / 2, upTop}};
         FillPolygon(dc, up, 3, chrome_.indicator);
         const int downTop = footerTop + (rowHeight_ - size) / 2;
         const POINT down[] = {{left, downTop}, {left + size, downTop},

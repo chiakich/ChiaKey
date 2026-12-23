@@ -959,7 +959,10 @@ int RunTraditionalComponentsSmoke(const std::string& repoRoot,
     engine->handleAsciiKey('a');
     if (!lists({}) || engine->snapshot().readingText != "/木木ㄇ")
       return Fail("typing on gave " + engine->snapshot().readingText);
-    press(kBackspace);
+    // a lone consonant is no part, though the lexicon lists it
+    engine->handleAsciiKey(' ');
+    if (!engine->snapshot().beeped || engine->snapshot().readingText != "/木木")
+      return Fail("a lone ㄇ became a part: " + engine->snapshot().readingText);
     if (!pickWood() || !lists({"森"})) return Fail("three parts should list 森");
     if (!press('!', true) || engine->snapshot().committedText != "森")
       return Fail("Shift+1 gave " + engine->snapshot().committedText);
@@ -979,6 +982,12 @@ int RunTraditionalComponentsSmoke(const std::string& repoRoot,
     pickWood();
     press('6');
     if (!lists({"林"})) return Fail("a tone key alone should leave the list");
+    ChiaKey::KeyEvent numpad;
+    numpad.keyCode = '1';
+    numpad.receivedString = "1";
+    numpad.modifiers.numLock = true;
+    engine->handleKey(numpad);
+    if (!lists({"林"})) return Fail("a numpad digit should leave the list");
     press(kBackspace);
     if (!lists({}) || engine->snapshot().readingText != "/木")
       return Fail("Backspace on the list should drop the last part");
@@ -1014,6 +1023,8 @@ int RunTraditionalComponentsSmoke(const std::string& repoRoot,
     engine->acknowledgeCommit();
     for (char key : std::string("aj4")) engine->handleAsciiKey(key);
     const Strings listed = engine->snapshot().candidateState.candidates;
+    if (!engine->snapshot().candidateState.candidatePrompts.empty())
+      return Fail("an ordinary list kept the readings of a composed one");
     if (!press('/', false, true) || !engine->snapshot().beeped || !lists(listed) ||
         !engine->snapshot().committedText.empty())
       return Fail("Ctrl+/ on an ordinary list should only beep");

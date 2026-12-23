@@ -28,6 +28,7 @@
 
 #include "OVIMTraditionalMandarin.h"
 
+#include <algorithm>
 #include <memory>
 
 #include "OVIMMandarinCandidateOrder.h"
@@ -311,6 +312,11 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
     if (!typed.empty()) results.assign(1, typed);
   }
 
+  // the lexicon lists ㄇ for a lone ㄇ, and no character is built from it
+  if (m_componentsOpen)
+    results.erase(remove(results.begin(), results.end(),
+                         m_readingBuffer.composedString()),
+                  results.end());
   if (m_componentsOpen && results.size() < 2) {
     if (results.empty()) {
       loaderService->beep();
@@ -619,7 +625,8 @@ bool OVIMTraditionalMandarinContext::candidateNonPanelKeyReceived(
       return true;
     if (!backspace &&
         (!m_readingBuffer.isValidKey(code) || key->isCombinedFunctionKey() ||
-         key->isDirectTextKey() || key->isCapsLockOn() || key->isShiftPressed() || isToneKey(code)))
+         key->isDirectTextKey() || key->isCapsLockOn() || key->isNumLockOn() ||
+         key->isShiftPressed() || isToneKey(code)))
       return false;
     const bool listed = m_compositionsListed;
     // a fifth part has nowhere to go

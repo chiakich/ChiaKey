@@ -380,6 +380,7 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
   _width = 0;
 
   NSString *prompt = [NSString stringWithUTF8String:panel->prompt().c_str()];
+  [self setPromptFontForPanel:panel];
   [_promptTextField setStringValue:prompt];
   float promptHeight = [_promptTextField frame].size.height;
   NSRect newPromptRect = [[_promptTextField attributedStringValue]
@@ -544,20 +545,27 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
   [self placePageButtonsAtX:[_expandedView
                                 leftOfColumn:panel->currentPage() - firstPage] +
                             _pageButtonOffset];
+  // over a later column it would cover the reading
+  if (ReadingMargin(panel) > 0) {
+    NSPoint origin = [_previousButton frame].origin;
+    [_previousButton setFrameOrigin:NSMakePoint(kCollapsedPageButtonX, origin.y)];
+  }
 
   if (panel->isVisible()) [[self window] makeKeyAndOrderFront:self];
 }
 // a reading's tone marks are hard to tell apart at the nib's mini size
+- (void)setPromptFontForPanel:(PVVerticalCandidatePanel *)panel {
+  CGFloat size = ReadingMargin(panel) > 0
+                     ? kReadingFontSize
+                     : [NSFont systemFontSizeForControlSize:NSControlSizeMini];
+  [_promptTextField setFont:[NSFont systemFontOfSize:size]];
+}
 - (void)layoutPrompt:(PVVerticalCandidatePanel *)panel {
   BOOL reading = ReadingMargin(panel) > 0;
   NSRect bounds = [[[self window] contentView] bounds];
   CGFloat height = reading ? 16.0 : 11.0;
   CGFloat top = reading ? 7.0 : 6.0;
-  [_promptTextField
-      setFont:[NSFont systemFontOfSize:reading
-                                           ? kReadingFontSize
-                                           : [NSFont systemFontSizeForControlSize:
-                                                         NSControlSizeMini]]];
+  [self setPromptFontForPanel:panel];
   [_promptTextField setFrame:NSMakeRect(16, NSHeight(bounds) - top - height,
                                         NSWidth(bounds) - (reading ? 20 : 15), height)];
 }
