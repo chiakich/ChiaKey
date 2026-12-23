@@ -33,6 +33,12 @@ inline void OVIMMandarinPushUniqueString(vector<string>* items,
   items->push_back(item);
 }
 
+inline bool OVIMMandarinIsComposeByComponentsKey(const OVKey* key) {
+  return key->keyCode() == '/' && key->isCtrlPressed() &&
+         !key->isShiftPressed() && !key->isAltPressed() &&
+         !key->isOptPressed() && !key->isCommandPressed();
+}
+
 inline string OVIMMandarinShiftedASCIIString(unsigned int keyCode) {
   switch (keyCode) {
     case '`':

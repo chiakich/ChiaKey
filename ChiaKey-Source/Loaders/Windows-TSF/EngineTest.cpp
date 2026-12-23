@@ -189,7 +189,9 @@ bool WriteCompositionTable(const std::string& lexicon, const std::string& direct
     const std::string path = directory + "/ComponentCompositions.db";
     DeleteFileW(OpenVanilla::OVUTF16::FromUTF8(path).c_str());
     char* sql = sqlite3_mprintf("CREATE TABLE compositions (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
-                                "INSERT INTO compositions VALUES(%Q, %Q);",
+                                "INSERT INTO compositions VALUES(%Q, %Q);"
+                                "CREATE TABLE characters (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+                                "INSERT INTO characters VALUES('木木', '林');",
                                 (wood + wood).c_str(), (forest + "林").c_str());
     sqlite3* database = nullptr;
     const bool made = sqlite3_open(path.c_str(), &database) == SQLITE_OK &&
@@ -218,6 +220,37 @@ void TestComposeByComponents() {
     Type(*session, "aj");
     Check(session->handleKey(compose).handled, "Ctrl+/ inside a reading does not reach the host");
     session->reset();
+
+    if (!SelectInputMethod("TraditionalMandarin")) {
+        Check(false, "Traditional Mandarin can be selected");
+        return;
+    }
+    session = EngineSession::Create();
+    Check(session && session->wantsKey(compose), "Traditional Mandarin takes Ctrl+/ while idle");
+    if (session) {
+        session->handleKey(compose);
+        Check(session->wantsKey(Key(VK_ESCAPE)) && session->wantsKey(Key(VK_BACK)),
+              "an open run of parts keeps Esc and Backspace from the host");
+        const auto pickWood = [&session]() {
+            Type(*session, "aj");
+            const EngineResult list = session->handleKey(Key('4'));
+            for (size_t i = 0; i < list.candidates.size(); ++i) {
+                if (list.candidates[i].text != L"木") continue;
+                KeyEvent choice;
+                choice.candidateIndex = i;
+                return session->handleKey(choice);
+            }
+            return EngineResult();
+        };
+        pickWood();
+        const EngineResult built = pickWood();
+        Check(built.candidatesVisible && built.candidates.size() == 1 &&
+                  built.candidates[0].text == L"林",
+              "the second part lists what the parts build");
+        Check(session->handleKey(pick).committedText == L"林", "a click commits the character");
+        session->reset();
+    }
+    SelectInputMethod("SmartMandarin");
 }
 
 void TestFileTimestamps(const char* writable) {

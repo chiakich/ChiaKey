@@ -28,6 +28,8 @@
 
 #include "OVIMTraditionalMandarin.h"
 
+#include <memory>
+
 #include "OVIMMandarinCandidateOrder.h"
 #include "OVIMMandarinKeyUtils.h"
 
@@ -45,7 +47,10 @@ static bool OVIMMandarinReadingShouldComposeAsPassthrough(
 
 OVIMTraditionalMandarinContext::OVIMTraditionalMandarinContext(
     OVIMTraditionalMandarin* module)
-    : m_module(module), m_readingBuffer(0) {}
+    : m_module(module),
+      m_readingBuffer(0),
+      m_componentsOpen(false),
+      m_compositionsListed(false) {}
 
 const BopomofoKeyboardLayout*
 OVIMTraditionalMandarinContext::currentKeyboardLayout() {
@@ -72,11 +77,164 @@ void OVIMTraditionalMandarinContext::startSession(
     OVLoaderService* loaderService) {
   m_readingBuffer.setKeyboardLayout(currentKeyboardLayout());
   m_readingBuffer.clear();
+  m_componentsOpen = m_compositionsListed = false;
+  m_components.clear();
 }
 
 void OVIMTraditionalMandarinContext::stopSession(
     OVLoaderService* loaderService) {
   m_readingBuffer.clear();
+  m_componentsOpen = m_compositionsListed = false;
+  m_components.clear();
+}
+
+bool OVIMTraditionalMandarinContext::isCharacterSupported(
+    const string& text, OVLoaderService* loaderService) {
+  OVEncodingService* encodingService = loaderService->encodingService();
+  const string& encoding = m_module->m_cfgUseCharactersSupportedByEncoding;
+  return encoding.length()
+             ? encodingService->stringSupportedByEncoding(text, encoding)
+             : encodingService->stringSupportedBySystem(text);
+}
+
+bool OVIMTraditionalMandarinContext::isToneKey(unsigned int code) {
+  BopomofoReadingBuffer first(m_readingBuffer);
+  first.clear();
+  return first.combineKey(code) && first.hasToneMarker();
+}
+
+void OVIMTraditionalMandarinContext::showReading(const string& reading,
+                                                 OVTextBuffer* readingText) {
+  // in the reading, not the composing text: leaving the app drops the parts
+  readingText->setText(
+      m_componentsOpen ? "/" + OVStringHelper::Join(m_components) + reading
+                       : reading);
+  readingText->updateDisplay();
+}
+
+void OVIMTraditionalMandarinContext::leaveComponents(
+    OVTextBuffer* readingText) {
+  m_componentsOpen = m_compositionsListed = false;
+  m_components.clear();
+  m_readingBuffer.clear();
+  readingText->clear();
+  readingText->updateDisplay();
+}
+
+void OVIMTraditionalMandarinContext::addComponent(const string& text,
+                                                  OVTextBuffer* readingText) {
+  m_components.push_back(text);
+  m_readingBuffer.clear();
+  showReading("", readingText);
+}
+
+void OVIMTraditionalMandarinContext::removeComponent(
+    OVTextBuffer* readingText, OVCandidateService* candidateService,
+    OVLoaderService* loaderService) {
+  if (m_components.empty()) {
+    leaveComponents(readingText);
+    return;
+  }
+  m_components.pop_back();
+  showReading("", readingText);
+  showCompositions(candidateService, loaderService);
+}
+
+bool OVIMTraditionalMandarinContext::showCompositions(
+    OVCandidateService* candidateService, OVLoaderService* loaderService) {
+  m_compositionsListed = false;
+  if (m_components.size() < 2) return false;
+  vector<string> results;
+  for (const string& text : m_module->compositionsForComponents(
+           OVStringHelper::Join(m_components)))
+    if (isCharacterSupported(text, loaderService)) results.push_back(text);
+  if (results.empty()) return false;
+
+  OVOneDimensionalCandidatePanel* panel =
+      candidateService->useOneDimensionalCandidatePanel();
+  panel->reset();
+  panel->candidateList()->setCandidates(results);
+  // plain digits are Bopomofo keys, and the next part may start with one
+  OVKeyVector keys;
+  for (const char* c = "!@#$%^&*("; *c; ++c)
+    keys.push_back(loaderService->makeOVKey(*c, false, false, false, true));
+  panel->setCandidateKeys(keys);
+  panel->setCandidatesPerPage(keys.size());
+  panel->setPrompt("ENTER / SHIFT + 1-9");
+  panel->updateDisplay();
+  panel->show();
+  panel->yieldToCandidateEventHandler();
+  m_compositionsListed = true;
+  return true;
+}
+
+bool OVIMTraditionalMandarinContext::handleComponentsKey(
+    const OVKey* key, OVTextBuffer* readingText, OVTextBuffer* composingText,
+    OVCandidateService* candidateService, OVLoaderService* loaderService) {
+  if (OVIMMandarinIsComposeByComponentsKey(key)) {
+    if (!m_componentsOpen) {
+      // Caps Lock types plain letters, so no part could follow
+      if (!readingText->isEmpty() || key->isCapsLockOn()) {
+        loaderService->beep();
+        return true;
+      }
+      m_componentsOpen = true;
+      showReading("", readingText);
+    } else if (!m_readingBuffer.isEmpty()) {
+      loaderService->beep();
+    } else if (m_components.empty()) {
+      leaveComponents(readingText);
+    } else if (!showCompositions(candidateService, loaderService)) {
+      loaderService->beep();
+    }
+    return true;
+  }
+  if (!m_componentsOpen) return false;
+
+  const unsigned int code = key->keyCode();
+  // a bare modifier is on its way to another key
+  if (code == OVKeyCode::LeftShift || code == OVKeyCode::RightShift) return true;
+
+  const bool plain = !key->isCombinedFunctionKey() && !key->isNumLockOn() &&
+                     !key->isDirectTextKey();
+  if (plain && code == OVKeyCode::Esc) {
+    if (m_readingBuffer.isEmpty()) {
+      leaveComponents(readingText);
+    } else {
+      m_readingBuffer.clear();
+      showReading("", readingText);
+    }
+    return true;
+  }
+  if (plain && code == OVKeyCode::Backspace) {
+    if (m_readingBuffer.isEmpty()) {
+      removeComponent(readingText, candidateService, loaderService);
+    } else {
+      m_readingBuffer.backspace();
+      showReading(m_readingBuffer.composedString(), readingText);
+    }
+    return true;
+  }
+  if (plain && (code == OVKeyCode::Space || code == OVKeyCode::Return) &&
+      !m_readingBuffer.isEmpty())
+    return queryAndCompose(m_module->m_BPMFTable, readingQueryString(),
+                           readingText, composingText, candidateService,
+                           loaderService);
+  // the table holds two to four parts
+  if (plain && code && !key->isCapsLockOn() &&
+      !(key->isShiftPressed() && key->isKeyCodeAlpha()) &&
+      m_components.size() < 4 &&
+      !(m_readingBuffer.isEmpty() && isToneKey(code)) &&
+      m_readingBuffer.combineKey(code)) {
+    showReading(m_readingBuffer.composedString(), readingText);
+    if (m_readingBuffer.hasToneMarker())
+      return queryAndCompose(m_module->m_BPMFTable, readingQueryString(),
+                             readingText, composingText, candidateService,
+                             loaderService);
+    return true;
+  }
+  loaderService->beep();
+  return true;
 }
 
 bool OVIMTraditionalMandarinContext::queryAndCompose(
@@ -111,7 +269,8 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
   // now we filter out the characters/strings not supported by the current
   // encoding
   vector<string> results;
-  if (OVIMMandarinReadingShouldComposeAsPassthrough(m_readingBuffer)) {
+  if (!m_componentsOpen &&
+      OVIMMandarinReadingShouldComposeAsPassthrough(m_readingBuffer)) {
     OVIMMandarinPushUniqueString(&results, m_readingBuffer.composedString());
   }
 
@@ -147,6 +306,18 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
     if (!typed.empty()) results.assign(1, typed);
   }
 
+  if (m_componentsOpen && results.size() < 2) {
+    if (results.empty()) {
+      loaderService->beep();
+      m_readingBuffer.clear();
+      showReading("", readingText);
+    } else {
+      addComponent(results[0], readingText);
+      showCompositions(candidateService, loaderService);
+    }
+    return true;
+  }
+
   if (!results.size()) {
     // if m_readingBuffer is empty, it's not querying a BPMF
     if (m_readingBuffer.isEmpty()) return false;
@@ -165,8 +336,7 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
     composingText->commit();
     return true;
   } else {
-    readingText->setText(results[0]);
-    readingText->updateDisplay();
+    showReading(results[0], readingText);
 
     OVOneDimensionalCandidatePanel* panel =
         candidateService->useOneDimensionalCandidatePanel();
@@ -238,6 +408,10 @@ bool OVIMTraditionalMandarinContext::handleKey(
   // loaderService->logger("OVIMTraditionalMandarinContext") << "received key
   // code: " << key->keyCode()
   //     << ", string: " << key->receivedString() << endl;
+
+  if (handleComponentsKey(key, readingText, composingText, candidateService,
+                          loaderService))
+    return true;
 
   // handles ctrl-opt-[x] or ctrl-alt-[x]
   if (key->isCtrlPressed() && (key->isOptPressed() || key->isAltPressed()) &&
@@ -392,18 +566,26 @@ bool OVIMTraditionalMandarinContext::handleKey(
 void OVIMTraditionalMandarinContext::candidateCanceled(
     OVCandidateService* candidateService, OVTextBuffer* readingText,
     OVTextBuffer* composingText, OVLoaderService* loaderService) {
+  m_compositionsListed = false;
+  m_readingBuffer.clear();
+  if (m_componentsOpen) {
+    showReading("", readingText);
+    return;
+  }
   readingText->clear();
   readingText->updateDisplay();
-  m_readingBuffer.clear();
 }
 
 bool OVIMTraditionalMandarinContext::candidateSelected(
     OVCandidateService* candidateService, const string& text, size_t index,
     OVTextBuffer* readingText, OVTextBuffer* composingText,
     OVLoaderService* loaderService) {
-  m_readingBuffer.clear();
-  readingText->clear();
-  readingText->updateDisplay();
+  if (m_componentsOpen && !m_compositionsListed) {
+    addComponent(text, readingText);
+    showCompositions(candidateService, loaderService);
+    return true;
+  }
+  leaveComponents(readingText);
   composingText->setText(text);
   composingText->commit();
   return true;
@@ -420,6 +602,41 @@ bool OVIMTraditionalMandarinContext::candidateNonPanelKeyReceived(
   OVCandidateList* candidates = panel->candidateList();
   string currentString = candidates->candidateAtIndex(
       panel->currentHightlightIndexInCandidateList());
+
+  // its / would otherwise commit the highlighted character and start ㄥ
+  if (OVIMMandarinIsComposeByComponentsKey(key)) return false;
+
+  if (m_componentsOpen) {
+    const unsigned int code = key->keyCode();
+    const bool backspace = code == OVKeyCode::Backspace;
+    // a bare Shift is on its way to Shift+digit
+    if (code == OVKeyCode::LeftShift || code == OVKeyCode::RightShift)
+      return true;
+    if (!backspace &&
+        (!m_readingBuffer.isValidKey(code) || key->isCombinedFunctionKey() ||
+         key->isDirectTextKey() || key->isCapsLockOn() || key->isShiftPressed() || isToneKey(code)))
+      return false;
+    const bool listed = m_compositionsListed;
+    // a fifth part has nowhere to go
+    if (!backspace && m_components.size() + (listed ? 0 : 1) >= 4) return false;
+    m_compositionsListed = false;
+    panel->hide();
+    panel->cancelEventHandler();
+    if (backspace) {
+      if (listed) {
+        removeComponent(readingText, candidateService, loaderService);
+      } else {
+        m_readingBuffer.backspace();
+        showReading(m_readingBuffer.composedString(), readingText);
+      }
+      return true;
+    }
+    if (!listed) addComponent(currentString, readingText);
+    m_readingBuffer.clear();
+    m_readingBuffer.combineKey(code);
+    showReading(m_readingBuffer.composedString(), readingText);
+    return true;
+  }
 
   if (key->keyCode() == OVKeyCode::Backspace) {
     panel->hide();
@@ -505,6 +722,21 @@ OVSQLiteConnection* OVIMTraditionalMandarin::userPhraseConnection() {
       OVPathHelper::PathExists(m_userPhrasePath))
     m_userPhrases = OVSQLiteConnection::Open(m_userPhrasePath);
   return m_userPhrases;
+}
+
+vector<string> OVIMTraditionalMandarin::compositionsForComponents(
+    const string& components) {
+  if (m_compositionsPath.empty()) return vector<string>();
+  // open only for the lookup: on Windows an open file blocks the installer
+  const unique_ptr<OVSQLiteConnection> db(
+      OVSQLiteConnection::OpenReadOnly(m_compositionsPath));
+  if (!db) return vector<string>();
+  OVSQLiteStatementRef statement =
+      db->prepare("SELECT value FROM characters WHERE key = ?");
+  if (!statement) return vector<string>();
+  statement->bindTextToColumn(components, 1);
+  if (statement->step() != SQLITE_ROW) return vector<string>();
+  return OVUTF8Helper::SplitStringByCodePoint(statement->textOfColumn(0));
 }
 
 OVEventHandlingContext* OVIMTraditionalMandarin::createContext() {
@@ -607,6 +839,8 @@ bool OVIMTraditionalMandarin::initialize(OVPathInfo* pathInfo,
     return false;
   }
 
+  m_compositionsPath =
+      OVPathHelper::PathCat(pathInfo->resourcePath, "ComponentCompositions.db");
   m_userPhrasePath =
       OVPathHelper::PathCat(pathInfo->writablePath, "SmartMandarinUserData.db");
 

@@ -395,9 +395,8 @@ bool OVIMSmartMandarinContext::handleComposeByComponentsKey(
     const OVKey* key, OVTextBuffer* composingText,
     OVCandidateService* candidateService, OVLoaderService* loaderService,
     StringFilter* filter) {
-  if (key->keyCode() != '/' || !key->isCtrlPressed() || key->isShiftPressed() ||
-      key->isAltPressed() || key->isOptPressed() || key->isCommandPressed() ||
-      m_markMode || !m_BPMFReading.isEmpty() || composingText->isEmpty())
+  if (!OVIMMandarinIsComposeByComponentsKey(key) || m_markMode ||
+      !m_BPMFReading.isEmpty() || composingText->isEmpty())
     return false;
 
   // open only for the lookup: on Windows an open file blocks the installer

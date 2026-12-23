@@ -770,7 +770,10 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   };
   const std::string sql =
       "CREATE TABLE compositions (key TEXT PRIMARY KEY, value TEXT NOT NULL);" +
-      row(wood + wood, lin + "林" + lin + "琳") + row(wood + wood + wood, sen + "森");
+      row(wood + wood, lin + "林" + lin + "琳") + row(wood + wood + wood, sen + "森") +
+      "CREATE TABLE characters (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+      "INSERT INTO characters VALUES('木木', '林');"
+      "INSERT INTO characters VALUES('木木木', '森');";
   const bool made = sqlite3_open(table.c_str(), &db) == SQLITE_OK &&
                     sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
   sqlite3_close(db);
@@ -891,6 +894,123 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   engine->reset();
   if (compose()) return Fail("Ctrl+/ with nothing composed belongs to the app");
 #endif
+  return 0;
+}
+
+// Uses the table RunComponentCompositionSmoke left in place.
+int RunTraditionalComponentsSmoke(const std::string& repoRoot,
+                                  const std::string& resources,
+                                  const std::string& writableDir,
+                                  const std::string& lexiconDatabasePath) {
+  for (const bool phrases : {false, true}) {
+    ChiaKey::RuntimePaths paths;
+    paths.loadedPath = repoRoot + "/ChiaKey-Source";
+    paths.resourcePath = resources;
+    paths.writablePath = writableDir + (phrases ? "/parts-phrases" : "/parts");
+    std::filesystem::create_directories(paths.writablePath);
+    paths.lexiconDatabasePath = lexiconDatabasePath;
+    std::string error;
+    auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+    if (!engine) return Fail("parts engine: " + error);
+    engine->runtime()->setPrimaryInputMethod(
+        ChiaKey::Runtime::TraditionalMandarinIdentifier());
+    engine->runtime()->setAssociatedPhrasesEnabled(phrases);
+    typedef std::vector<std::string> Strings;
+    const auto press = [&](int code, bool shift = false, bool ctrl = false) {
+      ChiaKey::KeyEvent key;
+      key.keyCode = code;
+      if (code >= 32 && code < 127) key.receivedString = std::string(1, char(code));
+      key.modifiers.shift = shift;
+      key.modifiers.ctrl = ctrl;
+      return engine->handleKey(key);
+    };
+    const auto pickWood = [&]() {
+      for (char key : std::string("aj4")) engine->handleAsciiKey(key);
+      const Strings listed = engine->snapshot().candidateState.candidates;
+      const auto at = std::find(listed.begin(), listed.end(), "木");
+      return at != listed.end() && engine->selectCandidate(at - listed.begin());
+    };
+    const auto lists = [&](const Strings& expected) {
+      const auto panel = engine->snapshot().candidateState;
+      return expected.empty() ? !panel.visible
+                              : panel.visible && panel.candidates == expected;
+    };
+    const auto start = [&]() {
+      engine->reset();
+      engine->acknowledgeCommit();
+      return press('/', false, true) && engine->isComposing();
+    };
+    const int kEsc = 27, kBackspace = 8, kReturn = 13;
+
+    if (!start() || engine->snapshot().readingText != "/")
+      return Fail("idle Ctrl+/ should open a visible run of parts");
+    if (!pickWood() || !lists({}) || engine->snapshot().readingText != "/木" ||
+        !engine->snapshot().committedText.empty())
+      return Fail("one part should wait: " + engine->snapshot().readingText);
+    if (!pickWood() || !lists({"林"})) return Fail("two parts should list 林");
+    // the next part's key closes the list and still counts
+    engine->handleAsciiKey('a');
+    if (!lists({}) || engine->snapshot().readingText != "/木木ㄇ")
+      return Fail("typing on gave " + engine->snapshot().readingText);
+    press(kBackspace);
+    if (!pickWood() || !lists({"森"})) return Fail("three parts should list 森");
+    if (!press('!', true) || engine->snapshot().committedText != "森")
+      return Fail("Shift+1 gave " + engine->snapshot().committedText);
+    engine->acknowledgeCommit();
+    if (!engine->snapshot().readingText.empty()) return Fail("the parts outlived the pick");
+
+    // right after a pick, its associated phrases may still be on screen
+    if (!press('/', false, true) || engine->snapshot().readingText != "/")
+      return Fail("Ctrl+/ after a pick should open the parts");
+    pickWood();
+    pickWood();
+    if (!press(kReturn) || engine->snapshot().committedText != "林")
+      return Fail("Enter gave " + engine->snapshot().committedText);
+
+    start();
+    pickWood();
+    pickWood();
+    press('6');
+    if (!lists({"林"})) return Fail("a tone key alone should leave the list");
+    press(kBackspace);
+    if (!lists({}) || engine->snapshot().readingText != "/木")
+      return Fail("Backspace on the list should drop the last part");
+    pickWood();
+    press(kEsc);
+    if (!lists({}) || engine->snapshot().readingText != "/木木")
+      return Fail("Esc on the list should keep the parts");
+    press('/', false, true);
+    if (!lists({"林"})) return Fail("Ctrl+/ should bring the list back");
+    press(kEsc);
+    if (!press(kEsc) || engine->isComposing()) return Fail("Esc should leave the parts");
+
+    // three parts that build nothing, then a fourth and no fifth
+    start();
+    for (int i = 0; i < 4; ++i) pickWood();
+    if (!lists({}) || engine->snapshot().readingText != "/木木木木")
+      return Fail("four parts gave " + engine->snapshot().readingText);
+    if (!press('a') || !engine->snapshot().beeped ||
+        engine->snapshot().readingText != "/木木木木")
+      return Fail("a fifth part should only beep");
+    for (int i = 0; i < 5; ++i)
+      if (!press(kBackspace)) return Fail("Backspace reached the app from the parts");
+    if (engine->isComposing()) return Fail("Backspace should leave the empty run");
+
+    start();
+    pickWood();
+    engine->reset();
+    if (engine->isComposing()) return Fail("a reset should drop the parts");
+    if (!pickWood() || engine->snapshot().committedText != "木")
+      return Fail("a pick after the reset should be committed as usual");
+
+    engine->reset();
+    engine->acknowledgeCommit();
+    for (char key : std::string("aj4")) engine->handleAsciiKey(key);
+    const Strings listed = engine->snapshot().candidateState.candidates;
+    if (!press('/', false, true) || !engine->snapshot().beeped || !lists(listed) ||
+        !engine->snapshot().committedText.empty())
+      return Fail("Ctrl+/ on an ordinary list should only beep");
+  }
   return 0;
 }
 
@@ -3457,6 +3577,9 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result =
           RunComponentCompositionSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result = RunTraditionalComponentsSmoke(
+          repoRoot, writableDir + "/compose-resources", writableDir, lexiconDatabasePath))
     return result;
   if (int result = RunBacktickPrefixSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;

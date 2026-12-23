@@ -92,8 +92,29 @@ class OVIMTraditionalMandarinContext : public OVEventHandlingContext {
   const BopomofoKeyboardLayout* currentKeyboardLayout();
   const string readingQueryString();
 
+  // Ctrl+/ opens a run of parts, each picked as usual, that build one character
+  bool handleComponentsKey(const OVKey* key, OVTextBuffer* readingText,
+                           OVTextBuffer* composingText,
+                           OVCandidateService* candidateService,
+                           OVLoaderService* loaderService);
+  void addComponent(const string& text, OVTextBuffer* readingText);
+  void removeComponent(OVTextBuffer* readingText,
+                       OVCandidateService* candidateService,
+                       OVLoaderService* loaderService);
+  bool showCompositions(OVCandidateService* candidateService,
+                        OVLoaderService* loaderService);
+  // a part never starts with its tone
+  bool isToneKey(unsigned int code);
+  void leaveComponents(OVTextBuffer* readingText);
+  void showReading(const string& reading, OVTextBuffer* readingText);
+  bool isCharacterSupported(const string& text, OVLoaderService* loaderService);
+
   BopomofoReadingBuffer m_readingBuffer;
   OVIMTraditionalMandarin* m_module;
+  bool m_componentsOpen;
+  // the panel lists what the parts build, not the characters of a reading
+  bool m_compositionsListed;
+  vector<string> m_components;
 };
 
 class OVIMTraditionalMandarin : public OVInputMethod {
@@ -123,6 +144,8 @@ class OVIMTraditionalMandarin : public OVInputMethod {
   // Smart Mandarin attaches the learning database to the lexicon only once it
   // is loaded; a session that only uses this module opens it here instead.
   OVSQLiteConnection* userPhraseConnection();
+  vector<string> compositionsForComponents(const string& components);
+  string m_compositionsPath;
   string m_userPhrasePath;
   OVSQLiteConnection* m_userPhrases;
 

@@ -1481,10 +1481,13 @@ bool EngineSession::wantsKey(const KeyEvent& event) const {
     if (!composing && IsNavigationOrEditingKey(event.virtualKey)) return false;
     // Ctrl+1..9 marks the last N composed characters as a user phrase
     if (IsQuickUserPhraseKey(event)) return composing;
-    // apps use Ctrl+/ too (editors toggle comments), so only the mode that composes takes it
-    if (IsComposeByComponentsKey(event))
-        return composing && engine_->runtime()->primaryInputMethod() ==
-                                ChiaKey::Runtime::SmartMandarinIdentifier();
+    // apps use Ctrl+/ too (editors toggle comments), so only the modes that compose take it;
+    // Traditional Mandarin starts with the key, so there it is taken while idle
+    if (IsComposeByComponentsKey(event)) {
+        const std::string method = engine_->runtime()->primaryInputMethod();
+        return method == ChiaKey::Runtime::TraditionalMandarinIdentifier() ||
+               (composing && method == ChiaKey::Runtime::SmartMandarinIdentifier());
+    }
     // punctuation chords always type; Ctrl+0/1 is left to app zoom and tab keys when idle
     if (IsInputMethodControlKey(event)) return composing || !IsPunctuationListKey(event);
     if (event.control || event.alt) return false;
