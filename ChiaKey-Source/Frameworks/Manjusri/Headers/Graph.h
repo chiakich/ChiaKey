@@ -416,6 +416,8 @@ class Graph {
   pair<bool, string> shiftNodeAndMaintainPathWalk(const Node& targetNode);
   // holds the text without recording a correction
   bool pinNodeText(const Node& queryNode, const string& text);
+  // keeps a word from before an edit on screen, a user's pick still as a pick
+  bool keepWord(const Node& word, size_t at, const string& text);
 
   // shownText/refNextText: what the walk displayed, when the caller has it
   pair<bool, string> shiftNodeAndMaintainPathWalk(
@@ -1243,6 +1245,18 @@ inline bool Graph::pinNodeText(const Node& queryNode, const string& text) {
   if (niter == m_nodes.end()) return false;
   invalidateWalk();
   const_cast<Node&>(*niter).pinWithText(text);
+  return true;
+}
+
+inline bool Graph::keepWord(const Node& word, size_t at, const string& text) {
+  Node kept(word);
+  kept.relocate(Location(at, word.location().second));
+  if (!word.isOverridden()) return pinNodeText(kept, text);
+  NodeSet::iterator niter = FindNodeWithNode(m_nodes, kept);
+  if (niter == m_nodes.end()) return false;
+  invalidateWalk();
+  m_nodes.erase(niter);
+  m_nodes.insert(kept);
   return true;
 }
 

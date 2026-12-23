@@ -100,6 +100,12 @@ ChiaKey's bigram is rebuilt from scratch. From 2.0, [ChiaKey Lexicon V2](https:/
 
 This is the part of the project with the deepest investment. Both are produced by reproducible pipelines with traceable sources; see each lexicon repository.
 
+## Composing a character you cannot read
+
+If you don't know how a character is pronounced, type the readings of its parts in Smart Phonetic (好打注音), press `Ctrl+/` before committing, and pick it from the list. For example, 木木 followed by `Ctrl+/` offers 林, and 女子 offers 好.
+
+It takes two to four parts and lists the longest combination first; the characters before them are left alone. On a Mac it is the `Control` key too. Only Smart Phonetic supports it, and only for characters in the lexicon. The parts data comes from [BabelStone IDS](https://www.babelstone.co.uk/CJK/IDS.HTML).
+
 ## Importing custom input methods (.cin tables)
 
 Beyond Bopomofo, Cangjie and Simplex, ChiaKey keeps OpenVanilla's generic table engine and can load `.cin` mapping tables. Code-driven lookup input methods — Cangjie variants, Array, Dayi, Cantonese romanisation, Hakka, Taiwanese Hokkien and more — all come in this format.

@@ -102,6 +102,7 @@ void OVIMSmartMandarinContext::startSession(OVLoaderService* loaderService) {
   m_markMode = false;
   m_markCursor = m_cursor;
   m_completions.clear();
+  m_compositions.clear();
   m_completionShiftCyclePending = false;
   m_completionDismissedText.clear();
   m_backtickPending = false;
@@ -151,6 +152,7 @@ void OVIMSmartMandarinContext::clear(OVLoaderService* loaderService) {
   m_markMode = false;
   m_markCursor = m_cursor;
   m_completions.clear();
+  m_compositions.clear();
   m_completionShiftCyclePending = false;
   m_completionDismissedText.clear();
   m_backtickPending = false;
@@ -345,6 +347,98 @@ bool OVIMSmartMandarinContext::retonePreviousSyllable(
   return true;
 }
 
+void OVIMSmartMandarinContext::showCandidatePanel(
+    const vector<string>& candidates, OVCandidateService* candidateService,
+    OVLoaderService* loaderService) {
+  OVOneDimensionalCandidatePanel* panel =
+      candidateService->useOneDimensionalCandidatePanel();
+  OVCandidateList* candidateList = panel->candidateList();
+  candidateList->setCandidates(candidates);
+  OVKeyVector nextPageKeys = panel->defaultNextPageKeys();
+  OVKeyVector previousPageKeys = panel->defaultPreviousPageKeys();
+  nextPageKeys.push_back(
+      loaderService->makeOVKey('>', false, false, false, true));
+  previousPageKeys.push_back(
+      loaderService->makeOVKey('<', false, false, false, true));
+  panel->setNextPageKeys(nextPageKeys);
+  panel->setPreviousPageKeys(previousPageKeys);
+
+  if (m_module->m_cfgCandidateSelectionKeys.size()) {
+    panel->setCandidateKeys(m_module->m_cfgCandidateSelectionKeys,
+                            loaderService);
+    panel->setCandidatesPerPage(
+        m_module->m_cfgCandidateSelectionKeys.size());
+  } else {
+    const BopomofoKeyboardLayout* layout =
+        BopomofoKeyboardLayout::LayoutForName(
+            m_module->m_cfgKeyboardLayout);
+
+    if (layout == BopomofoKeyboardLayout::HsuLayout()) {
+      panel->setCandidateKeys("asdfzxcv", loaderService);
+      panel->setCandidatesPerPage(8);
+    } else if (layout == BopomofoKeyboardLayout::ETen26Layout()) {
+      panel->setCandidateKeys("asdfjkl;", loaderService);
+      panel->setCandidatesPerPage(8);
+    } else {
+      panel->setCandidateKeys("12345678", loaderService);
+      panel->setCandidatesPerPage(8);
+    }
+  }
+
+  panel->updateDisplay();
+  panel->show();
+  panel->yieldToCandidateEventHandler();
+}
+
+// Ctrl+/ turns the readings before the cursor into the characters they build.
+bool OVIMSmartMandarinContext::handleComposeByComponentsKey(
+    const OVKey* key, OVTextBuffer* composingText,
+    OVCandidateService* candidateService, OVLoaderService* loaderService,
+    StringFilter* filter) {
+  if (key->keyCode() != '/' || !key->isCtrlPressed() || key->isShiftPressed() ||
+      key->isAltPressed() || key->isOptPressed() || key->isCommandPressed() ||
+      m_markMode || !m_BPMFReading.isEmpty() || composingText->isEmpty())
+    return false;
+
+  // open only for the lookup: on Windows an open file blocks the installer
+  const unique_ptr<OVSQLiteConnection> db(
+      m_module->m_compositionsPath.empty()
+          ? 0
+          : OVSQLiteConnection::OpenReadOnly(m_module->m_compositionsPath));
+  set<string> seen;
+  vector<string> candidates;
+  // the longest run first: 木木木 means 森 before its last two mean 林
+  for (size_t blocks = 4; blocks >= 2; --blocks) {
+    if (m_cursor < m_manjusri.cursorLeftBound() + blocks) continue;
+    string query;
+    for (size_t i = m_cursor - blocks; i < m_cursor; ++i) {
+      const string block = m_manjusri.queryBlockAt(i);
+      // readings are two-character blocks; punctuation and passthru are longer
+      if (block.size() != 2) {
+        query.clear();
+        break;
+      }
+      query += block;
+    }
+    if (query.empty()) continue;
+    vector<ComponentComposition> found = m_module->compositionsForKey(db.get(), query);
+    for (ComponentComposition& composition : found) {
+      if (!filter->shouldPass(composition.text) ||
+          !seen.insert(composition.text).second)
+        continue;
+      composition.blocks = blocks;
+      m_compositions.push_back(composition);
+      candidates.push_back(composition.text);
+    }
+  }
+
+  if (candidates.empty())
+    loaderService->beep();
+  else
+    showCandidatePanel(candidates, candidateService, loaderService);
+  return true;
+}
+
 bool OVIMSmartMandarinContext::handleQuickUserUnigramKey(
     const OVKey* key, OVTextBuffer* composingText,
     OVLoaderService* loaderService) {
@@ -388,6 +482,7 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
 
   composingText->clearToolTip();
   m_completions.clear();
+  m_compositions.clear();
   m_completionShiftCyclePending = false;
 
   string backtickQuery;
@@ -479,6 +574,10 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
   if (handleQuickUserUnigramKey(key, composingText, loaderService)) {
     return true;
   }
+
+  if (handleComposeByComponentsKey(key, composingText, candidateService,
+                                   loaderService, &filter))
+    return true;
 
   bool capsLockFilter = true;
 
@@ -809,44 +908,7 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
             if (candidates.size() < 2) {
               loaderService->beep();
             } else {
-              OVOneDimensionalCandidatePanel* panel =
-                  candidateService->useOneDimensionalCandidatePanel();
-              OVCandidateList* candidateList = panel->candidateList();
-              candidateList->setCandidates(candidates);
-              OVKeyVector nextPageKeys = panel->defaultNextPageKeys();
-              OVKeyVector previousPageKeys = panel->defaultPreviousPageKeys();
-              nextPageKeys.push_back(
-                  loaderService->makeOVKey('>', false, false, false, true));
-              previousPageKeys.push_back(
-                  loaderService->makeOVKey('<', false, false, false, true));
-              panel->setNextPageKeys(nextPageKeys);
-              panel->setPreviousPageKeys(previousPageKeys);
-
-              if (m_module->m_cfgCandidateSelectionKeys.size()) {
-                panel->setCandidateKeys(m_module->m_cfgCandidateSelectionKeys,
-                                        loaderService);
-                panel->setCandidatesPerPage(
-                    m_module->m_cfgCandidateSelectionKeys.size());
-              } else {
-                const BopomofoKeyboardLayout* layout =
-                    BopomofoKeyboardLayout::LayoutForName(
-                        m_module->m_cfgKeyboardLayout);
-
-                if (layout == BopomofoKeyboardLayout::HsuLayout()) {
-                  panel->setCandidateKeys("asdfzxcv", loaderService);
-                  panel->setCandidatesPerPage(8);
-                } else if (layout == BopomofoKeyboardLayout::ETen26Layout()) {
-                  panel->setCandidateKeys("asdfjkl;", loaderService);
-                  panel->setCandidatesPerPage(8);
-                } else {
-                  panel->setCandidateKeys("12345678", loaderService);
-                  panel->setCandidatesPerPage(8);
-                }
-              }
-
-              panel->updateDisplay();
-              panel->show();
-              panel->yieldToCandidateEventHandler();
+              showCandidatePanel(candidates, candidateService, loaderService);
               return true;
             }
           } else {
@@ -1237,6 +1299,7 @@ void OVIMSmartMandarinContext::candidateCanceled(
     OVCandidateService* candidateService, OVTextBuffer* readingText,
     OVTextBuffer* composingText, OVLoaderService* loaderService) {
   composingText->clearToolTip();
+  m_compositions.clear();
   if (!m_completions.empty()) {
     m_completionDismissedText =
         m_manjusri.composedString() + m_BPMFReading.composedString();
@@ -1251,6 +1314,25 @@ bool OVIMSmartMandarinContext::candidateSelected(
     OVLoaderService* loaderService) {
   OVSQLiteReadBatch readBatch(m_module->m_LM ? m_module->m_LM->connection()
                                              : 0);
+  if (!m_compositions.empty()) {
+    OVIMSmartMandarinStringFilter filter(
+        m_module->m_cfgUseCharactersSupportedByEncoding,
+        loaderService->encodingService());
+    const vector<ComponentComposition> compositions = m_compositions;
+    m_compositions.clear();
+    if (index < compositions.size() && m_cursor >= compositions[index].blocks &&
+        m_manjusri.composeBlocks(m_cursor - compositions[index].blocks,
+                                 compositions[index], &filter)) {
+      m_cursor -= compositions[index].blocks - 1;
+      refreshComposingText(composingText);
+      refreshPhraseCompletion(composingText, candidateService, loaderService);
+    } else {
+      loaderService->beep();
+    }
+    CHIAKEY_TYPING_LOG(updateTypingRepairSink(loaderService);
+                       m_typingRepairTracker.interrupt());
+    return true;
+  }
   if (!m_completions.empty()) {
     OVIMSmartMandarinStringFilter filter(
         m_module->m_cfgUseCharactersSupportedByEncoding,
@@ -1426,6 +1508,30 @@ OVIMSmartMandarin::~OVIMSmartMandarin() {
   //     delete m_BPMFDB;
 }
 
+vector<ComponentComposition> OVIMSmartMandarin::compositionsForKey(
+    OVSQLiteConnection* db, const string& key) {
+  vector<ComponentComposition> results;
+  if (!db) return results;
+  OVSQLiteStatementRef statement =
+      db->prepare("SELECT value FROM compositions WHERE key = ?");
+  if (!statement) return results;
+  statement->bindTextToColumn(key, 1);
+  if (statement->step() != SQLITE_ROW) return results;
+
+  // each entry is a two-byte reading, then the character
+  const string value = statement->textOfColumn(0);
+  for (size_t at = 0; at + 2 < value.size();) {
+    ComponentComposition composition;
+    composition.qstring = value.substr(at, 2);
+    at += 2;
+    const size_t start = at++;
+    while (at < value.size() && (value[at] & 0xc0) == 0x80) ++at;
+    composition.text = value.substr(start, at - start);
+    results.push_back(composition);
+  }
+  return results;
+}
+
 OVEventHandlingContext* OVIMSmartMandarin::createContext() {
   return new OVIMSmartMandarinContext(this);
 }
@@ -1472,6 +1578,9 @@ bool OVIMSmartMandarin::initialize(OVPathInfo* pathInfo,
   //  loaderService->logger(OVIMMANDARIN_IDENTIFIER) << "attempting to open: "
   //  << dbPath << endl;
   // }
+
+  m_compositionsPath = OVPathHelper::PathCat(pathInfo->resourcePath,
+                                             "ComponentCompositions.db");
 
   OVSQLiteConnection* lmdb = dbService->connection();
 

@@ -576,6 +576,8 @@ using namespace OpenVanilla;
   _bundleLoadingSystem = new PVBundleLoadingSystem(_loaderPolicy);
 
   OVPathInfo pathInfo = _loaderPolicy->modulePackagePathInfoFromPath("");
+  // modules get this one, not the info passed to their package
+  pathInfo.resourcePath = [[[NSBundle mainBundle] resourcePath] UTF8String];
 
   // and we want _staticModuleLoadingSystem to own the packages we created, so
   // that we don't have to worry about them

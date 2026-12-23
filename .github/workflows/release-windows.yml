@@ -191,6 +191,8 @@ jobs:
           & build/x64/Release/LexiconPackageTool.exe install-bundled --root "$check/root" --from $out `
             --resources build/x64/Release --scratch "$check/scratch"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -X utf8 Scripts/build-component-compositions.py "$out/lexicon.db" build/x64/Release/ComponentCompositions.db
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Build the installer
         shell: pwsh

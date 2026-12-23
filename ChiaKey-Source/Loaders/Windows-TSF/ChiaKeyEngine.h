@@ -68,6 +68,8 @@ struct KeyEvent {
 
 // only chords in bpmf-punctuations.cin; other shortcuts belong to the host
 bool IsInputMethodControlKey(const KeyEvent& event);
+// Ctrl+/ builds a character from the parts typed before the cursor
+bool IsComposeByComponentsKey(const KeyEvent& event);
 ChiaKey::KeyEvent MakeCoreKey(const KeyEvent& event);
 EngineResult MakeResult(const ChiaKey::EngineState& state, bool showNotifications = true);
 
@@ -127,8 +129,10 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath,
                                        bool* readable = nullptr);
 FrontendSettings ReadFrontendSettings(const std::string& preferencesPath);
 std::wstring SettingsAppPath();
-// the lexicon shipped with this version, or with the installed one when this version's folder is
+// a file shipped with this version, or with the installed one when this version's folder is
 // gone; publishedDirectory is the folder of the backend the loader publishes
+std::wstring BundledFilePath(const std::wstring& moduleDirectory,
+                             const std::wstring& publishedDirectory, const std::wstring& name);
 std::wstring BundledLexiconPath(const std::wstring& moduleDirectory,
                                 const std::wstring& publishedDirectory);
 

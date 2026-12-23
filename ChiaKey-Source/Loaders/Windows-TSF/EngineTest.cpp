@@ -158,9 +158,66 @@ void TestKeys() {
 
     Check(IsInputMethodControlKey(Key(VK_OEM_COMMA, false, true)), "Ctrl+, is a punctuation chord");
     Check(!IsInputMethodControlKey(Key('C', false, true)), "Ctrl+C stays with the host");
+    Check(IsComposeByComponentsKey(Key(VK_OEM_2, false, true)) &&
+              !IsComposeByComponentsKey(Key(VK_OEM_2, true, true)) &&
+              !IsComposeByComponentsKey(Key(VK_OEM_2)),
+          "only Ctrl+/ composes by components");
     KeyEvent controlAlt = Key('A', false, true);
     controlAlt.alt = true;
     Check(IsInputMethodControlKey(controlAlt), "Ctrl+Alt+A is a punctuation chord");
+}
+
+// a table where 木木 makes 林, keyed by this lexicon's own readings
+bool WriteCompositionTable(const std::string& lexicon, const std::string& directory) {
+    const auto readingOf = [&lexicon](const char* character) {
+        std::string reading;
+        sqlite3* database = nullptr;
+        sqlite3_stmt* statement = nullptr;
+        if (sqlite3_open_v2(lexicon.c_str(), &database, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK &&
+            sqlite3_prepare_v2(database, "SELECT qstring FROM unigrams WHERE current = ? "
+                               "ORDER BY probability DESC LIMIT 1", -1, &statement, nullptr) == SQLITE_OK) {
+            sqlite3_bind_text(statement, 1, character, -1, SQLITE_TRANSIENT);
+            if (sqlite3_step(statement) == SQLITE_ROW)
+                reading = reinterpret_cast<const char*>(sqlite3_column_text(statement, 0));
+        }
+        sqlite3_finalize(statement);
+        sqlite3_close(database);
+        return reading;
+    };
+    const std::string wood = readingOf("木"), forest = readingOf("林");
+    if (wood.size() != 2 || forest.size() != 2) return false;
+    const std::string path = directory + "/ComponentCompositions.db";
+    DeleteFileW(OpenVanilla::OVUTF16::FromUTF8(path).c_str());
+    char* sql = sqlite3_mprintf("CREATE TABLE compositions (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+                                "INSERT INTO compositions VALUES(%Q, %Q);",
+                                (wood + wood).c_str(), (forest + "林").c_str());
+    sqlite3* database = nullptr;
+    const bool made = sqlite3_open(path.c_str(), &database) == SQLITE_OK &&
+                      sqlite3_exec(database, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
+    sqlite3_free(sql);
+    sqlite3_close(database);
+    return made;
+}
+
+void TestComposeByComponents() {
+    const KeyEvent compose = Key(VK_OEM_2, false, true);
+    std::unique_ptr<EngineSession> session = EngineSession::Create();
+    Check(session && session->ready(), "the compose session is ready");
+    if (!session || !session->ready()) return;
+    Check(!session->wantsKey(compose), "idle Ctrl+/ stays with the host");
+    Check(Type(*session, "aj4aj4"), "two parts are typed");
+    Check(session->wantsKey(compose), "Ctrl+/ is taken while composing");
+    const EngineResult list = session->handleKey(compose);
+    Check(list.handled && list.candidatesVisible && !list.candidates.empty() &&
+              list.candidates[0].text == L"林",
+          "Ctrl+/ offers the character the parts make");
+    KeyEvent pick;
+    pick.candidateIndex = 0;
+    Check(session->handleKey(pick).compositionText == L"林", "the pick replaces the parts");
+    session->reset();
+    Type(*session, "aj");
+    Check(session->handleKey(compose).handled, "Ctrl+/ inside a reading does not reach the host");
+    session->reset();
 }
 
 void TestFileTimestamps(const char* writable) {
@@ -1316,6 +1373,10 @@ void TestBundledLexiconFallback(const std::string& writable) {
           "a 32-bit build whose folder is gone uses the installed version's lexicon");
     Check(BundledLexiconPath(old.wstring(), installed.wstring()) == installedLexicon,
           "a 64-bit build whose folder is gone uses the installed version's lexicon");
+    std::ofstream(installed / "ComponentCompositions.db") << "placeholder";
+    Check(BundledFilePath((installed / "x86").wstring(), L"", L"ComponentCompositions.db") ==
+              (installed / "ComponentCompositions.db").wstring(),
+          "the 32-bit build shares the 64-bit build's composition table");
     fs::create_directories(old / "LexiconV2");
     std::ofstream(old / "LexiconV2" / "lexicon.db") << "placeholder";
     Check(BundledLexiconPath((old / "x86").wstring(), (installed / "x86").wstring()) ==
@@ -1344,7 +1405,7 @@ int main(int argc, char* argv[]) {
     }
     ChiaKey::RuntimePaths paths;
     paths.loadedPath = argv[1];
-    paths.resourcePath = argv[1];
+    paths.resourcePath = std::string(argv[2]) + "/resources";
     paths.writablePath = argv[2];
     CreateDirectoryA(argv[2], nullptr);
     // the runtime only loads V2 packages; a V1 source lexicon becomes the bundled one
@@ -1357,6 +1418,11 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     paths.lexiconDatabasePath = package + "/lexicon.db";
+    CreateDirectoryA(paths.resourcePath.c_str(), nullptr);
+    if (!WriteCompositionTable(argv[3], paths.resourcePath)) {
+        std::cerr << "cannot make the composition table" << std::endl;
+        return 1;
+    }
     // user tables are only scanned when the runtime starts
     WriteUserTable(argv[2]);
     std::string error;
@@ -1383,6 +1449,7 @@ int main(int argc, char* argv[]) {
     TestKeys();
     TestFileTimestamps(argv[2]);
     TestSession();
+    TestComposeByComponents();
     TestSettings(argv[2]);
     TestGenericInputMethods();
     TestSymbols();
