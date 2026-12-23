@@ -23,8 +23,8 @@ constexpr COLORREF kHighlightForegroundColor = RGB(255, 255, 255);
 // BICandidateForm's layout, in 96-DPI pixels
 constexpr int kBorderWidth = 2;
 constexpr int kHeaderHeight = 20;
-// with room around the highlighted candidate's reading
-constexpr int kPromptHeaderHeight = 28;
+// above and below the highlighted candidate's reading
+constexpr int kPromptMargin = 5;
 constexpr int kKeyLeft = 10;
 // the smallest key badge, BICandidateForm's; larger fonts make larger badges
 constexpr int kKeySize = 12;
@@ -232,7 +232,8 @@ void CandidateWindow::ensureWindow(HWND owner) {
 }
 
 void CandidateWindow::releaseFonts() {
-    for (HFONT* font : {&candidateFont_, &extensionFont_, &keyFont_, &indicatorFont_, &hintFont_}) {
+    for (HFONT* font : {&candidateFont_, &extensionFont_, &keyFont_, &indicatorFont_, &hintFont_,
+                        &promptFont_}) {
         if (*font) DeleteObject(*font);
         *font = nullptr;
     }
@@ -250,6 +251,8 @@ void CandidateWindow::updateFonts(UINT dpi) {
     keyFont_ = MakeFont(L"Arial", fontPoints_, FW_BOLD, dpi);
     indicatorFont_ = MakeFont(L"Arial", std::max(9, fontPoints_ * 2 / 3), FW_BOLD, dpi);
     hintFont_ = MakeFont(L"Microsoft JhengHei", 9, FW_NORMAL, dpi);
+    // tone marks are hard to tell apart any smaller
+    promptFont_ = MakeFont(L"Microsoft JhengHei", std::max(11, fontPoints_ * 2 / 3), FW_NORMAL, dpi);
 
     HDC dc = GetDC(window_);
     HGDIOBJ old = SelectObject(dc, candidateFont_);
@@ -258,9 +261,13 @@ void CandidateWindow::updateFonts(UINT dpi) {
     SelectObject(dc, keyFont_);
     TEXTMETRICW keyMetrics{};
     GetTextMetricsW(dc, &keyMetrics);
+    SelectObject(dc, promptFont_);
+    TEXTMETRICW promptMetrics{};
+    GetTextMetricsW(dc, &promptMetrics);
     SelectObject(dc, old);
     ReleaseDC(window_, dc);
     rowHeight_ = metrics.tmHeight + scale(4);
+    promptHeaderHeight_ = promptMetrics.tmHeight + scale(kBorderWidth + kPromptMargin * 2);
     // a badge around the digits' height; at BICandidateForm's 8-point keys that is its 12 pixels
     const int digitHeight = keyMetrics.tmAscent - keyMetrics.tmInternalLeading;
     keyHeight_ = std::clamp(digitHeight + scale(kKeyPadding), scale(kKeySize),
@@ -671,7 +678,7 @@ void CandidateWindow::paintExpanded(HDC dc, const RECT& client) {
 
 int CandidateWindow::headerHeight() const {
     const bool prompted = !candidates_.empty() && !candidates_[0].prompt.empty();
-    return scale(prompted ? kPromptHeaderHeight : kHeaderHeight);
+    return prompted ? promptHeaderHeight_ : scale(kHeaderHeight);
 }
 
 // the page's widest, so moving the highlight never resizes the window
@@ -679,7 +686,7 @@ int CandidateWindow::promptWidth(HDC dc) const {
     int width = 0;
     for (const EngineCandidate& candidate : candidates_)
         if (!candidate.prompt.empty())
-            width = std::max(width, TextWidth(dc, hintFont_, candidate.prompt) + scale(kKeyTextGap));
+            width = std::max(width, TextWidth(dc, promptFont_, candidate.prompt) + scale(kKeyTextGap));
     return width;
 }
 
@@ -687,7 +694,7 @@ void CandidateWindow::paintPrompt(HDC dc, const RECT& client, int left) {
     if (highlightedIndex_ >= candidates_.size() || candidates_[highlightedIndex_].prompt.empty())
         return;
     const RECT rect{left, scale(kBorderWidth), client.right, headerHeight()};
-    DrawTextIn(dc, hintFont_, palette_.foreground, candidates_[highlightedIndex_].prompt, rect,
+    DrawTextIn(dc, promptFont_, palette_.foreground, candidates_[highlightedIndex_].prompt, rect,
                DT_LEFT);
 }
 
