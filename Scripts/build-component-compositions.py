@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Build ComponentCompositions.db, the table behind Ctrl+/ (木木 -> 林).
 
-Usage: Scripts/build-component-compositions.py IDS.tsv LEXICON.db OUT.db
+Usage: Scripts/build-component-compositions.py LEXICON.db OUT.db
 
-IDS.tsv is kumiko-font-editor's public/ids/ids_babelstone.txt, derived from the
-BabelStone IDS database. Each row maps the readings of a character's parts to
+The parts come from Packaging/ComponentCompositions. Each row maps the readings of a character's parts to
 the characters they form, likeliest first, each preceded by its own reading.
 """
 import collections
 import itertools
 import os
+import pathlib
 import sqlite3
 import sys
+
+IDS_PATH = (pathlib.Path(__file__).resolve().parent.parent /
+            "Packaging/ComponentCompositions/ids_babelstone.txt")
 
 FORMS = {}
 for row in """氵水 氺水 亻人 扌手 忄心 㣺心 艹草 艹艸 䒑草 ⺮竹 𥫗竹 灬火 犭犬 衤衣 礻示 飠食 饣食
@@ -44,8 +47,8 @@ def parse(text):
     return tree
 
 
-def main(ids_path, lexicon_path, out_path):
-    lexicon = sqlite3.connect("file:%s?mode=ro" % lexicon_path, uri=True)
+def main(lexicon_path, out_path):
+    lexicon = sqlite3.connect(pathlib.Path(lexicon_path).resolve().as_uri() + "?mode=ro", uri=True)
     readings = collections.defaultdict(dict)
     usage = collections.Counter()
     for q, word, p in lexicon.execute("SELECT qstring, current, probability FROM unigrams"):
@@ -57,7 +60,7 @@ def main(ids_path, lexicon_path, out_path):
             usage[c] += 10**p
 
     trees = {}
-    with open(ids_path, encoding="utf-8") as lines:
+    with open(IDS_PATH, encoding="utf-8") as lines:
         for line in lines:
             fields = line.rstrip("\n").split("\t")
             for text in [fields[1]] + [t for t in "".join(fields[2:3]).split(";") if t]:
@@ -99,6 +102,11 @@ def main(ids_path, lexicon_path, out_path):
                         score *= 10**readings[c][q] / heard[q]
                     found[target] = max(score, found.get(target, 0))
 
+    # 林 from 木木: a lexicon or parts file that changed shape must stop the build
+    wood = max(readings["木"], key=readings["木"].get) if readings["木"] else ""
+    if len(rows) < 100000 or "林" not in rows[wood * 2]:
+        sys.exit("only %d keys, or 林 is missing: not writing %s" % (len(rows), out_path))
+
     if os.path.exists(out_path):
         os.remove(out_path)
     out = sqlite3.connect(out_path)
@@ -110,10 +118,11 @@ def main(ids_path, lexicon_path, out_path):
          for key, found in sorted(rows.items())))
     out.commit()
     out.execute("VACUUM")
+    out.close()
     print("%d keys, %d bytes" % (len(rows), os.path.getsize(out_path)))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
+    if len(sys.argv) != 3:
         sys.exit(__doc__)
     main(*sys.argv[1:])

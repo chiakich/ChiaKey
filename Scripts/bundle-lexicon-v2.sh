@@ -2,6 +2,7 @@
 # Puts the V2 lexicon updater and the pinned V2 package into a built ChiaKey.app:
 #   Contents/MacOS/LexiconPackageTool
 #   Contents/Resources/LexiconV2/{manifest.json,manifest.json.sig,<data files>}
+#   Contents/Resources/ComponentCompositions.db, built from that package
 # The input method runs the tool hourly; the tool installs the bundled package
 # whenever nothing installed is usable and checks the network once a day.
 #
@@ -67,4 +68,6 @@ rm -rf "$APP/Contents/Resources/LexiconV2"
 mkdir -p "$APP/Contents/Resources/LexiconV2" "$APP/Contents/MacOS"
 cp "$PACKAGE"/* "$APP/Contents/Resources/LexiconV2/"
 cp "$TOOL" "$APP/Contents/MacOS/LexiconPackageTool"
+/usr/bin/python3 "$ROOT_DIR/Scripts/build-component-compositions.py" \
+  "$PACKAGE/lexicon.db" "$APP/Contents/Resources/ComponentCompositions.db"
 echo "Bundled lexicon V2 ${LEXICON_V2_TAG} and LexiconPackageTool into $APP"
