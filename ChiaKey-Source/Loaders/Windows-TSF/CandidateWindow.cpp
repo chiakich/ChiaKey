@@ -353,6 +353,12 @@ SIZE CandidateWindow::measure() {
         size.cx = width;
         // sized for a full page plus the indicator row, so paging never resizes it
         size.cy = headerHeight() + rowHeight_ * static_cast<int>(candidatesPerPage_ + 1);
+        const int top = headerHeight();
+        for (size_t index = 0; index < candidates_.size(); ++index) {
+            const int y = top + static_cast<int>(index) * rowHeight_;
+            rectIndexes_.push_back(firstIndex_ + index);
+            candidateRects_.push_back({0, y, width, y + rowHeight_});
+        }
     }
     ReleaseDC(window_, dc);
     return size;
