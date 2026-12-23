@@ -5,7 +5,8 @@ Usage: Scripts/build-component-compositions.py LEXICON.db OUT.db
 
 The parts come from Packaging/ComponentCompositions. compositions maps the readings of a character's
 parts to the characters they form, likeliest first, each preceded by its own reading. characters maps
-the parts themselves, for Traditional Mandarin, where each part is picked.
+the parts themselves, for Traditional Mandarin, where each part is picked. readings holds up to two
+readings of each character formed, likeliest first, shown above the list.
 """
 import collections
 import itertools
@@ -123,6 +124,10 @@ def main(lexicon_path, out_path):
     out.executemany("INSERT INTO characters VALUES (?, ?)",
                     ((key, "".join(sorted(found, key=lambda c: (-usage[c], c))))
                      for key, found in sorted(characters.items())))
+    out.execute("CREATE TABLE readings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    out.executemany("INSERT INTO readings VALUES (?, ?)",
+                    ((c, "".join(sorted(readings[c], key=lambda q: (-readings[c][q], q))[:2]))
+                     for c in sorted(set().union(*characters.values()))))
     out.commit()
     out.execute("VACUUM")
     out.close()

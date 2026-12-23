@@ -23,6 +23,8 @@ constexpr COLORREF kHighlightForegroundColor = RGB(255, 255, 255);
 // BICandidateForm's layout, in 96-DPI pixels
 constexpr int kBorderWidth = 2;
 constexpr int kHeaderHeight = 20;
+// with room around the highlighted candidate's reading
+constexpr int kPromptHeaderHeight = 28;
 constexpr int kKeyLeft = 10;
 // the smallest key badge, BICandidateForm's; larger fonts make larger badges
 constexpr int kKeySize = 12;
@@ -294,7 +296,9 @@ SIZE CandidateWindow::measure() {
         size.cy = top + rowHeight_ + scale(kMessagePadding);
     } else if (horizontal_) {
         // one row of keyed candidates, the page indicator at its end
-        const int top = scale(kBorderWidth + 2);
+        const int margin = scale(kBorderWidth + 2);
+        const int prompt = promptWidth(dc);
+        const int top = prompt ? headerHeight() : margin;
         int left = scale(kBorderWidth + 2);
         for (const auto& candidate : candidates_) {
             const int width = keyWidth_ + scale(kHorizontalKeyGap + kHorizontalCellPadding * 2) +
@@ -305,13 +309,14 @@ SIZE CandidateWindow::measure() {
         }
         size.cx = left + TextWidth(dc, indicatorFont_, pageIndicator()) +
                   scale(kHorizontalCellPadding + kIndicatorRightMargin);
-        size.cy = top * 2 + rowHeight_;
+        if (prompt) size.cx = std::max<LONG>(size.cx, prompt + scale(kKeyLeft) * 2);
+        size.cy = top + rowHeight_ + margin;
     } else if (expanded_) {
         // every column fits its own text
         const size_t first = expandedFirstPage_ * candidatesPerPage_;
         const size_t last = std::min(allCandidates_.size(),
                                      first + expandedPageCount_ * candidatesPerPage_);
-        const int top = scale(kHeaderHeight);
+        const int top = headerHeight();
         int left = 0;
         for (size_t columnStart = first; columnStart < last; columnStart += candidatesPerPage_) {
             const size_t columnEnd = std::min(last, columnStart + candidatesPerPage_);
@@ -333,7 +338,8 @@ SIZE CandidateWindow::measure() {
             left += width;
         }
         size.cx = left + scale(kBorderWidth) + (hasMorePages() ? scale(kMorePagesWidth) : 0);
-        size.cy = scale(kHeaderHeight) + rowHeight_ * static_cast<int>(candidatesPerPage_ + 1);
+        size.cx = std::max<LONG>(size.cx, textLeft() + promptWidth(dc));
+        size.cy = headerHeight() + rowHeight_ * static_cast<int>(candidatesPerPage_ + 1);
     } else {
         int width = scale(kMinimumWidth);
         for (const EngineCandidate& candidate : candidates_) {
@@ -342,9 +348,11 @@ SIZE CandidateWindow::measure() {
                                         textLeft() + scale(kTextRightPadding));
         }
         width = std::max(width, TextWidth(dc, indicatorFont_, pageIndicator()) + textLeft());
+        if (const int prompt = promptWidth(dc))
+            width = std::max(width, textLeft() + prompt);
         size.cx = width;
         // sized for a full page plus the indicator row, so paging never resizes it
-        size.cy = scale(kHeaderHeight) + rowHeight_ * static_cast<int>(candidatesPerPage_ + 1);
+        size.cy = headerHeight() + rowHeight_ * static_cast<int>(candidatesPerPage_ + 1);
     }
     ReleaseDC(window_, dc);
     return size;
@@ -567,9 +575,10 @@ void CandidateWindow::paintCandidates(HDC dc, const RECT& client) {
         const RECT indicatorRect{indicatorLeft, rowTop, client.right - scale(kIndicatorRightMargin),
                                  rowTop + rowHeight_};
         DrawTextIn(dc, indicatorFont_, chrome_.indicator, pageIndicator(), indicatorRect, DT_RIGHT);
+        paintPrompt(dc, client, scale(kKeyLeft));
         return;
     }
-    const int top = scale(kHeaderHeight);
+    const int top = headerHeight();
 
     for (size_t index = 0; index < candidates_.size(); ++index) {
         const int rowTop = top + static_cast<int>(index) * rowHeight_;
@@ -588,6 +597,7 @@ void CandidateWindow::paintCandidates(HDC dc, const RECT& client) {
                           candidates_[index].text, textRect, DT_LEFT);
     }
 
+    paintPrompt(dc, client, textLeft());
     paintIndicator(dc, client, top + static_cast<int>(candidatesPerPage_) * rowHeight_,
                    arrowLeft());
 }
@@ -641,15 +651,41 @@ void CandidateWindow::paintExpanded(HDC dc, const RECT& client) {
     if (hasMorePages() && !candidateRects_.empty()) {
         const int size = scale(kArrowSize);
         const int left = candidateRects_.back().right + scale(2);
-        const int middle = scale(kHeaderHeight) +
+        const int middle = headerHeight() +
                            static_cast<int>(candidatesPerPage_) * rowHeight_ / 2;
         const POINT more[] = {{left, middle - size / 2}, {left + size / 2, middle},
                               {left, middle + size / 2}};
         FillPolygon(dc, more, 3, chrome_.indicator);
     }
+    // past the page arrow, but never off the window's edge
+    const int promptRight = static_cast<int>(client.right) - promptWidth(dc);
+    paintPrompt(dc, client,
+                std::max(0, std::min(arrowsLeft - arrowLeft() + textLeft(), promptRight)));
     paintIndicator(dc, client,
-                   scale(kHeaderHeight) + static_cast<int>(candidatesPerPage_) * rowHeight_,
+                   headerHeight() + static_cast<int>(candidatesPerPage_) * rowHeight_,
                    arrowsLeft);
+}
+
+int CandidateWindow::headerHeight() const {
+    const bool prompted = !candidates_.empty() && !candidates_[0].prompt.empty();
+    return scale(prompted ? kPromptHeaderHeight : kHeaderHeight);
+}
+
+// the page's widest, so moving the highlight never resizes the window
+int CandidateWindow::promptWidth(HDC dc) const {
+    int width = 0;
+    for (const EngineCandidate& candidate : candidates_)
+        if (!candidate.prompt.empty())
+            width = std::max(width, TextWidth(dc, hintFont_, candidate.prompt) + scale(kKeyTextGap));
+    return width;
+}
+
+void CandidateWindow::paintPrompt(HDC dc, const RECT& client, int left) {
+    if (highlightedIndex_ >= candidates_.size() || candidates_[highlightedIndex_].prompt.empty())
+        return;
+    const RECT rect{left, scale(kBorderWidth), client.right, headerHeight()};
+    DrawTextIn(dc, hintFont_, palette_.foreground, candidates_[highlightedIndex_].prompt, rect,
+               DT_LEFT);
 }
 
 std::wstring CandidateWindow::pageIndicator() const {

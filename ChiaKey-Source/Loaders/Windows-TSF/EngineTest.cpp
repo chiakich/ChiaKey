@@ -191,8 +191,10 @@ bool WriteCompositionTable(const std::string& lexicon, const std::string& direct
     char* sql = sqlite3_mprintf("CREATE TABLE compositions (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
                                 "INSERT INTO compositions VALUES(%Q, %Q);"
                                 "CREATE TABLE characters (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
-                                "INSERT INTO characters VALUES('木木', '林');",
-                                (wood + wood).c_str(), (forest + "林").c_str());
+                                "INSERT INTO characters VALUES('木木', '林');"
+                                "CREATE TABLE readings (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+                                "INSERT INTO readings VALUES('林', %Q);",
+                                (wood + wood).c_str(), (forest + "林").c_str(), forest.c_str());
     sqlite3* database = nullptr;
     const bool made = sqlite3_open(path.c_str(), &database) == SQLITE_OK &&
                       sqlite3_exec(database, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
@@ -213,6 +215,8 @@ void TestComposeByComponents() {
     Check(list.handled && list.candidatesVisible && !list.candidates.empty() &&
               list.candidates[0].text == L"林",
           "Ctrl+/ offers the character the parts make");
+    Check(!list.candidates.empty() && list.candidates[0].prompt == L"ㄌㄧㄣˊ",
+          "the composed character carries its reading");
     KeyEvent pick;
     pick.candidateIndex = 0;
     Check(session->handleKey(pick).compositionText == L"林", "the pick replaces the parts");

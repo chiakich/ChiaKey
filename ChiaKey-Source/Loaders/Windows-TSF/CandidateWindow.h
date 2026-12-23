@@ -37,6 +37,9 @@ private:
     void paintMessage(HDC dc, const RECT& client);
     void paintExpanded(HDC dc, const RECT& client);
     void paintKey(HDC dc, int left, int rowTop, const std::wstring& key, bool highlighted);
+    void paintPrompt(HDC dc, const RECT& client, int left);
+    int promptWidth(HDC dc) const;
+    int headerHeight() const;
     void paintIndicator(HDC dc, const RECT& client, int footerTop, int arrowsLeft);
     void ensureWindow(HWND owner);
     void updateFonts(UINT dpi);

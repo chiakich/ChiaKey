@@ -37,6 +37,30 @@
 static const CGFloat kPageControlMargin = 20.0;
 // where VerticalCandidateWindow.xib puts the page buttons
 static const CGFloat kCollapsedPageButtonX = 4.0;
+static const CGFloat kReadingFontSize = 12.0;
+// what a list with readings adds to the strip above the table
+static const CGFloat kReadingExtraMargin = 8.0;
+// left of the reading for the page button, and right of it
+static const CGFloat kReadingSideMargins = 26.0;
+
+static CGFloat ReadingMargin(PVVerticalCandidatePanel *panel) {
+  return panel->candidatePromptAtIndex(0).empty() ? 0 : kReadingExtraMargin;
+}
+
+// the page's widest, so moving the highlight never resizes the window
+static CGFloat ReadingWidth(PVVerticalCandidatePanel *panel) {
+  NSDictionary *attributes =
+      [NSDictionary dictionaryWithObject:[NSFont systemFontOfSize:kReadingFontSize]
+                                  forKey:NSFontAttributeName];
+  size_t from = panel->currentPage() * panel->candidatesPerPage();
+  CGFloat width = 0;
+  for (size_t index = 0; index < panel->currentPageCandidateCount(); index++) {
+    string reading = panel->candidatePromptAtIndex(from + index);
+    width = MAX(width, [[NSString stringWithUTF8String:reading.c_str()]
+                           sizeWithAttributes:attributes].width);
+  }
+  return ceil(width);
+}
 // room at the right edge for the arrow that says more pages follow
 static const CGFloat kMorePagesIndicatorWidth = 10.0;
 
@@ -361,7 +385,7 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
   NSRect newPromptRect = [[_promptTextField attributedStringValue]
       boundingRectWithSize:NSMakeSize(1600, promptHeight)
                    options:NSStringDrawingUsesLineFragmentOrigin];
-  _width = newPromptRect.size.width + 10;
+  _width = ReadingMargin(panel) > 0 ? 0 : newPromptRect.size.width + 10;
 
   OVCandidateList *list = panel->candidateList();
 
@@ -413,6 +437,9 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
 
   NSRect tableFrame = [_tableView frame];
   tableFrame.size.width = 30 + keyColumnWidth + _width;
+  if (ReadingMargin(panel) > 0)
+    tableFrame.size.width =
+        MAX(tableFrame.size.width, ReadingWidth(panel) + kReadingSideMargins);
   tableFrame.size.height =
       ([_tableView rowHeight] + 2) * panel->candidatesPerPage();
   if (!tableFrame.size.height) tableFrame.size.height = 200;
@@ -420,8 +447,14 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
   [_tableView sizeToFit];
 
   [self placeWindowWithSize:NSMakeSize(tableFrame.size.width,
-                                       tableFrame.size.height + 40)
+                                       tableFrame.size.height + 40 +
+                                           ReadingMargin(panel))
                     atPoint:position];
+  // the nib's margins, plus the readings'
+  NSRect content = [[[self window] contentView] bounds];
+  [_scrollView setFrame:NSMakeRect(2, 19, NSWidth(content) - 4,
+                                   NSHeight(content) - 39 - ReadingMargin(panel))];
+  [self layoutPrompt:panel];
   [self placePageButtonsAtX:kCollapsedPageButtonX];
 
   // The expanded grid copies this layout. Measure it now: once expanded, the
@@ -499,16 +532,34 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
   // Same window height and row positions as the collapsed table, so
   // expanding leaves its rows exactly where they were.
   NSSize size = [_expandedView preferredSize];
-  CGFloat height = ([_tableView rowHeight] + 2) * perPage + 40;
-  [self placeWindowWithSize:NSMakeSize(size.width, height) atPoint:position];
+  CGFloat height =
+      ([_tableView rowHeight] + 2) * perPage + 40 + ReadingMargin(panel);
+  CGFloat width = size.width;
+  if (ReadingMargin(panel) > 0) width = MAX(width, ReadingWidth(panel) + kReadingSideMargins);
+  [self placeWindowWithSize:NSMakeSize(width, height) atPoint:position];
   [_expandedView setFrame:NSMakeRect(0, height - _collapsedTopGap - size.height,
                                      size.width, size.height)];
   [_expandedView setHidden:NO];
+  [self layoutPrompt:panel];
   [self placePageButtonsAtX:[_expandedView
                                 leftOfColumn:panel->currentPage() - firstPage] +
                             _pageButtonOffset];
 
   if (panel->isVisible()) [[self window] makeKeyAndOrderFront:self];
+}
+// a reading's tone marks are hard to tell apart at the nib's mini size
+- (void)layoutPrompt:(PVVerticalCandidatePanel *)panel {
+  BOOL reading = ReadingMargin(panel) > 0;
+  NSRect bounds = [[[self window] contentView] bounds];
+  CGFloat height = reading ? 16.0 : 11.0;
+  CGFloat top = reading ? 7.0 : 6.0;
+  [_promptTextField
+      setFont:[NSFont systemFontOfSize:reading
+                                           ? kReadingFontSize
+                                           : [NSFont systemFontSizeForControlSize:
+                                                         NSControlSizeMini]]];
+  [_promptTextField setFrame:NSMakeRect(16, NSHeight(bounds) - top - height,
+                                        NSWidth(bounds) - (reading ? 20 : 15), height)];
 }
 // the page buttons sit over the key column of the current page
 - (void)placePageButtonsAtX:(CGFloat)x {

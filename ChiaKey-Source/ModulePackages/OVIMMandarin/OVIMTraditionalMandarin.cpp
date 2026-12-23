@@ -145,15 +145,20 @@ bool OVIMTraditionalMandarinContext::showCompositions(
   m_compositionsListed = false;
   if (m_components.size() < 2) return false;
   vector<string> results;
-  for (const string& text : m_module->compositionsForComponents(
-           OVStringHelper::Join(m_components)))
-    if (isCharacterSupported(text, loaderService)) results.push_back(text);
+  vector<string> readings;
+  for (const pair<string, string>& found : m_module->compositionsForComponents(
+           OVStringHelper::Join(m_components))) {
+    if (!isCharacterSupported(found.first, loaderService)) continue;
+    results.push_back(found.first);
+    readings.push_back(found.second);
+  }
   if (results.empty()) return false;
 
   OVOneDimensionalCandidatePanel* panel =
       candidateService->useOneDimensionalCandidatePanel();
   panel->reset();
   panel->candidateList()->setCandidates(results);
+  panel->setCandidatePrompts(readings);
   // plain digits are Bopomofo keys, and the next part may start with one
   OVKeyVector keys;
   for (const char* c = "!@#$%^&*("; *c; ++c)
@@ -724,19 +729,24 @@ OVSQLiteConnection* OVIMTraditionalMandarin::userPhraseConnection() {
   return m_userPhrases;
 }
 
-vector<string> OVIMTraditionalMandarin::compositionsForComponents(
+vector<pair<string, string>> OVIMTraditionalMandarin::compositionsForComponents(
     const string& components) {
-  if (m_compositionsPath.empty()) return vector<string>();
+  vector<pair<string, string>> results;
+  if (m_compositionsPath.empty()) return results;
   // open only for the lookup: on Windows an open file blocks the installer
   const unique_ptr<OVSQLiteConnection> db(
       OVSQLiteConnection::OpenReadOnly(m_compositionsPath));
-  if (!db) return vector<string>();
+  if (!db) return results;
   OVSQLiteStatementRef statement =
       db->prepare("SELECT value FROM characters WHERE key = ?");
-  if (!statement) return vector<string>();
+  if (!statement) return results;
   statement->bindTextToColumn(components, 1);
-  if (statement->step() != SQLITE_ROW) return vector<string>();
-  return OVUTF8Helper::SplitStringByCodePoint(statement->textOfColumn(0));
+  if (statement->step() != SQLITE_ROW) return results;
+  for (const string& text :
+       OVUTF8Helper::SplitStringByCodePoint(statement->textOfColumn(0)))
+    results.push_back(
+        make_pair(text, OVIMMandarinReadingsOfCharacter(db.get(), text)));
+  return results;
 }
 
 OVEventHandlingContext* OVIMTraditionalMandarin::createContext() {

@@ -773,7 +773,10 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
       row(wood + wood, lin + "林" + lin + "琳") + row(wood + wood + wood, sen + "森") +
       "CREATE TABLE characters (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
       "INSERT INTO characters VALUES('木木', '林');"
-      "INSERT INTO characters VALUES('木木木', '森');";
+      "INSERT INTO characters VALUES('木木木', '森');"
+      "CREATE TABLE readings (key TEXT PRIMARY KEY, value TEXT NOT NULL);" +
+      std::string("INSERT INTO readings VALUES('林', '") + lin + "');" +
+      "INSERT INTO readings VALUES('琳', '" + lin + wood + "');";
   const bool made = sqlite3_open(table.c_str(), &db) == SQLITE_OK &&
                     sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
   sqlite3_close(db);
@@ -809,6 +812,8 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   const std::string parts = engine->snapshot().composingText;
   if (!compose() || engine->snapshot().candidateState.candidates != Strings({"林", "琳"}))
     return Fail("Ctrl+/ after ㄇㄨˋㄇㄨˋ should list 林 琳");
+  if (engine->snapshot().candidateState.candidatePrompts != Strings({"ㄌㄧㄣˊ", "ㄌㄧㄣˊ / ㄇㄨˋ"}))
+    return Fail("the list should carry the readings of 林 琳");
   ChiaKey::KeyEvent esc;
   esc.keyCode = 27;
   engine->handleKey(esc);
@@ -948,6 +953,8 @@ int RunTraditionalComponentsSmoke(const std::string& repoRoot,
         !engine->snapshot().committedText.empty())
       return Fail("one part should wait: " + engine->snapshot().readingText);
     if (!pickWood() || !lists({"林"})) return Fail("two parts should list 林");
+    if (engine->snapshot().candidateState.candidatePrompts != Strings({"ㄌㄧㄣˊ"}))
+      return Fail("the parts' list should carry the reading of 林");
     // the next part's key closes the list and still counts
     engine->handleAsciiKey('a');
     if (!lists({}) || engine->snapshot().readingText != "/木木ㄇ")

@@ -810,7 +810,10 @@ EngineResult MakeResult(const ChiaKey::EngineState& state, bool showNotification
                                first + index < panel.candidates.size();
              ++index) {
             result.candidates.push_back({Utf8ToWide(panel.selectionKeys[index]),
-                                         Utf8ToWide(panel.candidates[first + index])});
+                                         Utf8ToWide(panel.candidates[first + index]),
+                                         first + index < panel.candidatePrompts.size()
+                                             ? Utf8ToWide(panel.candidatePrompts[first + index])
+                                             : std::wstring()});
         }
         result.candidatesVisible = !result.candidates.empty();
         result.highlightedCandidate = panel.highlightedIndex;

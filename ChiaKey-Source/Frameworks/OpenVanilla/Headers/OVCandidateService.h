@@ -91,6 +91,8 @@ class OVOneDimensionalCandidatePanel : public OVCandidatePanel {
   virtual bool isVertical() const = 0;
 
   virtual OVCandidateList* candidateList() = 0;
+  // one per candidate; the highlighted one's shows in place of the prompt
+  virtual void setCandidatePrompts(const vector<string>&) {}
 
   virtual size_t candidatesPerPage() const = 0;
   virtual void setCandidatesPerPage(size_t number) = 0;

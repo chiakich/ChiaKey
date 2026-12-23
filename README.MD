@@ -106,7 +106,7 @@ Yahoo! 奇摩輸入法當年為人稱道的選字品質，很大一部分來自�
 
 在傳統注音則先按 `Ctrl+/`，再照平常的方式逐一選出部件；選到第二個「木」就會列出「林」，按 Enter、`Shift+1`～`Shift+9` 或滑鼠選取。繼續打第三個「木」則會改列「森」，按 Esc 離開。
 
-一次可以用二到四個部件，好打注音會從最多部件的組合開始列；`Ctrl+/` 前面其他的字不受影響。Mac 也是按 `Control` 鍵。字的範圍以詞庫收錄的為限。部件資料來自 [BabelStone IDS](https://www.babelstone.co.uk/CJK/IDS.HTML)。
+一次可以用二到四個部件，好打注音會從最多部件的組合開始列；`Ctrl+/` 前面其他的字不受影響。清單最上面會顯示目前選到的字怎麼念，破音字最多列兩個讀音。Mac 也是按 `Control` 鍵。字的範圍以詞庫收錄的為限。部件資料來自 [BabelStone IDS](https://www.babelstone.co.uk/CJK/IDS.HTML)。
 
 ## 匯入自訂輸入法（cin 表格）
 

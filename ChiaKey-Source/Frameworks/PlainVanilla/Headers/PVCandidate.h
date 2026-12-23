@@ -96,6 +96,7 @@ class PVOneDimensionalCandidatePanel : public OVOneDimensionalCandidatePanel {
   bool m_inControl;
 
   string m_prompt;
+  vector<string> m_candidatePrompts;
 
   PVCandidateList m_candidateList;
   size_t m_candidatesPerPage;
@@ -163,6 +164,7 @@ class PVOneDimensionalCandidatePanel : public OVOneDimensionalCandidatePanel {
     m_shouldUpdate = false;
     m_visible = false;
     m_prompt = "";
+    m_candidatePrompts.clear();
     m_candidateList.clear();
     m_currentPage = 0;
     m_inControl = false;
@@ -469,7 +471,22 @@ class PVOneDimensionalCandidatePanel : public OVOneDimensionalCandidatePanel {
   virtual bool isVisible() { return m_visible; }
 
   virtual void setPrompt(const string& prompt) { m_prompt = prompt; }
-  virtual string prompt() { return m_prompt; }
+  virtual string prompt() {
+    if (m_currentHighlightedCandidateIndex >= m_candidatesPerPage)
+      return m_prompt;
+    const string own =
+        candidatePromptAtIndex(currentHightlightIndexInCandidateList());
+    return own.empty() ? m_prompt : own;
+  }
+
+  virtual void setCandidatePrompts(const vector<string>& prompts) {
+    m_candidatePrompts = prompts;
+  }
+
+  const string candidatePromptAtIndex(size_t index) const {
+    return index < m_candidatePrompts.size() ? m_candidatePrompts[index]
+                                             : string();
+  }
 
   virtual bool yieldToCandidateEventHandler() {
     if (m_candidateList.size()) {

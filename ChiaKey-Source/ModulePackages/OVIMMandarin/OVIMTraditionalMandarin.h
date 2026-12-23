@@ -144,7 +144,9 @@ class OVIMTraditionalMandarin : public OVInputMethod {
   // Smart Mandarin attaches the learning database to the lexicon only once it
   // is loaded; a session that only uses this module opens it here instead.
   OVSQLiteConnection* userPhraseConnection();
-  vector<string> compositionsForComponents(const string& components);
+  // each character the parts build, with its readings
+  vector<pair<string, string>> compositionsForComponents(
+      const string& components);
   string m_compositionsPath;
   string m_userPhrasePath;
   OVSQLiteConnection* m_userPhrases;

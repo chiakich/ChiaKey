@@ -91,6 +91,8 @@ struct CandidateState {
   std::vector<std::string> candidates;
   // aligned with candidates; true = the preceding text promotes this pick
   std::vector<bool> contextPicks;
+  // aligned with candidates when a list has them, e.g. the readings of what Ctrl+/ composes
+  std::vector<std::string> candidatePrompts;
   // one per candidate on the current page, as the user types them
   std::vector<std::string> selectionKeys;
   std::size_t currentPage = 0;

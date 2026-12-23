@@ -14,6 +14,8 @@ namespace ChiaKey::WindowsTsf {
 struct EngineCandidate {
     std::wstring selectionKey;
     std::wstring text;
+    // shown above the list while this one is highlighted
+    std::wstring prompt;
 };
 
 // UTF-16 offsets into EngineResult::compositionText.
