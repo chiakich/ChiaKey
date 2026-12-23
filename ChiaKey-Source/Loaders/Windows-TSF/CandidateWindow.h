@@ -28,6 +28,7 @@ public:
     void setSelectionCallback(std::function<void(size_t)> callback) { select_ = std::move(callback); }
 
 private:
+    friend struct TextServiceFocusTest;
     static bool ensureWindowClass();
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT handleMessage(UINT message, WPARAM wparam, LPARAM lparam);
