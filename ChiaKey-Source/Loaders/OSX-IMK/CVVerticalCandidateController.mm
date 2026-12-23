@@ -651,6 +651,9 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
   if (selectedItem < 0) return;
   if (_panel->isInControl()) _panel->setHighlightIndex((size_t)selectedItem);
   string keyString = _panel->clickKeyAtIndex(selectedItem).receivedString();
+  if (keyString.empty()) return;
+  // the key lands after a delay; paging before then would pick another word
+  _sending = YES;
   [[CVSendKey sharedSendKey]
       typeString:[NSString stringWithUTF8String:keyString.c_str()]];
 }

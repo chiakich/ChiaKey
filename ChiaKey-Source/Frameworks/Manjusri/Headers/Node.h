@@ -120,6 +120,8 @@ class Node {
   // a text the lexicon has no row for: it can be picked, never learned
   void addUnlistedCandidate(const string& text);
   bool isUnlistedCandidate(const string& text) const;
+  // rebuilding this node from the lexicon would lose the text for good
+  bool holdsUnlistedText() const;
 
   bool operator==(const Node& another) const;
   bool operator<(const Node& another) const;
@@ -603,6 +605,11 @@ inline void Node::addUnlistedCandidate(const string& text) {
 
 inline bool Node::isUnlistedCandidate(const string& text) const {
   return !text.empty() && m_unlistedCandidate == text;
+}
+
+inline bool Node::holdsUnlistedText() const {
+  return m_overridden && m_hasOverriddenText &&
+         isUnlistedCandidate(m_overriddenText);
 }
 
 inline void Node::addUnigramBackoffs(const UnigramVector& unigrams) {

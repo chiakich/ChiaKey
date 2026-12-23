@@ -514,7 +514,11 @@ inline bool Graph::crossesForcedBreak(const Location& location) const {
 }
 
 inline void Graph::rebuild(StringFilter* filter) {
-  m_nodes.clear();
+  for (NodeSet::iterator iter = m_nodes.begin(); iter != m_nodes.end();)
+    if ((*iter).holdsUnlistedText())
+      ++iter;
+    else
+      iter = m_nodes.erase(iter);
   build(filter);
 }
 
@@ -1599,7 +1603,7 @@ inline bool Graph::removeQueryBlockAndBuild(size_t atIndex,
     // << endl;
     if (((x1 >= from && x1 <= to) || (x2 >= from && x2 <= to) ||
          (x1 < from && to < x2)) &&
-        !(*iter).isBypassableOverridden()) {
+        !(*iter).isBypassableOverridden() && !(*iter).holdsUnlistedText()) {
       // cerr << "removed node at (" << location.first << ", " <<
       // location.second << ")" << endl;
       iter = m_nodes.erase(iter);

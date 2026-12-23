@@ -887,6 +887,33 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
       engine->snapshot().composingText != you + "𩼣")
     return Fail("the list at 𩼣 should offer it again");
   if (type("su3a.3") != plainMou) return Fail("picking 𩼣 again was learned");
+  // deleting beside it, or a forced break, must not turn it into a homophone
+  const auto sendKey = [&](int code) {
+    ChiaKey::KeyEvent key;
+    key.keyCode = code;
+    engine->handleKey(key);
+  };
+  const int kBackspace = 8, kTab = 9, kLeft = 28;
+  type("su3aj4xup6");
+  compose();
+  engine->handleAsciiKey('1');
+  for (char key : std::string("su3")) engine->handleAsciiKey(key);
+  sendKey(kBackspace);
+  if (engine->snapshot().composingText != you + "𩼣")
+    return Fail("deleting after 𩼣 left " + engine->snapshot().composingText);
+  sendKey(kLeft);
+  sendKey(kTab);
+  if (engine->snapshot().composingText != you + "𩼣")
+    return Fail("a break before 𩼣 left " + engine->snapshot().composingText);
+  sendKey(kBackspace);
+  if (engine->snapshot().composingText != "𩼣")
+    return Fail("deleting before 𩼣 left " + engine->snapshot().composingText);
+  type("su3aj4xup6");
+  compose();
+  engine->handleAsciiKey('1');
+  sendKey(kBackspace);
+  if (engine->snapshot().composingText != you)
+    return Fail("deleting 𩼣 left " + engine->snapshot().composingText);
 
   type("su3");
   if (!compose() || !engine->snapshot().beeped || engine->snapshot().composingText != you)
@@ -899,12 +926,14 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   };
   const int kHome = 1, kEnd = 4, kDown = 31;
   size_t picked = 0;
+  std::string lastPicked;
   for (const std::string before : {"rup g4", "rup g4su3", "g4g4", "ru04b06", "u06jp3"}) {
     for (size_t pick = 0; pick < 8; ++pick) {
       type(before);
       press(kDown);
-      const auto listed = engine->snapshot().candidateState.candidates.size();
-      if (pick < listed) {
+      const Strings choices = engine->snapshot().candidateState.candidates;
+      if (pick < choices.size()) {
+        lastPicked = choices[pick];
         engine->selectCandidate(pick);
         ++picked;
       } else {
@@ -921,6 +950,11 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
     }
   }
   if (picked < 20) return Fail("too few picks before the parts were tried");
+  if (!engine->runtime()->saveLearning()) return Fail("cannot save the picks");
+  std::ifstream learned(paths.writablePath + "/SmartMandarinUserData.db", std::ios::binary);
+  const std::string stored((std::istreambuf_iterator<char>(learned)), std::istreambuf_iterator<char>());
+  if (stored.find(lastPicked) == std::string::npos) return Fail("the picks were not saved");
+  if (stored.find("𩼣") != std::string::npos) return Fail("𩼣 was stored as learned");
   // the parts are typed before a word that was picked
   type("rup g4");
   press(kDown);
