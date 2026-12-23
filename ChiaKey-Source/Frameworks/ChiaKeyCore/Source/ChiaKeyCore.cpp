@@ -766,11 +766,12 @@ class Engine::Impl {
         state.candidateState.selectionKeys.push_back(
             panel->candidateKeyAtIndex(index).receivedString());
       }
-      for (std::size_t index = 0; index < state.candidateState.candidates.size() &&
-                                  !panel->candidatePromptAtIndex(index).empty();
-           ++index) {
-        state.candidateState.candidatePrompts.push_back(
-            panel->candidatePromptAtIndex(index));
+      if (panel->hasCandidatePrompts()) {
+        for (std::size_t index = 0;
+             index < state.candidateState.candidates.size(); ++index) {
+          state.candidateState.candidatePrompts.push_back(
+              panel->candidatePromptAtIndex(index));
+        }
       }
     }
 

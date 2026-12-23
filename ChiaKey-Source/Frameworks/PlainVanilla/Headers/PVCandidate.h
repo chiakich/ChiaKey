@@ -483,6 +483,12 @@ class PVOneDimensionalCandidatePanel : public OVOneDimensionalCandidatePanel {
     m_candidatePrompts = prompts;
   }
 
+  bool hasCandidatePrompts() const {
+    for (const string& prompt : m_candidatePrompts)
+      if (!prompt.empty()) return true;
+    return false;
+  }
+
   const string candidatePromptAtIndex(size_t index) const {
     return index < m_candidatePrompts.size() ? m_candidatePrompts[index]
                                              : string();

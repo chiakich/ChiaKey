@@ -677,7 +677,9 @@ void CandidateWindow::paintExpanded(HDC dc, const RECT& client) {
 }
 
 int CandidateWindow::headerHeight() const {
-    const bool prompted = !candidates_.empty() && !candidates_[0].prompt.empty();
+    const bool prompted =
+        std::any_of(candidates_.begin(), candidates_.end(),
+                    [](const EngineCandidate& candidate) { return !candidate.prompt.empty(); });
     return prompted ? promptHeaderHeight_ : scale(kHeaderHeight);
 }
 

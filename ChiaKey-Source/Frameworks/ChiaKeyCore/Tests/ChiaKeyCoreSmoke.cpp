@@ -840,6 +840,10 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   compose();
   if (engine->snapshot().candidateState.candidates != Strings({"森", "林", "琳"}))
     return Fail("three parts should list 森 before the last two parts");
+  // the table has no reading for 森
+  const Strings prompts = engine->snapshot().candidateState.candidatePrompts;
+  if (prompts.size() != 3 || !prompts[0].empty() || prompts[1].empty() || prompts[2].empty())
+    return Fail("a character without a reading hid the readings after it");
   engine->handleAsciiKey('1');
   if (engine->snapshot().composingText != "森")
     return Fail("picking 森 gave " + engine->snapshot().composingText);

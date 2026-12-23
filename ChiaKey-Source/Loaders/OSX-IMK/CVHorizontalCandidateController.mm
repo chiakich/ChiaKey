@@ -153,7 +153,7 @@
   }
 
   // a reading's tone marks are hard to tell apart at 9 points
-  BOOL reading = !panel->candidatePromptAtIndex(0).empty();
+  BOOL reading = panel->hasCandidatePrompts();
   [_promptTextField setFont:[NSFont systemFontOfSize:reading ? 12 : 9]];
   if ([prompt length]) {
     CGFloat promptHeight = ceil([_promptTextField intrinsicContentSize].height);

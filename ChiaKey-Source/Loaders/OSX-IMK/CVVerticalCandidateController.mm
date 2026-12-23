@@ -44,7 +44,7 @@ static const CGFloat kReadingExtraMargin = 8.0;
 static const CGFloat kReadingSideMargins = 26.0;
 
 static CGFloat ReadingMargin(PVVerticalCandidatePanel *panel) {
-  return panel->candidatePromptAtIndex(0).empty() ? 0 : kReadingExtraMargin;
+  return panel->hasCandidatePrompts() ? kReadingExtraMargin : 0;
 }
 
 // the page's widest, so moving the highlight never resizes the window

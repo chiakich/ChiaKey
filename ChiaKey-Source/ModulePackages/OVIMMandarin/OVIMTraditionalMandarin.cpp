@@ -106,7 +106,7 @@ bool OVIMTraditionalMandarinContext::isToneKey(unsigned int code) {
 
 void OVIMTraditionalMandarinContext::showReading(const string& reading,
                                                  OVTextBuffer* readingText) {
-  // in the reading, not the composing text: leaving the app drops the parts
+  // in the reading, not the composing text: no part is committed on its own
   readingText->setText(
       m_componentsOpen ? "/" + OVStringHelper::Join(m_components) + reading
                        : reading);
