@@ -117,6 +117,11 @@ class Node {
   void addSortedBigrams(const BigramVector& bigrams);
   void addSortedUnigrams(const UnigramVector& unigrams);
   void addUnigramBackoffs(const UnigramVector& unigrams);
+  // a text the lexicon has no row for: it can be picked, never learned
+  void addUnlistedCandidate(const string& text);
+  bool isUnlistedCandidate(const string& text) const;
+  // rebuilding this node from the lexicon would lose the text for good
+  bool holdsUnlistedText() const;
 
   bool operator==(const Node& another) const;
   bool operator<(const Node& another) const;
@@ -152,6 +157,7 @@ class Node {
 
   bool m_hasLearnedSelection;
   bool m_pinned;
+  string m_unlistedCandidate;
 };
 
 typedef set<Node> NodeSet;
@@ -248,6 +254,7 @@ inline void Node::clear() {
   m_lexiconFirstCurrent.clear();
   m_hasLearnedSelection = false;
   m_pinned = false;
+  m_unlistedCandidate.clear();
 }
 
 inline void Node::relocate(const Location& newLocation) {
@@ -587,6 +594,22 @@ inline void Node::addSortedUnigrams(const UnigramVector& unigrams) {
   // Only the first fill is the lexicon speaking for itself.
   if (!m_lexiconFirstCurrent.size() && m_unigramCurrents.size())
     m_lexiconFirstCurrent = m_unigramCurrents[0].first;
+}
+
+inline void Node::addUnlistedCandidate(const string& text) {
+  Score score;
+  if (unigramScore(text, &score)) return;
+  m_unigramCurrents.push_back(StringScorePair(text, -99.0));
+  m_unlistedCandidate = text;
+}
+
+inline bool Node::isUnlistedCandidate(const string& text) const {
+  return !text.empty() && m_unlistedCandidate == text;
+}
+
+inline bool Node::holdsUnlistedText() const {
+  return m_overridden && m_hasOverriddenText &&
+         isUnlistedCandidate(m_overriddenText);
 }
 
 inline void Node::addUnigramBackoffs(const UnigramVector& unigrams) {

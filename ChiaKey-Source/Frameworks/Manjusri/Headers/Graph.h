@@ -418,6 +418,8 @@ class Graph {
   bool pinNodeText(const Node& queryNode, const string& text);
   // keeps a word from before an edit on screen, a user's pick still as a pick
   bool keepWord(const Node& word, size_t at, const string& text);
+  // offers text last at the node when the lexicon does not list it there
+  bool ensureCandidate(const Node& queryNode, const string& text);
 
   // shownText/refNextText: what the walk displayed, when the caller has it
   pair<bool, string> shiftNodeAndMaintainPathWalk(
@@ -512,7 +514,11 @@ inline bool Graph::crossesForcedBreak(const Location& location) const {
 }
 
 inline void Graph::rebuild(StringFilter* filter) {
-  m_nodes.clear();
+  for (NodeSet::iterator iter = m_nodes.begin(); iter != m_nodes.end();)
+    if ((*iter).holdsUnlistedText())
+      ++iter;
+    else
+      iter = m_nodes.erase(iter);
   build(filter);
 }
 
@@ -1260,6 +1266,14 @@ inline bool Graph::keepWord(const Node& word, size_t at, const string& text) {
   return true;
 }
 
+inline bool Graph::ensureCandidate(const Node& queryNode, const string& text) {
+  NodeSet::iterator niter = FindNodeWithNode(m_nodes, queryNode);
+  if (niter == m_nodes.end()) return false;
+  invalidateWalk();
+  const_cast<Node&>(*niter).addUnlistedCandidate(text);
+  return true;
+}
+
 inline bool Graph::overrideNodeCandidate(const Node& queryNode,
                                          const string& currentText,
                                          bool cacheSelection) {
@@ -1276,6 +1290,14 @@ inline bool Graph::overrideNodeCandidate(const Node& queryNode,
       Node& existing = const_cast<Node&>(**iter);
       existing.cancelOverride();
     }
+
+    // rebuilding keeps unlisted text, so one hidden under this pick would return
+    const size_t from = queryNode.location().first;
+    const size_t to = from + queryNode.location().second;
+    for (NodeSet::iterator iter = m_nodes.begin(); iter != m_nodes.end(); ++iter)
+      if ((*iter).holdsUnlistedText() && (*iter).location().first >= from &&
+          (*iter).location().first < to)
+        const_cast<Node&>(*iter).cancelOverride();
 
     Node& node = const_cast<Node&>(*niter);
     // if (!node.isTextLexiconFirstCandidate(currentText))
@@ -1589,7 +1611,7 @@ inline bool Graph::removeQueryBlockAndBuild(size_t atIndex,
     // << endl;
     if (((x1 >= from && x1 <= to) || (x2 >= from && x2 <= to) ||
          (x1 < from && to < x2)) &&
-        !(*iter).isBypassableOverridden()) {
+        !(*iter).isBypassableOverridden() && !(*iter).holdsUnlistedText()) {
       // cerr << "removed node at (" << location.first << ", " <<
       // location.second << ")" << endl;
       iter = m_nodes.erase(iter);

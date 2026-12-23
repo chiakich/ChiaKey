@@ -510,6 +510,19 @@ int RunAssociatedPhraseSpaceSmoke(const std::string& repoRoot,
   if (!engine->handleAsciiKey(' ') || !engine->snapshot().candidateState.visible)
     return Fail("Space should page through the phrases by default");
 
+  // a click takes the phrase, on the page shown or a later one
+  for (const size_t clicked : {size_t(1), size_t(10)}) {
+    if (!showPhrases()) return Fail("expected associated phrases to click");
+    const auto phrases = engine->snapshot().candidateState.candidates;
+    if (phrases.size() <= clicked) return Fail("too few associated phrases to click");
+    if (!engine->selectCandidate(clicked) ||
+        engine->snapshot().committedText != phrases[clicked] ||
+        engine->snapshot().candidateState.visible)
+      return Fail("clicking " + phrases[clicked] + " gave [" +
+                  engine->snapshot().committedText + "]");
+    engine->acknowledgeCommit();
+  }
+
   const std::string plist =
       paths.writablePath + "/Preferences/AssociatedPhrase.plist";
   {
@@ -732,6 +745,28 @@ int RunToneReplaceSmoke(const std::string& repoRoot,
   return 0;
 }
 
+// -1 when the tables cannot be read
+int LearnedRowsWithText(const std::string& path, const std::string& text) {
+  sqlite3* db = nullptr;
+  sqlite3_stmt* query = nullptr;
+  int rows = -1;
+  if (sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK &&
+      sqlite3_prepare_v2(db,
+                         "SELECT (SELECT COUNT(*) FROM user_bigram_cache"
+                         " WHERE previous = ?1 OR current = ?1) +"
+                         " (SELECT COUNT(*) FROM user_candidate_override_cache"
+                         " WHERE current = ?1) +"
+                         " (SELECT COUNT(*) FROM user_context_override_cache"
+                         " WHERE current = ?1)",
+                         -1, &query, nullptr) == SQLITE_OK) {
+    sqlite3_bind_text(query, 1, text.c_str(), -1, SQLITE_TRANSIENT);
+    if (sqlite3_step(query) == SQLITE_ROW) rows = sqlite3_column_int(query, 0);
+  }
+  sqlite3_finalize(query);
+  sqlite3_close(db);
+  return rows;
+}
+
 int RunComponentCompositionSmoke(const std::string& repoRoot,
                                  const std::string& writableDir,
                                  const std::string& lexiconDatabasePath) {
@@ -771,6 +806,7 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   const std::string sql =
       "CREATE TABLE compositions (key TEXT PRIMARY KEY, value TEXT NOT NULL);" +
       row(wood + wood, lin + "林" + lin + "琳") + row(wood + wood + wood, sen + "森") +
+      row(wood + lin, ";X𩼣") +
       "CREATE TABLE characters (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
       "INSERT INTO characters VALUES('木木', '林');"
       "INSERT INTO characters VALUES('木木木', '森');"
@@ -848,6 +884,97 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   if (engine->snapshot().composingText != "森")
     return Fail("picking 森 gave " + engine->snapshot().composingText);
 
+  // an Extension B character the lexicon itself has no word for
+  type("aj4xup6");
+  if (!compose() || engine->snapshot().candidateState.candidates != Strings({"𩼣"}))
+    return Fail("the list should offer an Extension B character");
+  engine->handleAsciiKey('1');
+  engine->handleAsciiKey('s');
+  engine->handleAsciiKey('u');
+  engine->handleAsciiKey('3');
+  if (engine->snapshot().composingText.compare(0, 4, "𩼣") != 0)
+    return Fail("typing on lost 𩼣: " + engine->snapshot().composingText);
+  // picking it again from its own list must not teach it for the reading
+  type("su3a.3");
+  const std::string plainMou = engine->snapshot().composingText;
+  type("su3aj4xup6");
+  compose();
+  engine->handleAsciiKey('1');
+  ChiaKey::KeyEvent down;
+  down.keyCode = 31;
+  engine->handleKey(down);
+  const Strings again = engine->snapshot().candidateState.candidates;
+  const auto rare = std::find(again.begin(), again.end(), "𩼣");
+  if (rare == again.end() || !engine->selectCandidate(rare - again.begin()) ||
+      engine->snapshot().composingText != you + "𩼣")
+    return Fail("the list at 𩼣 should offer it again");
+  if (type("su3a.3") != plainMou) return Fail("picking 𩼣 again was learned");
+  // deleting beside it, or a forced break, must not turn it into a homophone
+  const auto sendKey = [&](int code) {
+    ChiaKey::KeyEvent key;
+    key.keyCode = code;
+    engine->handleKey(key);
+  };
+  const int kBackspace = 8, kTab = 9, kLeft = 28;
+  type("su3aj4xup6");
+  compose();
+  engine->handleAsciiKey('1');
+  for (char key : std::string("su3")) engine->handleAsciiKey(key);
+  sendKey(kBackspace);
+  if (engine->snapshot().composingText != you + "𩼣")
+    return Fail("deleting after 𩼣 left " + engine->snapshot().composingText);
+  sendKey(kLeft);
+  sendKey(kTab);
+  if (engine->snapshot().composingText != you + "𩼣")
+    return Fail("a break before 𩼣 left " + engine->snapshot().composingText);
+  sendKey(kBackspace);
+  if (engine->snapshot().composingText != "𩼣")
+    return Fail("deleting before 𩼣 left " + engine->snapshot().composingText);
+  // an ordinary pick right after it must not store it as the previous word
+  type("aj4xup6");
+  compose();
+  engine->handleAsciiKey('1');
+  for (char key : std::string("xup6")) engine->handleAsciiKey(key);
+  sendKey(31);
+  const Strings following = engine->snapshot().candidateState.candidates;
+  const auto pickedLin = std::find(following.begin(), following.end(), "琳");
+  if (pickedLin == following.end() ||
+      !engine->selectCandidate(pickedLin - following.begin()) ||
+      engine->snapshot().composingText != "𩼣琳")
+    return Fail("picking 琳 after 𩼣 gave " + engine->snapshot().composingText);
+  const auto pick = [&](const std::string& text) {
+    sendKey(31);
+    const Strings listed = engine->snapshot().candidateState.candidates;
+    const auto at = std::find(listed.begin(), listed.end(), text);
+    return at != listed.end() && engine->selectCandidate(at - listed.begin());
+  };
+  // a word picked over 𩼣 replaces it for good
+  for (const bool byBreak : {false, true}) {
+    type("xu3aj4xup6");
+    compose();
+    engine->handleAsciiKey('1');
+    if (!pick("李某")) return Fail("李某 should be listed at 𩼣");
+    for (char key : std::string("su3")) engine->handleAsciiKey(key);
+    if (byBreak) sendKey(kLeft);
+    sendKey(byBreak ? kTab : kBackspace);
+    if (engine->snapshot().composingText != (byBreak ? "李某" + you : "李某"))
+      return Fail("𩼣 came back over 李某: " + engine->snapshot().composingText);
+  }
+  // a homophone taken back for 𩼣 is not learned with what follows
+  const std::string plainStart = type("a.3su3");
+  type("aj4xup6");
+  compose();
+  engine->handleAsciiKey('1');
+  if (!pick("牡") || !pick("𩼣")) return Fail("牡 and 𩼣 should both be listed");
+  for (char key : std::string("su3")) engine->handleAsciiKey(key);
+  if (type("a.3su3") != plainStart) return Fail("牡 was learned after being taken back");
+  type("su3aj4xup6");
+  compose();
+  engine->handleAsciiKey('1');
+  sendKey(kBackspace);
+  if (engine->snapshot().composingText != you)
+    return Fail("deleting 𩼣 left " + engine->snapshot().composingText);
+
   type("su3");
   if (!compose() || !engine->snapshot().beeped || engine->snapshot().composingText != you)
     return Fail("parts that build nothing should only beep");
@@ -863,8 +990,8 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
     for (size_t pick = 0; pick < 8; ++pick) {
       type(before);
       press(kDown);
-      const auto listed = engine->snapshot().candidateState.candidates.size();
-      if (pick < listed) {
+      const Strings choices = engine->snapshot().candidateState.candidates;
+      if (pick < choices.size()) {
         engine->selectCandidate(pick);
         ++picked;
       } else {
@@ -881,6 +1008,12 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
     }
   }
   if (picked < 20) return Fail("too few picks before the parts were tried");
+  if (!engine->runtime()->saveLearning()) return Fail("cannot save the picks");
+  const std::string userDatabase = paths.writablePath + "/SmartMandarinUserData.db";
+  if (LearnedRowsWithText(userDatabase, "琳") < 1)
+    return Fail("the pick after 𩼣 was not saved");
+  if (LearnedRowsWithText(userDatabase, "𩼣") != 0)
+    return Fail("𩼣 was stored as learned");
   // the parts are typed before a word that was picked
   type("rup g4");
   press(kDown);

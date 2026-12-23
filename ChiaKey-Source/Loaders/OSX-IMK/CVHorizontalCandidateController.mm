@@ -230,12 +230,9 @@
 
   windowFrame.origin = newPosition;
 
-  if (panel->isInControl()) {
-    [_candidateControl setClickable:YES];
+  [_candidateControl setClickable:panel->acceptsClicks()];
+  if (panel->isInControl())
     [_candidateControl setHighlightdeIndex:(int)highlightedIndex];
-  } else {
-    [_candidateControl setClickable:NO];
-  }
 
   [[self window] setFrame:windowFrame display:YES];
 
@@ -254,8 +251,8 @@
   if (_sending) return;
   int selectedItem = [_candidateControl clickedIndex];
   if (selectedItem < 0) return;
-  _panel->setHighlightIndex(selectedItem);
-  OVKey selectionKey = _panel->selectionKeyAtIndex(selectedItem);
+  if (_panel->isInControl()) _panel->setHighlightIndex(selectedItem);
+  OVKey selectionKey = _panel->clickKeyAtIndex(selectedItem);
   string keyString = selectionKey.receivedString();
   if (keyString.empty() && selectionKey.keyCode() == OVKeyCode::Tab)
     keyString = "\t";

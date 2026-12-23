@@ -7,6 +7,8 @@ The parts come from Packaging/ComponentCompositions. compositions maps the readi
 parts to the characters they form, likeliest first, each preceded by its own reading. characters maps
 the parts themselves, for Traditional Mandarin, where each part is picked. readings holds up to two
 readings of each character formed, likeliest first, shown above the list.
+
+Extension B characters, which the lexicon keeps in a table of their own, are formed but are never parts.
 """
 import collections
 import itertools
@@ -61,6 +63,11 @@ def main(lexicon_path, out_path):
         for c in word:
             usage[c] += 10**p
 
+    extension = collections.defaultdict(dict)
+    for q, c in lexicon.execute('SELECT key, value FROM "ExtensionB-bpmf"'):
+        if c not in readings:
+            extension[c][q] = -99
+
     trees = {}
     with open(IDS_PATH, encoding="utf-8") as lines:
         for line in lines:
@@ -85,9 +92,12 @@ def main(lexicon_path, out_path):
         for q, p in readings[c].items():
             heard[q] += 10**p
 
+    formed = {**readings, **extension}
+    # Smart Mandarin puts a character under a reading the lexicon can type
+    typed = {c: max((q for q in formed[c] if q in heard), key=formed[c].get, default=None) for c in formed}
     rows = collections.defaultdict(dict)
     characters = collections.defaultdict(set)
-    for target in readings:
+    for target in formed:
         spellings = set()
         for tree in trees.get(target, []):
             spellings.update(spell(tree))
@@ -99,6 +109,8 @@ def main(lexicon_path, out_path):
         for parts in spellings:
             if 2 <= len(parts) <= 4:
                 characters["".join(parts)].add(target)
+                if typed[target] is None:
+                    continue
                 for key in itertools.product(*(readings[c] for c in parts)):
                     found = rows["".join(key)]
                     score = usage[target]
@@ -106,10 +118,11 @@ def main(lexicon_path, out_path):
                         score *= 10**readings[c][q] / heard[q]
                     found[target] = max(score, found.get(target, 0))
 
-    # 林 from 木木: a lexicon or parts file that changed shape must stop the build
+    # 林 from 木木, and 𩼣 from Extension B: a lexicon or parts file that changed shape must stop the build
     wood = max(readings["木"], key=readings["木"].get) if readings["木"] else ""
-    if len(rows) < 100000 or "林" not in rows[wood * 2] or "林" not in characters["木木"]:
-        sys.exit("only %d keys, or 林 is missing: not writing %s" % (len(rows), out_path))
+    if (len(rows) < 100000 or "林" not in rows[wood * 2] or "林" not in characters["木木"] or
+            "𩼣" not in characters["魚過"]):
+        sys.exit("only %d keys, or 林 or 𩼣 is missing: not writing %s" % (len(rows), out_path))
 
     if os.path.exists(out_path):
         os.remove(out_path)
@@ -117,7 +130,7 @@ def main(lexicon_path, out_path):
     out.execute("CREATE TABLE compositions (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     out.executemany(
         "INSERT INTO compositions VALUES (?, ?)",
-        ((key, "".join(max(readings[c], key=readings[c].get) + c
+        ((key, "".join(typed[c] + c
                        for c in sorted(found, key=lambda c: (-found[c], c))))
          for key, found in sorted(rows.items())))
     out.execute("CREATE TABLE characters (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
@@ -126,7 +139,7 @@ def main(lexicon_path, out_path):
                      for key, found in sorted(characters.items())))
     out.execute("CREATE TABLE readings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     out.executemany("INSERT INTO readings VALUES (?, ?)",
-                    ((c, "".join(sorted(readings[c], key=lambda q: (-readings[c][q], q))[:2]))
+                    ((c, "".join(sorted(formed[c], key=lambda q: (-formed[c][q], q))[:2]))
                      for c in sorted(set().union(*characters.values()))))
     out.commit()
     out.execute("VACUUM")

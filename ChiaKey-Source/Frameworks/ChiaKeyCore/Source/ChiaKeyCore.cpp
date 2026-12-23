@@ -347,7 +347,7 @@ class CoreContext : public PVLoaderContext {
   bool selectCandidate(std::size_t candidateIndex) {
     PVOneDimensionalCandidatePanel* panel = activePanel();
     OVCandidateList* list = panel->candidateList();
-    if (!panel->isVisible() || !panel->isInControl() || !list ||
+    if (!panel->isVisible() || !panel->acceptsClicks() || !list ||
         candidateIndex >= list->size() || !panel->candidatesPerPage()) {
       return false;
     }
@@ -356,8 +356,8 @@ class CoreContext : public PVLoaderContext {
     if (page != panel->currentPage()) panel->goToPage(page);
 
     const size_t indexOnPage = candidateIndex - page * panel->candidatesPerPage();
-    panel->setHighlightIndex(indexOnPage);
-    OVKey key = panel->selectionKeyAtIndex(indexOnPage);
+    if (panel->isInControl()) panel->setHighlightIndex(indexOnPage);
+    OVKey key = panel->clickKeyAtIndex(indexOnPage);
     return handleKeyEvent(&key);
   }
 };
