@@ -508,6 +508,44 @@ struct TextServiceFocusTest {
               "hosts without a global compartment fall back to per-app modes");
         first->threadManager_.Reset(); second->threadManager_.Reset();
     }
+
+    static void RunCandidateClick() {
+        CandidateWindow window;
+        size_t picked = 0;
+        const auto click = [&](LONG x, LONG y) {
+            picked = static_cast<size_t>(-1);
+            SendMessageW(window.window_, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+            return picked;
+        };
+        const auto show = [&](const EngineResult& result) {
+            window.show(nullptr, RECT{100, 100, 110, 120}, result);
+            window.setSelectionCallback([&](size_t index) { picked = index; });
+        };
+        EngineResult result;
+        result.candidatesVisible = true;
+        result.candidates = {{L"1", L"a"}, {L"2", L"b"}, {L"3", L"c"}};
+        result.candidatesPerPage = 9;
+        result.candidatePage = 2;
+        result.candidatePageCount = 2;
+        show(result);
+        const auto row = [&](int index) {
+            return window.scale(20) + window.rowHeight_ * index + window.rowHeight_ / 2;
+        };
+        const LONG x = window.scale(12);
+        Check(click(x, row(0)) == 9 && click(x, row(2)) == 11,
+              "clicking a row of the vertical list picks that candidate on its page");
+        Check(click(x, window.scale(4)) == static_cast<size_t>(-1) &&
+                  click(x, row(3)) == static_cast<size_t>(-1),
+              "clicking outside the vertical list's rows picks nothing");
+
+        result.horizontalCandidates = true;
+        show(result);
+        Check(window.candidateRects_.size() == 3, "the horizontal list has a rect per candidate");
+        const RECT cell = window.candidateRects_[1];
+        Check(click((cell.left + cell.right) / 2, (cell.top + cell.bottom) / 2) == 10,
+              "clicking the horizontal list picks that candidate on its page");
+        window.hide();
+    }
 };
 }
 int main() {
@@ -516,6 +554,7 @@ int main() {
     try {
         ChiaKey::WindowsTsf::TextServiceFocusTest::Run();
         ChiaKey::WindowsTsf::TextServiceFocusTest::RunSharedInputMode();
+        ChiaKey::WindowsTsf::TextServiceFocusTest::RunCandidateClick();
     }
     catch (const std::exception& error) { std::cerr << "FAIL: " << error.what() << '\n'; result = 1; }
     CoUninitialize(); return result;
