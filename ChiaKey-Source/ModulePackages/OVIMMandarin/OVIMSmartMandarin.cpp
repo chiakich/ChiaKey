@@ -393,8 +393,7 @@ void OVIMSmartMandarinContext::showCandidatePanel(
 // Ctrl+/ turns the readings before the cursor into the characters they build.
 bool OVIMSmartMandarinContext::handleComposeByComponentsKey(
     const OVKey* key, OVTextBuffer* composingText,
-    OVCandidateService* candidateService, OVLoaderService* loaderService,
-    StringFilter* filter) {
+    OVCandidateService* candidateService, OVLoaderService* loaderService) {
   if (!OVIMMandarinIsComposeByComponentsKey(key) || m_markMode ||
       !m_BPMFReading.isEmpty() || composingText->isEmpty())
     return false;
@@ -423,7 +422,10 @@ bool OVIMSmartMandarinContext::handleComposeByComponentsKey(
     if (query.empty()) continue;
     vector<ComponentComposition> found = m_module->compositionsForKey(db.get(), query);
     for (ComponentComposition& composition : found) {
-      if (!filter->shouldPass(composition.text) ||
+      if (!OVIMMandarinCanShowComposition(
+              loaderService->encodingService(),
+              m_module->m_cfgUseCharactersSupportedByEncoding,
+              composition.text) ||
           !seen.insert(composition.text).second)
         continue;
       composition.blocks = blocks;
@@ -581,7 +583,7 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
   }
 
   if (handleComposeByComponentsKey(key, composingText, candidateService,
-                                   loaderService, &filter))
+                                   loaderService))
     return true;
 
   bool capsLockFilter = true;

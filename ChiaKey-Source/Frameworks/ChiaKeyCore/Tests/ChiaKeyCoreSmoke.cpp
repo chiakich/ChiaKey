@@ -510,6 +510,19 @@ int RunAssociatedPhraseSpaceSmoke(const std::string& repoRoot,
   if (!engine->handleAsciiKey(' ') || !engine->snapshot().candidateState.visible)
     return Fail("Space should page through the phrases by default");
 
+  // a click takes the phrase, on the page shown or a later one
+  for (const size_t clicked : {size_t(1), size_t(10)}) {
+    if (!showPhrases()) return Fail("expected associated phrases to click");
+    const auto phrases = engine->snapshot().candidateState.candidates;
+    if (phrases.size() <= clicked) return Fail("too few associated phrases to click");
+    if (!engine->selectCandidate(clicked) ||
+        engine->snapshot().committedText != phrases[clicked] ||
+        engine->snapshot().candidateState.visible)
+      return Fail("clicking " + phrases[clicked] + " gave [" +
+                  engine->snapshot().committedText + "]");
+    engine->acknowledgeCommit();
+  }
+
   const std::string plist =
       paths.writablePath + "/Preferences/AssociatedPhrase.plist";
   {
@@ -771,6 +784,7 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   const std::string sql =
       "CREATE TABLE compositions (key TEXT PRIMARY KEY, value TEXT NOT NULL);" +
       row(wood + wood, lin + "林" + lin + "琳") + row(wood + wood + wood, sen + "森") +
+      row(wood + lin, ";X𩼣") +
       "CREATE TABLE characters (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
       "INSERT INTO characters VALUES('木木', '林');"
       "INSERT INTO characters VALUES('木木木', '森');"
@@ -847,6 +861,32 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   engine->handleAsciiKey('1');
   if (engine->snapshot().composingText != "森")
     return Fail("picking 森 gave " + engine->snapshot().composingText);
+
+  // an Extension B character the lexicon itself has no word for
+  type("aj4xup6");
+  if (!compose() || engine->snapshot().candidateState.candidates != Strings({"𩼣"}))
+    return Fail("the list should offer an Extension B character");
+  engine->handleAsciiKey('1');
+  engine->handleAsciiKey('s');
+  engine->handleAsciiKey('u');
+  engine->handleAsciiKey('3');
+  if (engine->snapshot().composingText.compare(0, 4, "𩼣") != 0)
+    return Fail("typing on lost 𩼣: " + engine->snapshot().composingText);
+  // picking it again from its own list must not teach it for the reading
+  type("su3a.3");
+  const std::string plainMou = engine->snapshot().composingText;
+  type("su3aj4xup6");
+  compose();
+  engine->handleAsciiKey('1');
+  ChiaKey::KeyEvent down;
+  down.keyCode = 31;
+  engine->handleKey(down);
+  const Strings again = engine->snapshot().candidateState.candidates;
+  const auto rare = std::find(again.begin(), again.end(), "𩼣");
+  if (rare == again.end() || !engine->selectCandidate(rare - again.begin()) ||
+      engine->snapshot().composingText != you + "𩼣")
+    return Fail("the list at 𩼣 should offer it again");
+  if (type("su3a.3") != plainMou) return Fail("picking 𩼣 again was learned");
 
   type("su3");
   if (!compose() || !engine->snapshot().beeped || engine->snapshot().composingText != you)

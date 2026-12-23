@@ -193,6 +193,10 @@ bool OVAFAssociatedPhraseContext::handleDirectText(
       list->clear();
       list->setCandidates(m_candidates);
       panel->setCandidatesPerPage(9);
+      OVKeyVector clickKeys;
+      for (const char* c = "!@#$%^&*("; *c; ++c)
+        clickKeys.push_back(loaderService->makeOVKey(*c, false, false, false, true));
+      panel->setClickKeys(clickKeys);
       panel->updateDisplay();
       panel->setHighlightIndex(panel->candidatesPerPage() + 1);
 

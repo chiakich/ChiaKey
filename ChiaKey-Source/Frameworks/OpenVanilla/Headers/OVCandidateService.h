@@ -93,6 +93,8 @@ class OVOneDimensionalCandidatePanel : public OVCandidatePanel {
   virtual OVCandidateList* candidateList() = 0;
   // one per candidate; the highlighted one's shows in place of the prompt
   virtual void setCandidatePrompts(const vector<string>&) {}
+  // what a click sends while the list is shown without taking control
+  virtual void setClickKeys(const OVKeyVector&) {}
 
   virtual size_t candidatesPerPage() const = 0;
   virtual void setCandidatesPerPage(size_t number) = 0;

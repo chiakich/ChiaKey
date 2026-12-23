@@ -478,7 +478,7 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
   } else {
     [_tableView setAllowsEmptySelection:YES];
     [_tableView deselectAll:self];
-    _allowClick = NO;
+    _allowClick = panel->acceptsClicks();
   }
 
   // show if it's visible--after update
@@ -648,7 +648,9 @@ static const CGFloat kMorePagesIndicatorWidth = 10.0;
 - (IBAction)sendKey:(id)sender {
   if (_sending) return;
   NSInteger selectedItem = [_tableView selectedRow];
-  string keyString = _panel->candidateKeyAtIndex(selectedItem).receivedString();
+  if (selectedItem < 0) return;
+  if (_panel->isInControl()) _panel->setHighlightIndex((size_t)selectedItem);
+  string keyString = _panel->clickKeyAtIndex(selectedItem).receivedString();
   [[CVSendKey sharedSendKey]
       typeString:[NSString stringWithUTF8String:keyString.c_str()]];
 }

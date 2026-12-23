@@ -39,6 +39,14 @@ inline bool OVIMMandarinIsComposeByComponentsKey(const OVKey* key) {
          !key->isOptPressed() && !key->isCommandPressed();
 }
 
+// The mac's system check only knows its main font, which has no Extension B.
+inline bool OVIMMandarinCanShowComposition(OVEncodingService* service,
+                                           const string& encoding,
+                                           const string& text) {
+  return encoding.empty() ? service->codepointDrawableByAnyFont(text)
+                          : service->stringSupportedByEncoding(text, encoding);
+}
+
 // What a composed character is read as, for someone who only knew its parts.
 inline string OVIMMandarinReadingsOfCharacter(OVSQLiteConnection* db,
                                               const string& character) {

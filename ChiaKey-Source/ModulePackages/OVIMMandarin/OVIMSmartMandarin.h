@@ -323,23 +323,18 @@ class ManjusriComposer {
       return false;
     if (brokeBefore) staged.restoreForcedBreakAt(from);
 
-    const CandidateVector candidates = staged.candidatesAtIndex(from, false);
-    for (const Candidate& candidate : candidates) {
-      const Node& node = *candidate.second;
-      if (node.location() != Location(from, 1) ||
-          candidate.first.first != composition.text)
-        continue;
-      // never learned: the reading itself still means its usual character
-      staged.overrideNodeCandidate(node, composition.text, false);
-      keepWordsAround(staged, from, composition.blocks);
-      m_pendingStartEnd = 0;
-      m_graph = staged;
-      m_latestCandidate.clear();
-      m_latestCandidateContextPicks.clear();
-      update();
-      return true;
-    }
-    return false;
+    const Node node(Location(from, 1), composition.qstring);
+    // Extension B characters are in the parts table, not among the unigrams
+    if (!staged.ensureCandidate(node, composition.text)) return false;
+    // never learned: the reading itself still means its usual character
+    staged.overrideNodeCandidate(node, composition.text, false);
+    keepWordsAround(staged, from, composition.blocks);
+    m_pendingStartEnd = 0;
+    m_graph = staged;
+    m_latestCandidate.clear();
+    m_latestCandidateContextPicks.clear();
+    update();
+    return true;
   }
 
   // Rebuilding rescores the words next to the edit. As with a candidate pick,
@@ -506,9 +501,11 @@ class ManjusriComposer {
                          bool shouldLearnFromSelection = true) {
     if (index >= m_latestCandidate.size()) return 0;
 
-    bool shouldCacheSelection = shouldLearnFromSelection;
     Candidate& candi = m_latestCandidate[index];
     const Node& node = *(candi.second);
+    if (node.isUnlistedCandidate(candi.first.first))
+      shouldLearnFromSelection = false;
+    bool shouldCacheSelection = shouldLearnFromSelection;
 
     // we disallow BPMF symbols
     BPMF bpmf = BPMF::FromComposedString(candi.first.first);
@@ -752,8 +749,7 @@ class OVIMSmartMandarinContext : public OVEventHandlingContext {
   bool handleComposeByComponentsKey(const OVKey* key,
                                     OVTextBuffer* composingText,
                                     OVCandidateService* candidateService,
-                                    OVLoaderService* loaderService,
-                                    StringFilter* filter);
+                                    OVLoaderService* loaderService);
   void showCandidatePanel(const vector<string>& candidates,
                           OVCandidateService* candidateService,
                           OVLoaderService* loaderService);

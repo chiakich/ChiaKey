@@ -89,15 +89,6 @@ void OVIMTraditionalMandarinContext::stopSession(
   m_components.clear();
 }
 
-bool OVIMTraditionalMandarinContext::isCharacterSupported(
-    const string& text, OVLoaderService* loaderService) {
-  OVEncodingService* encodingService = loaderService->encodingService();
-  const string& encoding = m_module->m_cfgUseCharactersSupportedByEncoding;
-  return encoding.length()
-             ? encodingService->stringSupportedByEncoding(text, encoding)
-             : encodingService->stringSupportedBySystem(text);
-}
-
 bool OVIMTraditionalMandarinContext::isToneKey(unsigned int code) {
   BopomofoReadingBuffer first(m_readingBuffer);
   first.clear();
@@ -149,7 +140,10 @@ bool OVIMTraditionalMandarinContext::showCompositions(
   vector<string> readings;
   for (const pair<string, string>& found : m_module->compositionsForComponents(
            OVStringHelper::Join(m_components))) {
-    if (!isCharacterSupported(found.first, loaderService)) continue;
+    if (!OVIMMandarinCanShowComposition(
+            loaderService->encodingService(),
+            m_module->m_cfgUseCharactersSupportedByEncoding, found.first))
+      continue;
     results.push_back(found.first);
     readings.push_back(found.second);
   }

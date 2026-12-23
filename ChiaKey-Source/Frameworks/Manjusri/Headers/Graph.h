@@ -418,6 +418,8 @@ class Graph {
   bool pinNodeText(const Node& queryNode, const string& text);
   // keeps a word from before an edit on screen, a user's pick still as a pick
   bool keepWord(const Node& word, size_t at, const string& text);
+  // offers text last at the node when the lexicon does not list it there
+  bool ensureCandidate(const Node& queryNode, const string& text);
 
   // shownText/refNextText: what the walk displayed, when the caller has it
   pair<bool, string> shiftNodeAndMaintainPathWalk(
@@ -1257,6 +1259,14 @@ inline bool Graph::keepWord(const Node& word, size_t at, const string& text) {
   invalidateWalk();
   m_nodes.erase(niter);
   m_nodes.insert(kept);
+  return true;
+}
+
+inline bool Graph::ensureCandidate(const Node& queryNode, const string& text) {
+  NodeSet::iterator niter = FindNodeWithNode(m_nodes, queryNode);
+  if (niter == m_nodes.end()) return false;
+  invalidateWalk();
+  const_cast<Node&>(*niter).addUnlistedCandidate(text);
   return true;
 }
 

@@ -107,7 +107,6 @@ class OVIMTraditionalMandarinContext : public OVEventHandlingContext {
   bool isToneKey(unsigned int code);
   void leaveComponents(OVTextBuffer* readingText);
   void showReading(const string& reading, OVTextBuffer* readingText);
-  bool isCharacterSupported(const string& text, OVLoaderService* loaderService);
 
   BopomofoReadingBuffer m_readingBuffer;
   OVIMTraditionalMandarin* m_module;

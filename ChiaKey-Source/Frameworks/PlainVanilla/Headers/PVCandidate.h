@@ -97,6 +97,7 @@ class PVOneDimensionalCandidatePanel : public OVOneDimensionalCandidatePanel {
 
   string m_prompt;
   vector<string> m_candidatePrompts;
+  OVKeyVector m_clickKeys;
 
   PVCandidateList m_candidateList;
   size_t m_candidatesPerPage;
@@ -165,6 +166,7 @@ class PVOneDimensionalCandidatePanel : public OVOneDimensionalCandidatePanel {
     m_visible = false;
     m_prompt = "";
     m_candidatePrompts.clear();
+    m_clickKeys.clear();
     m_candidateList.clear();
     m_currentPage = 0;
     m_inControl = false;
@@ -620,6 +622,15 @@ class PVOneDimensionalCandidatePanel : public OVOneDimensionalCandidatePanel {
     if (index < m_candidateKeys.size()) return m_candidateKeys[index];
     return m_chooseHighlightedCandidateKeys.empty()
         ? OVKey() : m_chooseHighlightedCandidateKeys[0];
+  }
+
+  virtual void setClickKeys(const OVKeyVector& keys) { m_clickKeys = keys; }
+
+  bool acceptsClicks() const { return m_inControl || !m_clickKeys.empty(); }
+
+  const OVKey clickKeyAtIndex(size_t index) {
+    if (m_inControl) return selectionKeyAtIndex(index);
+    return index < m_clickKeys.size() ? m_clickKeys[index] : OVKey();
   }
 
   virtual void setCandidateKeys(const OVKeyVector& keys) {
