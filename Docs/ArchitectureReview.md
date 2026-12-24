@@ -149,7 +149,7 @@ macOS 可改用核心版本。
 - `ModulePackages`：`OVAFHomophoneLookup`、`OVIMAlphanumeric`、`OVIMEsperanto`、`OVIMTibetan`、`OVIMUnicodeHEX`、
   `OVIMUppercase`、`OVOFAntiZhuyinwen`、`OVOFEscape`、`StaticPack`、`BasicInputMethod`，合計約 3,600 行。
 - `Loaders/CrossPlatform/OVLoaderUserPersistence.cpp`，與同名 `.mm` 逐位元組相同，只有 `.mm` 在 Xcode 裡。
-- `Frameworks/Graphene`、`Senshu/Headers/MandarinAlias.h`（只有賦值敘述的片段，但列在 Xcode 的 Headers 裡，要一併移除）、`Senshu/Tools/*.rb`。
+- `Frameworks/Graphene`、`Senshu/Tools/*.rb`。
 - `Utilities/` 的 `SelectionDiff.rb`、`uuid.rb`、`uniq.pl`、`encodecstr.rb`、`reform-auto-complete.pl`、`count-lines-of-code.sh`、
   `readlog.rb`。
 - `ExternalLibraries/zlib` 約 39,000 行。沒有建置檔編譯它，macOS 連結的是系統 `libz`。
@@ -217,7 +217,7 @@ macOS 可改用核心版本。
 | `Manjusri-bpmf-cin` | 舊資料庫的資料表名稱 |
 | `ACKNOWLEDGEMENTS`、`CONTRIBUTING.md` 的 Manjusri | 說明引擎的出處 |
 
-資料庫的表名與欄名都不含舊名稱，不受影響。
+使用者資料庫與現行詞庫的表名、欄名都不含舊名稱，不受影響。
 
 ### 其他 repo
 
