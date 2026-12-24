@@ -54,6 +54,9 @@ Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 
 ### 2. MJSR 匯入匯出有三份實作，行為已不同（價值高、風險中）
 
+**2026-12-24 已處理**（[chiakich/ChiaKey#188](https://github.com/chiakich/ChiaKey/pull/188)）：三處都改用 `Senshu/Headers/UserPhraseArchive.h`，
+`Scripts/test-user-phrase-parity.sh` 對照三條路徑。下面是當時的狀況。
+
 | 位置 | 使用者 |
 | --- | --- |
 | `Senshu/Source/BPMFUserPhraseHelper.cpp:130` | macOS CLI 與 loader |
@@ -78,6 +81,9 @@ Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 寫對照測試，固定現況，再決定每項差異採用哪一種行為。
 
 ### 3. 詞庫套件的「開啟並驗證」寫了六次（價值高、風險低）
+
+**2026-12-24 已處理**（[chiakich/ChiaKey#187](https://github.com/chiakich/ChiaKey/pull/187)）：六處都改用 `ChiaKeyCore/LexiconDatabase.h` 的
+`OpenLexiconDatabase()`。下面是當時的狀況。
 
 每一處都是同一串：開連線、`ValidateChiaKeyPackageDatabase`、`CheckPairedBigramStore`，有的再加 `ProtectLexiconFromWrites`。
 
@@ -115,6 +121,9 @@ Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 移出 inline 可能影響速度，要用 `Scripts/bench-keystrokes.sh` 前後量測。
 
 ### 7. source 清單手動維護（價值中、風險低）
+
+**2026-12-24 已處理一部分**（[chiakich/ChiaKey#186](https://github.com/chiakich/ChiaKey/pull/186)）：`test-ios-core-syntax.sh` 改讀 `core-build-settings.sh`，
+其餘清單仍是手動維護。下面是當時的狀況。
 
 - 核心的 16 個檔案在 `core-build-settings.sh:14`、`ChiaKeyCore/CMakeLists.txt:71`、`test-ios-core-syntax.sh:35` 各列一次。
   `test-ios-core-syntax.sh:23` 的註解自己寫著要手動同步。
