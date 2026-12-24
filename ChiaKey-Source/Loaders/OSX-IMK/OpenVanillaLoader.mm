@@ -7,6 +7,7 @@
 #include <vector>
 
 #import "BPMFUserPhraseHelper.h"
+#import "ChiaKeyCore/CannedMessages.h"
 #import "ChiaKeyCore/LexiconDatabase.h"
 #import "ChiaKeyCore/LexiconPackage.h"
 #import "CVCapsLockDelayOverride.h"
@@ -1058,44 +1059,15 @@ using namespace OpenVanilla;
     pvs[1] = _userCannedMessagePlist->rootDictionary();
 
     for (size_t pi = 0; pi < 2; pi++) {
-      if (!pvs[pi]) continue;
-      PVPlistValue *msgs = pvs[pi]->valueForKey("CannedMessages");
-      if (msgs) {
-        for (size_t i = 0; i < msgs->arraySize(); i++) {
-          PVPlistValue *category = msgs->arrayElementAtIndex(i);
-
-          string notBefore = category->stringValueForKey("NotBefore");
-          if (notBefore.length() && localDT < notBefore) {
-            continue;
-          }
-
-          string notAfter = category->stringValueForKey("NotAfter");
-          if (notAfter.length() && localDT > notAfter) {
-            continue;
-          }
-
-          msgArray.addArrayElement(category);
-        }
-      }
+      ChiaKey::ForEachCurrentCannedMessageCategory(
+          pvs[pi], localDT, [&msgArray](PVPlistValue *category) {
+            msgArray.addArrayElement(category);
+          });
     }
 
-    vector<string> userMessages;
     ifstream ifs;
     ifs.open([self userFreeCannedMessagePath].c_str(), ifstream::in);
-
-    if (ifs.good()) {
-      // ignore the first line
-      string emptyLine;
-      getline(ifs, emptyLine);
-    }
-
-    while (ifs.good()) {
-      string line;
-      getline(ifs, line);
-      if (line.length()) {
-        userMessages.push_back(line);
-      }
-    }
+    vector<string> userMessages = ChiaKey::ReadUserCannedMessageLines(ifs);
     ifs.close();
 
     if (userMessages.size()) {

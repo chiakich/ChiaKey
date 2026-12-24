@@ -3,6 +3,7 @@
 //
 
 #include "ChiaKeyCore/ChiaKeyCore.h"
+#include "ChiaKeyCore/CannedMessages.h"
 #include "ChiaKeyCore/LexiconDatabase.h"
 #include "ChiaKeyCore/LexiconPackage.h"
 
@@ -238,20 +239,12 @@ SymbolItem MakeMessageItem(PVPlistValue* message, const std::string& locale) {
   return item;
 }
 
-// the same merge as the mac loader's mergeCannedMessagesData
+// Unlike the mac loader, leaves out malformed entries, empty items and empty categories.
 void AppendSymbolCategories(PVPlistValue* root, const std::string& locale,
                             const std::string& now,
                             std::vector<SymbolCategory>* categories) {
-  PVPlistValue* list = root ? root->valueForKey("CannedMessages") : nullptr;
-  if (!list) return;
-  for (std::size_t index = 0; index < list->arraySize(); ++index) {
-    PVPlistValue* entry = list->arrayElementAtIndex(index);
-    if (!entry || entry->type() != PVPlistValue::Dictionary) continue;
-    const std::string notBefore = entry->stringValueForKey("NotBefore");
-    const std::string notAfter = entry->stringValueForKey("NotAfter");
-    if ((!notBefore.empty() && now < notBefore) || (!notAfter.empty() && now > notAfter)) {
-      continue;
-    }
+  ForEachCurrentCannedMessageCategory(root, now, [&](PVPlistValue* entry) {
+    if (entry->type() != PVPlistValue::Dictionary) return;
 
     SymbolCategory category;
     category.name = LocalizedString(entry->valueForKey("Name"), locale);
@@ -286,7 +279,7 @@ void AppendSymbolCategories(PVPlistValue* root, const std::string& locale,
     if (!category.name.empty() && !category.items.empty()) {
       categories->push_back(category);
     }
-  }
+  });
 }
 
 // Keeps the plists under the host's writable path, so the core never shares
@@ -938,11 +931,8 @@ std::vector<SymbolCategory> Runtime::symbolCategories() const {
   OpenVanilla::OVFileHelper::OpenIFStream(
       text, OVPathHelper::PathCat(impl_->paths.writablePath, kUserCannedMessagesTextName),
       std::ios::in);
-  std::string line;
-  // the first line is the instructions
-  std::getline(text, line);
-  while (std::getline(text, line)) {
-    if (!line.empty() && line.back() == '\r') line.pop_back();
+  for (std::string& line : ReadUserCannedMessageLines(text)) {
+    if (line.back() == '\r') line.pop_back();
     if (line.empty()) continue;
     SymbolItem item;
     item.text = line;

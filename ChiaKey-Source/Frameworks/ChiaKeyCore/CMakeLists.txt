@@ -246,6 +246,11 @@ if(BUILD_TESTING)
         message(STATUS "Not registered, needs Python 3: chiakey_smart_mandarin_settings")
     endif()
 
+    add_executable(chiakey_canned_messages_tests
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests/CannedMessagesTests.cpp")
+    target_link_libraries(chiakey_canned_messages_tests PRIVATE chiakey_core)
+    add_test(NAME chiakey_canned_messages COMMAND chiakey_canned_messages_tests)
+
     if(EXISTS "${CHIAKEY_LEXICON_DATABASE}")
         # The engine learns into the writable path, so a leftover one would
         # make the run depend on the previous one.

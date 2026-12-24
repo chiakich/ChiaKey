@@ -144,6 +144,17 @@ C++ 的三處可共用一份鍵名與預設值。C# 與 Objective-C 用測試比
 `ChiaKeyCore.cpp:238` 的註解寫明它與 macOS 的 `mergeCannedMessagesData`（`OpenVanillaLoader.mm:1038`）是同一套合併規則。
 macOS 可改用核心版本。
 
+**2026-12-24 已處理相同的部分**：兩邊並不完全相同。分類的走訪與日期過濾、`UserCannedMessages.txt` 的讀取是一樣的，
+已移到 `ChiaKeyCore/CannedMessages.h` 共用。以下差異各自保留：
+
+| 情況 | macOS | `ChiaKeyCore`（Windows） |
+| --- | --- | --- |
+| 沒有名稱或沒有內容的分類、不是 dictionary 的項目 | 保留 | 略過 |
+| `UserCannedMessages.txt` 用 CRLF 換行 | 每行留著 `\r` | 去掉 `\r` |
+| 只有 `Name`、沒有 `Text` 的訊息 | 送出 `Name` | 略過 |
+| 同時有 `Messages` 與 `IsSymbolButtonList` 的分類 | 顯示訊息清單 | 顯示符號按鈕 |
+| 詞庫的 `canned_messages` | 經 `fetchLatestValueByKeyAndPopulateUserDB`，可取自使用者資料庫 | 只讀詞庫 |
+
 ### 10. 簽章模組機制已無作用（價值中、風險低）
 
 - `YKSignedModuleLoadingSystem` 只載入 `/Library/Application Support/ChiaKey/SignedModules` 裡、用 Yahoo 時代金鑰簽過的
