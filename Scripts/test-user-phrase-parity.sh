@@ -17,7 +17,6 @@ clang++ \
   -I"$SOURCE_DIR/Frameworks/OpenVanilla/Headers" \
   -I"$SOURCE_DIR/Frameworks/PlainVanilla/Headers" \
   -I"$SOURCE_DIR/Frameworks/Formosa/Headers" \
-  -I"$SOURCE_DIR/Frameworks/Minotaur/Headers" \
   -I"$SOURCE_DIR/Frameworks/Senshu/Headers" \
   -I"$SOURCE_DIR/Frameworks/ChiaKeyCore/Headers" \
   -I"$SOURCE_DIR/Loaders/OSX-IMK" \
@@ -30,7 +29,6 @@ clang++ \
   "$CORE_SOURCE_DIR/LexiconPackageSignature.cpp" \
   "$CORE_SOURCE_DIR/LexiconPackageStore.cpp" \
   "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp" \
-  "$SOURCE_DIR/Frameworks/Minotaur/Source/Minotaur.cpp" \
   -framework Foundation \
   -framework AppKit \
   -framework Security \

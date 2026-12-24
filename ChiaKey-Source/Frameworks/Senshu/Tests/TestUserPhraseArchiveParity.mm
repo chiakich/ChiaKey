@@ -1,6 +1,6 @@
 // Feeds the same MJSR files to the three importers and exporters -- the CLI's
 // BPMFUserPhraseHelper, the macOS editor's PEUserPhraseStore and the Windows
-// editor's UserPhraseStore -- and pins what each one makes of them.
+// editor's UserPhraseStore -- and checks that all three make the same of them.
 //
 // Runs against a temporary home (CFFIXED_USER_HOME); main() refuses to run if
 // that did not take effect.
@@ -208,33 +208,103 @@ static string ImportOutcome(Implementation which, const string& name,
 }
 
 static void ExpectPath(const string& name, const string& path,
-                       const string& cli, const string& mac,
-                       const string& windows) {
-  const string expected[] = {cli, mac, windows};
+                       const string& expected) {
   for (int i = 0; i < kImplementationCount; ++i) {
+    // The CLI has one flag for the phrases and the learning data.
+    const string lost = "ok, learning lost";
+    string wanted = expected;
+    if (i == kCLI && !wanted.compare(0, lost.size(), lost))
+      wanted.replace(0, lost.size(), "false");
     const string actual = ImportOutcome((Implementation)i, name, path);
-    if (actual == expected[i]) continue;
+    if (actual == wanted) continue;
     std::cerr << "FAIL import " << name << " [" << kNames[i]
-              << "]\n  expected: " << expected[i] << "\n  actual:   " << actual
+              << "]\n  expected: " << wanted << "\n  actual:   " << actual
               << std::endl;
     failures++;
   }
 }
 
 static void Expect(const string& name, const string& contents,
-                   const string& cli, const string& mac,
-                   const string& windows) {
+                   const string& expected) {
   const string path = g_root + "/" + name + ".txt";
   WriteBytes(path, contents);
-  ExpectPath(name, path, cli, mac, windows);
+  ExpectPath(name, path, expected);
 }
 
-static void Expect(const string& name, const string& contents,
-                   const string& all) {
-  Expect(name, contents, all, all, all);
+static void TestImports() {
+  const string header = "MJSR version 1.0.0\n";
+  const string one = "測試\tㄘㄜˋ,ㄕˋ\t-3.0\t0.5\n";
+  Expect("plain", header + one,
+         "ok / 測試|2|-3.0|0.5 / kept");
+  Expect("two-fields", header + "測試 ㄘㄜˋ,ㄕˋ\n",
+         "ok / 測試|2|-1.0|0.0 / kept");
+  Expect("three-fields", header + "測試 ㄘㄜˋ,ㄕˋ -3.0\n",
+         "ok / 測試|2|-3.0|0.0 / kept");
+  Expect("comments", header + "# note\n#note\n#\n\n" + one,
+         "ok / 測試|2|-3.0|0.5 / kept");
+  Expect("hash-phrase", header + "#試\tㄅ,ㄕˋ\t-3.0\t0.0\n",
+         "ok / #試|2|-3.0|0.0 / kept");
+  Expect("hash-alone", header + "#\tㄅ\t-3.0\t0.0\n",
+         "ok / #|1|-3.0|0.0 / kept");
+  Expect("disabled-line", header + "#" + one,
+         "ok /  / kept");
+  Expect("old-weights", header + "測試\tㄘㄜˋ,ㄕˋ\t0.001\t0.0\n",
+         "ok / 測試|2|-1.0|0.0 / kept");
+  Expect("duplicate", header + one + one,
+         "ok / 測試|2|-3.0|0.5 / kept");
+  Expect("bad-reading", header + "測試\tㄘㄜˋ\t-3.0\t0.0\n測試\tabc\t-3.0\t0.0\n",
+         "ok /  / kept");
+  Expect("crlf", Replace(header + one, "\n", "\r\n"),
+         "ok / 測試|2|-3.0|0.5 / kept");
+  Expect("cr", Replace(header + one, "\n", "\r"),
+         "ok / 測試|2|-3.0|0.5 / kept");
+  Expect("wide-space", header + "測試　ㄘㄜˋ,ㄕˋ　-3.0　0.5\n",
+         "ok / 測試|2|-3.0|0.5 / kept");
+  Expect("space-in-phrase", header + "測 試\tㄘㄜˋ,ㄅ,ㄕˋ\t-3.0\t0.0\n",
+         "ok / 測 試|3|-3.0|0.0 / kept");
+  Expect("wide-space-in-phrase", header + "測　試\tㄘㄜˋ,ㄅ,ㄕˋ\t-3.0\t0.0\n",
+         "ok / 測　試|3|-3.0|0.0 / kept");
+  Expect("variation-selector", header + "測\U000E0100試\tㄘㄜˋ,ㄕˋ\t-3.0\t0.0\n",
+         "ok / 測󠄀試|2|-3.0|0.0 / kept");
+  Expect("variation-selector-read", header + "測\U000E0100試\tㄘㄜˋ,ㄅ,ㄕˋ\t-3.0\t0.0\n",
+         "ok / 測󠄀試|3|-3.0|0.0 / kept");
+  Expect("bom", "\xEF\xBB\xBF" + header + one,
+         "ok / 測試|2|-3.0|0.5 / kept");
+  Expect("lowercase-header", "mjsr version 1.0.0\n" + one,
+         "ok / 測試|2|-3.0|0.5 / kept");
+  Expect("no-header", "nothing\n" + one,
+         "false /  / kept");
+  Expect("empty", "",
+         "false /  / kept");
+  Expect("invalid-utf8-line", header + "\xB4\xFA\xB8\xD5\tㄘㄜˋ,ㄕˋ\t-3.0\t0.0\n" + one,
+         "ok / 測試|2|-3.0|0.5 / kept");
+  Expect("invalid-utf8-only", header + "\xB4\xFA\xB8\xD5\t\xB4\xFA\n",
+         "false /  / kept");
+  Expect("no-final-newline", header + one.substr(0, one.size() - 1),
+         "ok / 測試|2|-3.0|0.5 / kept");
+  Expect("block", header + one + Block(kBigramBlock),
+         "ok / 測試|2|-3.0|0.5 / imported");
+  Expect("block-crlf", Replace(header + one + Block(kBigramBlock), "\n", "\r\n"),
+         "ok / 測試|2|-3.0|0.5 / imported");
+  Expect("block-bad-schema", header + one + Block("CREATE TABLE user_bigram_cache (qstring);INSERT INTO user_bigram_cache VALUES ('x')"),
+         "ok, learning lost / 測試|2|-3.0|0.5 / kept");
+  Expect("block-garbage", header + one + "<database>\nzz00\n</database>\n",
+         "ok / 測試|2|-3.0|0.5 / kept");
+  Expect("block-odd-digit", header + one + Replace(Block(kBigramBlock), "\n</database>", "0\n</database>"),
+         "ok / 測試|2|-3.0|0.5 / imported");
+  const string block = Block(kBigramBlock);
+  const string half = block.substr(0, block.size() / 2);
+  Expect("block-truncated", header + one + half,
+         "ok, learning lost / 測試|2|-3.0|0.5 / kept");
+  Expect("block-missing-half", header + one + half + "\n</database>\n",
+         "ok, learning lost / 測試|2|-3.0|0.5 / kept");
+  Expect("block-missing-line", header + one + block.substr(0, 71) + block.substr(132),
+         "ok, learning lost / 測試|2|-3.0|0.5 / kept");
+  ExpectPath("missing", g_root + "/absent",
+         "false /  / kept");
+  ExpectPath("directory", g_root,
+         "false /  / kept");
 }
-
-#include "TestUserPhraseArchiveParityCases.inc"
 
 // ----------------------------------------------------------------- exports
 
@@ -273,6 +343,22 @@ static const char kLearningRows[] =
     "FROM user_context_override_cache UNION ALL SELECT 's', qstring, "
     "selection_count, last_used FROM user_learning_stats)";
 
+static const char kExpectedExport[] =
+    "MJSR version 1.0.0\n"
+    "測試\tㄘㄜˋ,ㄕˋ\t-3.0\t0.5\n"
+    "側室\tㄘㄜˋ,ㄕˋ\t-1.0\t0.0\n"
+    "無音\t\t-3.0\t0.0\n"
+    "#測試\tㄅ,ㄘㄜˋ,ㄕˋ\t-1.5\t0.0\n"
+    "測 試\tㄅ,ㄘㄜˋ,ㄕˋ\t-1.5\t0.0\n"
+    "測　試\tㄅ,ㄘㄜˋ,ㄕˋ\t-1.5\t0.0\n"
+    "測󠄀試\tㄘㄜˋ,ㄕˋ\t-1.5\t0.0\n"
+    "\n"
+    "# What follows is the \"Automatic Learning\" database, do not remove this\n";
+
+// Whatever wrote the file; 無音 has no reading to import it by.
+static const char kExpectedCrossImport[] =
+    "測試;側室;#測試;測 試;測　試;測\U000E0100試";
+
 static void TestExports() {
   string files[kImplementationCount];
   for (int i = 0; i < kImplementationCount; ++i) {
@@ -282,7 +368,7 @@ static void TestExports() {
     CHECK(subject.exportTo(files[i]));
     const string text = ReadBytes(files[i]);
     const string phrases = text.substr(0, text.find("<database>"));
-    if (phrases != kExpectedExport[i]) {
+    if (phrases != kExpectedExport) {
       std::cerr << "FAIL export [" << kNames[i] << "]\n" << phrases;
       failures++;
     }
@@ -296,7 +382,7 @@ static void TestExports() {
       CHECK(subject.import(files[from]) == "ok");
       const string phrases = Rows(
           subject.db(), "SELECT current FROM user_unigrams ORDER BY rowid");
-      if (phrases != kExpectedCrossImport[to]) {
+      if (phrases != kExpectedCrossImport) {
         std::cerr << "FAIL " << kNames[from] << " -> " << kNames[to] << ": "
                   << phrases << std::endl;
         failures++;
@@ -338,7 +424,7 @@ static void TestExportOfDamagedRow() {
       const string outcome =
           subject.import(path) + " / " +
           Rows(subject.db(), "SELECT current FROM user_unigrams");
-      if (outcome != kExpectedDamagedRow[from][to]) {
+      if (outcome != "ok / 測試") {
         std::cerr << "FAIL damaged row " << kNames[from] << " -> "
                   << kNames[to] << ": " << outcome << std::endl;
         failures++;
@@ -359,13 +445,14 @@ static void TestImportIntoLockedDatabase() {
     const string outcome =
         result + " / " +
         Rows(subject.db(), "SELECT current FROM user_unigrams");
-    if (outcome != kExpectedLocked[i]) {
+    if (outcome != "false / ") {
       std::cerr << "FAIL locked [" << kNames[i] << "]: " << outcome
                 << std::endl;
       failures++;
     }
     // Nothing may be left open that would fail the next attempt.
-    CHECK((subject.import(path) == "ok") == kUsableAfterLock[i]);
+    CHECK(subject.import(path) == "ok");
+    CHECK(Rows(subject.db(), "SELECT current FROM user_unigrams") == "測試");
   }
 }
 

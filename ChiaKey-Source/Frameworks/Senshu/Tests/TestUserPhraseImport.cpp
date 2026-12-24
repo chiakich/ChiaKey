@@ -11,6 +11,7 @@
 //
 // The source file is included rather than linked so the test can drive
 // Import() directly.
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cassert>
@@ -574,6 +575,27 @@ static void TestExportImportRoundTrip() {
   delete target;
 }
 
+// Exporting over an earlier backup replaces the file, not a link to it.
+static void TestExportThroughSymlink() {
+  const string target = TempPath("linked-target.txt");
+  const string link = TempPath("linked.txt");
+  ofstream(target.c_str()) << "earlier backup";
+  CHECK(symlink(target.c_str(), link.c_str()) == 0);
+
+  OVSQLiteConnection* db = OpenUserDB(TempPath("linked.db"));
+  CHECK(db != 0);
+  if (!db) return;
+  CHECK(BPMFUserPhraseHelper::Export(db, link));
+  delete db;
+
+  struct stat info;
+  CHECK(lstat(link.c_str(), &info) == 0 && S_ISLNK(info.st_mode));
+  string header;
+  ifstream stream(target.c_str());
+  getline(stream, header);
+  CHECK(header == "MJSR version 1.0.0");
+}
+
 // Grown with truncate(), so the size is real without writing the bytes.
 static void TestOversizedFileIsRefused() {
   string path = WriteExportFile("oversized-export.txt",
@@ -690,6 +712,7 @@ int main(int argc, char** argv) {
   TestDuplicateKeysDoNotEmptyCaches();
   TestFailedRestoreRollsBackAndReportsFailure();
   TestExportImportRoundTrip();
+  TestExportThroughSymlink();
   TestOversizedFileIsRefused();
   TestOversizedLearningBlockIsSkipped();
   TestCreatesMissingTableWithItsUniqueKey();
