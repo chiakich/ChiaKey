@@ -241,10 +241,10 @@ static NSString *SelectionKeysByLayoutTitle(void) {
       [selectionKeys isEqualToString:[_phoneticDictionary
                                          valueForKey:@"CandidateSelectionKeys"]])
     return;
+  if ([selectionKeys length] > 8)
+    selectionKeys = [selectionKeys substringToIndex:8];
   if (![self validateSelectionKeys:selectionKeys])
     selectionKeys = SelectionKeysByLayoutTitle();
-  else if ([selectionKeys length] > 8)
-    selectionKeys = [selectionKeys substringToIndex:8];
 
   [_selectionKeyComboBox setStringValue:selectionKeys];
   [self writePreference:sender];

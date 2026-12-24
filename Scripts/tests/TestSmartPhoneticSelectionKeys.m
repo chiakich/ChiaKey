@@ -85,6 +85,7 @@ int main(int argc, char **argv) {
       @"依鍵盤配置1234" : @"",
       @"asdfjkl;" : @"asdfjkl;",
       @"1234567890" : @"12345678",
+      @"12345678901" : @"12345678",
     };
     for (NSString *typed in saves) {
       NSString *expected = saves[typed];
