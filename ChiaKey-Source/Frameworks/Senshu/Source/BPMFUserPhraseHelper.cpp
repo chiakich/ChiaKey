@@ -6,13 +6,18 @@ file for terms.
 
 #include "BPMFUserPhraseHelper.h"
 
-#include <cstring>
+#include <cstdio>
+#include <cstdlib>
 
-#include "ExportCipher.h"
-#include "LearningCacheTables.h"
+#ifdef WIN32
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
+
 #include "Mandarin.h"
-#include "Minotaur.h"
 #include "StringVectorHelper.h"
+#include "UserPhraseArchive.h"
 
 //#ifdef OVIMSMARTMANDARIN_USE_SQLITE_CRYPTO
 // using namespace std;
@@ -26,70 +31,49 @@ using namespace Formosa::Mandarin;
 
 namespace {
 
-// As in the phrase editor's importer: the file is read whole and copied
-// several times over. Overridable for the tests.
-#ifndef SENSHU_MAX_IMPORT_FILE_SIZE
-#define SENSHU_MAX_IMPORT_FILE_SIZE (256ULL * 1024 * 1024)
-#endif
-#ifndef SENSHU_MAX_LEARNING_BLOB_SIZE
-#define SENSHU_MAX_LEARNING_BLOB_SIZE (96UL * 1024 * 1024)
-#endif
-
-const unsigned long long kMaxImportFileSize = SENSHU_MAX_IMPORT_FILE_SIZE;
-const size_t kMaxLearningBlobSize = SENSHU_MAX_LEARNING_BLOB_SIZE;
-
-bool TableExists(OVSQLiteConnection* db, const char* schema,
-                 const char* table) {
-  OVSQLiteStatementRef statement = db->prepare(
-      "SELECT COUNT(*) FROM %s.sqlite_master WHERE type = 'table' AND "
-      "name = %Q",
-      schema, table);
-  if (!statement) return false;
-
-  bool exists = false;
-  while (statement->step() == SQLITE_ROW) exists = statement->intOfColumn(0) > 0;
-  return exists;
+string QstringFromReading(const string& reading) {
+  return BPMFUserPhraseHelper::QString(reading).first;
 }
 
-// All or nothing: a failure part way through used to leave the caches emptied
-// while the import still reported success.
-bool RestoreLearningCaches(OVSQLiteConnection* db, const string& exportPath) {
-  if (db->execute("ATTACH DATABASE %Q AS export", exportPath.c_str()) !=
-      SQLITE_OK)
-    return false;
+string ReadingFromQstring(const string& qstring) {
+  return BPMFUserPhraseHelper::BPMFString(qstring);
+}
 
-  bool ok = db->execute("BEGIN") == SQLITE_OK;
+const UserPhraseArchive::ReadingCodec kReadingCodec = {QstringFromReading,
+                                                       ReadingFromQstring};
 
-  for (size_t i = 0; ok && i < kLearningCacheTableCount; ++i) {
-    const LearningCacheTable& table = kLearningCacheTables[i];
-
-    // An older file has nothing for the newer stores; keep what is here.
-    if (!TableExists(db, "export", table.name)) continue;
-
-    if (!TableExists(db, "main", table.name)) {
-      if (db->execute("CREATE TABLE %s (%s)", table.name, table.columns) !=
-          SQLITE_OK) {
-        ok = false;
-        continue;
-      }
-      // Just created, so no duplicates for the unique key to trip over.
-      db->execute("%s", table.uniqueIndex);
-    }
-
-    // OR REPLACE: an older or hand-made export may hold duplicates, which
-    // used to abort the restore after the DELETE had already run.
-    if (db->execute("DELETE FROM %s", table.name) != SQLITE_OK ||
-        db->execute("INSERT OR REPLACE INTO %s (%s) SELECT %s FROM export.%s",
-                    table.name, table.columns, table.columns,
-                    table.name) != SQLITE_OK) {
-      ok = false;
-    }
+// Through a temporary file, so a failed export leaves an earlier backup alone.
+bool WriteExport(const string& filename, const string& contents) {
+  string target = filename;
+  bool replace = true;
+#ifndef WIN32
+  struct stat info;
+  if (stat(filename.c_str(), &info) == 0) {
+    // A pipe or /dev/stdout cannot be swapped out.
+    replace = S_ISREG(info.st_mode);
+    // Replace what a symlink points at, not the link.
+    char* resolved = replace ? realpath(filename.c_str(), NULL) : NULL;
+    if (resolved) target = resolved;
+    free(resolved);
   }
+#endif
 
-  if (ok) ok = db->execute("COMMIT") == SQLITE_OK;
-  if (!ok) db->execute("ROLLBACK");
+  const string written = replace ? target + ".tmp" : target;
+  FILE* f = OVFileHelper::OpenStream(written, "wb");
+  if (!f) return false;
+  bool ok = fwrite(contents.data(), 1, contents.size(), f) == contents.size();
+  if (fclose(f) != 0) ok = false;
+  if (!replace) return ok;
 
-  db->execute("DETACH DATABASE export");
+#ifdef WIN32
+  if (ok)
+    ok = MoveFileExW(OVUTF16::FromUTF8(written).c_str(),
+                     OVUTF16::FromUTF8(target).c_str(),
+                     MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+  if (ok) ok = rename(written.c_str(), target.c_str()) == 0;
+#endif
+  if (!ok) OVPathHelper::RemoveEverythingAtPath(written);
   return ok;
 }
 
@@ -130,223 +114,33 @@ const string BPMFUserPhraseHelper::BPMFString(const string& absString) {
 bool BPMFUserPhraseHelper::Import(OVSQLiteConnection* db,
                                   const string& filename) {
   if (!db) return false;
+  // The archive works on the raw handle, which cannot end a read batch.
+  db->endReadBatch();
 
-  ifstream ifs;
-  OVFileHelper::OpenIFStream(ifs, filename, ios_base::in);
-  if (!ifs.is_open()) return false;
+  UserPhraseArchive::ImportOptions options;
+  options.codec = kReadingCodec;
+  options.temporaryPath = OVDirectoryHelper::GenerateTempFilename();
+  // What every V2 lexicon stores, and no other kind is loaded any more.
+  options.userPhrasePrior = [] { return kFallbackUserPhrasePrior; };
 
-  // Bounded before anything is read.
-  ifs.seekg(0, ios_base::end);
-  streamoff fileSize = ifs.tellg();
-  ifs.seekg(0, ios_base::beg);
-  if (fileSize < 0 || (unsigned long long)fileSize > kMaxImportFileSize) {
-    cerr << "Refusing to import " << filename << ": " << fileSize
-         << " bytes exceeds the " << kMaxImportFileSize << " byte limit"
-         << endl;
-    return false;
-  }
-
-  string line;
-  getline(ifs, line);
-
-  // currently accepts only one format
-  if (!OVWildcard::Match(line, "*MJSR version 1.0.0*")) {
-    return false;
-  }
-
-  OVSQLiteStatementRef insert =
-      db->prepare("INSERT INTO user_unigrams VALUES(?, ?, ?, ?)");
-  OVSQLiteStatementRef select = db->prepare(
-      "SELECT * FROM user_unigrams where qstring = ? and current = ?");
-
-  if (db->execute("BEGIN") != SQLITE_OK) {
-    return false;
-  }
-
-  OVWildcard comment("# *");
-  OVWildcard dbBegin("*<database>*");
-  OVWildcard dbEnd("*</database>*");
-  while (!ifs.eof()) {
-    getline(ifs, line);
-
-    if (comment.match(line)) {
-      continue;
-    }
-
-    // cerr << dbBegin.match(line) << ", " << line << endl;
-    if (dbBegin.match(line)) {
-      break;
-    }
-
-    vector<string> entry = OVStringHelper::SplitBySpacesOrTabs(line);
-    if (entry.size() < 4) continue;
-
-    pair<string, size_t> qstring = QString(entry[1]);
-    vector<string> currentBlocks =
-        OVUTF8Helper::SplitStringByCodePoint(entry[0]);
-
-    if (!qstring.first.size() || !qstring.second ||
-        qstring.second != currentBlocks.size())
-      continue;
-
-    bool found = false;
-    select->reset();
-    select->bindTextToColumn(qstring.first, 1);
-    select->bindTextToColumn(entry[0], 2);
-
-    while (select->step() == SQLITE_ROW) found = true;
-
-    if (found) continue;
-
-    insert->reset();
-    insert->bindTextToColumn(qstring.first, 1);
-    insert->bindTextToColumn(entry[0], 2);
-    insert->bindTextToColumn(entry[2], 3);
-    insert->bindTextToColumn(entry[3], 4);
-
-    // silently ignores error
-    insert->step();
-  }
-
-  if (db->execute("COMMIT") != SQLITE_OK) {
-    return false;
-  }
-
-  string dbHex;
-  bool blobTooLarge = false;
-  while (!ifs.eof()) {
-    getline(ifs, line);
-    // cerr << "hex: " << line << endl;
-
-    if (dbEnd.match(line)) {
-      break;
-    }
-
-    if (blobTooLarge) continue;
-
-    // Before appending, so one huge line is never held whole either.
-    if ((dbHex.size() + line.size()) / 2 > kMaxLearningBlobSize) {
-      cerr << "Learning database in " << filename << " exceeds the "
-           << kMaxLearningBlobSize << " byte limit; skipping it" << endl;
-      blobTooLarge = true;
-      dbHex.clear();
-      continue;
-    }
-
-    dbHex += line;
-  }
-
-  // Refusing a block for size is reported; a block we *cannot* read is not.
-  bool cacheRestored = !blobTooLarge;
-
-  pair<char*, size_t> binData = Minotaur::Minos::BinaryFromHexString(dbHex);
-  if (binData.first) {
-    string cacheData(binData.first, binData.second);
-    free(binData.first);
-
-    // A block we cannot read (truncated, or encrypted with a key that is not
-    // ours) costs the caller its learning cache, not the phrases it just
-    // imported above.
-    if (DecryptExportDatabase(cacheData)) {
-      cacheRestored = false;
-
-      string cacheImportTempFile = OVDirectoryHelper::GenerateTempFilename();
-      FILE* f = OVFileHelper::OpenStream(cacheImportTempFile, "wb");
-      if (f) {
-        fwrite(cacheData.data(), 1, cacheData.size(), f);
-        fclose(f);
-
-        cacheRestored = RestoreLearningCaches(db, cacheImportTempFile);
-        OVPathHelper::RemoveEverythingAtPath(cacheImportTempFile);
-      }
-    }
-  }
-
-  ifs.close();
-
+  const UserPhraseArchive::ImportResult result =
+      UserPhraseArchive::ImportFile(db->connection(), filename, options);
+  if (!result.error.empty())
+    cerr << "Importing " << filename << ": " << result.error << endl;
   // The phrases are committed either way; this reports the learning data.
-  return cacheRestored;
+  return result.imported && result.learningRestored;
 }
 
 bool BPMFUserPhraseHelper::Export(OVSQLiteConnection* db,
                                   const string& filename) {
   if (!db) return false;
+  db->endReadBatch();
 
-  ofstream ofs;
-  OVFileHelper::OpenOFStream(ofs, filename, ios_base::out);
-  if (!ofs.is_open()) return false;
-
-  ofs << "MJSR version 1.0.0" << endl;
-
-  OVSQLiteStatementRef select = db->prepare("SELECT * FROM user_unigrams");
-  if (!select) return false;
-  while (select->step() == SQLITE_ROW) {
-    // A legacy import can leave NULL columns behind, and textOfColumn() hands
-    // back SQLite's raw NULL pointer for those.
-    const char* qstringText = select->textOfColumn(0);
-    const char* currentText = select->textOfColumn(1);
-    const char* probabilityText = select->textOfColumn(2);
-    const char* backoffText = select->textOfColumn(3);
-    if (!qstringText || !currentText) continue;
-
-    string qstring = qstringText;
-    string current = currentText;
-    string probability = probabilityText ? probabilityText : "-1.0";
-    string backoff = backoffText ? backoffText : "0.0";
-
-    if (OVWildcard::Match(qstring, "*punctuation*") ||
-        OVWildcard::Match(qstring, "*passthru*"))
-      continue;
-
-    ofs << current << "\t" << BPMFString(qstring) << "\t" << probability << "\t"
-        << backoff << endl;
-  }
-
-  string cacheExportTempFile = OVDirectoryHelper::GenerateTempFilename();
-
-  // No KEY: macOS's libsqlite3 has a codec, so passing one really encrypted
-  // the file, and neither importer can read that back.
-  db->execute("ATTACH DATABASE %Q AS export", cacheExportTempFile.c_str());
-  for (size_t i = 0; i < kLearningCacheTableCount; ++i) {
-    const LearningCacheTable& table = kLearningCacheTables[i];
-
-    db->execute("CREATE TABLE export.%s (%s)", table.name, table.columns);
-
-    // A database predating the table exports it empty, which is what it holds.
-    if (!TableExists(db, "main", table.name)) continue;
-
-    db->execute("INSERT INTO export.%s (%s) SELECT %s FROM %s", table.name,
-                table.columns, table.columns, table.name);
-  }
-  db->execute("DETACH DATABASE export");
-
-  pair<char*, size_t> data = OVFileHelper::SlurpFile(cacheExportTempFile);
-
-  if (data.first) {
-    ofs << endl;
-    ofs << "# What follows is the \"Automatic Learning\" database, do not "
-           "remove this"
-        << endl;
-    ofs << "<database>";
-    ofs << hex;
-
-    for (size_t i = 0; i < data.second; i++) {
-      if (!(i % 30)) {
-        ofs << endl;
-      }
-      ofs.width(2);
-      ofs.fill('0');
-      unsigned char c = data.first[i];
-      ofs << (unsigned int)c;
-    }
-
-    ofs << endl << "</database>" << endl;
-  }
-
-  ofs.close();
-  OVPathHelper::RemoveEverythingAtPath(cacheExportTempFile);
-
-  return true;
+  string contents;
+  return UserPhraseArchive::Export(db->connection(), kReadingCodec,
+                                   OVDirectoryHelper::GenerateTempFilename(),
+                                   &contents) &&
+         WriteExport(filename, contents);
 }
 
 OVSQLiteConnection* BPMFUserPhraseHelper::OpenUserPhraseDB(
