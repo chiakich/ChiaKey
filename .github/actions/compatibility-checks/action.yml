@@ -30,6 +30,9 @@ runs:
     - name: Check secure input watch policy
       shell: bash
       run: Scripts/test-secure-input-watch.sh
+    - name: Check Smart Mandarin selection key settings
+      shell: bash
+      run: Scripts/test-smart-phonetic-selection-keys.sh
     - name: Check new and legacy lexicon metadata and button layout
       shell: bash
       run: Scripts/test-symbol-metadata.sh

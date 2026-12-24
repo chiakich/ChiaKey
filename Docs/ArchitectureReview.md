@@ -145,11 +145,11 @@ C++ 的三處可共用一份鍵名與預設值。C# 與 Objective-C 用測試比
 
 **2026-12-24 已處理**：鍵名與預設值放在 `OVIMSmartMandarinSettings.h`，module、`ChiaKeyCore`（含 C API）與 TSF 共用。
 `Scripts/tests/test_smart_mandarin_settings.py` 比對 C# 與 Objective-C，已登記在 `ChiaKeyCore` 的 CTest，PR 會執行。
-鍵名各處一致，預設值有兩處不同，維持原狀：
+鍵名各處一致，預設值有兩處不同：
 
-- macOS 偏好設定的 `CandidateSelectionKeys` 預設為 `12345678`，其他地方是空字串，由 module 依鍵盤配置決定
-  （許氏為 `asdfzxcv`，倚天 26 鍵為 `asdfjkl;`）。因此開過偏好設定後，這兩種配置的選字鍵會變成數字。
-- Windows 上 module 建構子的 `ShowCandidateListWithSpace`、`ClearComposingTextWithEsc` 初始值與其他地方相反。
+- macOS 偏好設定的 `CandidateSelectionKeys` 原本預設為 `12345678`，開過偏好設定後，許氏與倚天 26 鍵的選字鍵會變成數字。
+  已依使用者決定改為空字串，由 module 依鍵盤配置決定（許氏為 `asdfzxcv`，倚天 26 鍵為 `asdfjkl;`）。已存下的設定不轉換。
+- 維持原狀：Windows 上 module 建構子的 `ShowCandidateListWithSpace`、`ClearComposingTextWithEsc` 初始值與其他地方相反。
   `ChiaKeyCore` 在載入 module 前就會寫入這兩個鍵，所以不影響使用者。
 
 ### 9. 符號表合併邏輯重複（價值低、風險低）
