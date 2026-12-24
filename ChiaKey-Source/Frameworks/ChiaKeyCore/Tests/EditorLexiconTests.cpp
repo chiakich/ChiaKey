@@ -22,7 +22,7 @@
 
 #include "ChiaKeyCore/EditorLexicon.h"
 #include "LexiconPackageFixture.h"
-#include "MJSRUserPhrasePrior.h"
+#include "UserPhrasePrior.h"
 
 namespace fs = std::filesystem;
 using ChiaKey::EditorLexicon;
@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
     CHECK(lexicon && lexicon->isPackage() && lexicon->path() == packaged);
     CHECK(lexicon && TextOf(lexicon->connection(), "a") == "v2");
     // what every writer stores while a package is in use
-    CHECK(lexicon && Manjusri::UserPhrasePriorProbability(
+    CHECK(lexicon && Senshu::UserPhrasePriorProbability(
                          lexicon->connection(), "unigrams") == -1.0);
     CHECK(lexicon && sqlite3_exec(lexicon->connection(),
                                   "DELETE FROM unigrams", 0, 0, 0) != SQLITE_OK);

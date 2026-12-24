@@ -40,12 +40,12 @@
 #endif
 
 #include "Mandarin.h"
-#include "Manjusri.h"
+#include "Senshu.h"
 
 namespace OpenVanilla {
 using namespace std;
 using namespace Formosa::Mandarin;
-using namespace Manjusri;
+using namespace Senshu;
 
 class OVAFHomophone;
 

@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE_DIR="$ROOT_DIR/ChiaKey-Source"
 HEADER_SHIMS="$SOURCE_DIR/Frameworks/HeaderShims"
-TESTS_DIR="$SOURCE_DIR/Frameworks/Manjusri/Tests"
+TESTS_DIR="$SOURCE_DIR/Frameworks/Senshu/Tests"
 TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/chiakey-learning-store.XXXXXX")"
 
 trap 'rm -rf "$TMP_BASE"' EXIT
@@ -23,10 +23,10 @@ build_and_run() {
     -I"$SOURCE_DIR/Frameworks/OpenVanilla/Headers" \
     -I"$SOURCE_DIR/Frameworks/PlainVanilla/Headers" \
     -I"$SOURCE_DIR/Frameworks/Formosa/Headers" \
-    -I"$SOURCE_DIR/Frameworks/Manjusri/Headers" \
+    -I"$SOURCE_DIR/Frameworks/Senshu/Headers" \
     -I"$SOURCE_DIR/ModulePackages/OVIMMandarin" \
     "$TESTS_DIR/$name.cpp" \
-    "$SOURCE_DIR/Frameworks/Manjusri/Source/Node.cpp" \
+    "$SOURCE_DIR/Frameworks/Senshu/Source/Node.cpp" \
     "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp" \
     -lsqlite3 \
     -o "$bin"
@@ -36,7 +36,7 @@ build_and_run() {
 
 build_and_run TestLearningStore
 build_and_run TestLearnedPickSurvivesWalk
-# Drives ManjusriComposer, hence the OVIMMandarin include and Mandarin.cpp above.
+# Drives SenshuComposer, hence the OVIMMandarin include and Mandarin.cpp above.
 build_and_run TestLearningReversal
 build_and_run TestRevisedWordCorrectionSticks
 build_and_run TestPhraseCompletion

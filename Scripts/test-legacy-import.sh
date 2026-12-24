@@ -18,7 +18,7 @@ clang++ \
   -I"$EDITOR_DIR" \
   -I"$SOURCE_DIR/Loaders/OSX-IMK" \
   -I"$SOURCE_DIR/Frameworks/Formosa/Headers" \
-  -I"$SOURCE_DIR/Frameworks/Manjusri/Headers" \
+  -I"$SOURCE_DIR/Frameworks/Senshu/Headers" \
   -I"$SOURCE_DIR/Frameworks/ChiaKeyCore/Source" \
   -I"$SOURCE_DIR/Frameworks/ChiaKeyCore/Tests" \
   "$TESTS_DIR/TestLegacyImport.mm" \

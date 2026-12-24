@@ -79,7 +79,7 @@ add_library(chiakey_core STATIC
     "${CHIAKEY_SOURCE}/Frameworks/OpenVanilla/Source/OVFrameworkInfo.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/PlainVanilla/Source/PVPropertyListExpat.cpp"
     "${CHIAKEY_SOURCE}/Frameworks/Formosa/Source/Mandarin.cpp"
-    "${CHIAKEY_SOURCE}/Frameworks/Manjusri/Source/Node.cpp"
+    "${CHIAKEY_SOURCE}/Frameworks/Senshu/Source/Node.cpp"
     "${CHIAKEY_SOURCE}/ModulePackages/OVIMMandarin/OVIMSmartMandarin.cpp"
     "${CHIAKEY_SOURCE}/ModulePackages/OVIMMandarin/OVIMTraditionalMandarin.cpp"
     "${CHIAKEY_SOURCE}/ModulePackages/OVIMMandarin/OVAFAssociatedPhrase.cpp"
@@ -92,7 +92,7 @@ target_include_directories(chiakey_core PUBLIC
     "${CHIAKEY_SOURCE}/Frameworks/OpenVanilla/Headers"
     "${CHIAKEY_SOURCE}/Frameworks/PlainVanilla/Headers"
     "${CHIAKEY_SOURCE}/Frameworks/Formosa/Headers"
-    "${CHIAKEY_SOURCE}/Frameworks/Manjusri/Headers"
+    "${CHIAKEY_SOURCE}/Frameworks/Senshu/Headers"
     "${CHIAKEY_SOURCE}/ModulePackages/OVIMMandarin"
     "${CHIAKEY_SOURCE}/ModulePackages/OVIMGeneric"
 )

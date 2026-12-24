@@ -42,7 +42,7 @@ ChiaKey-Source/
 Platform host
   -> ChiaKeyCore / OpenVanilla loader boundary
   -> OVIMMandarin module
-  -> Formosa + Manjusri + SQLite lexicon
+  -> Formosa + Senshu + SQLite lexicon
 ```
 
 ### `Frameworks/ChiaKeyCore`
@@ -64,7 +64,7 @@ build 檔請以它為準。plist 走 `PVPropertyListExpat.cpp`，需要 expat。
 
 `Frameworks/HeaderShims/` 提供 framework-style include symlink，讓
 `ChiaKeyCore` 與 iOS syntax checks 可以解析 `<OpenVanilla/...>`、
-`<PlainVanilla/...>`、`<Formosa/...>`、`<Manjusri/...>` 與
+`<PlainVanilla/...>`、`<Formosa/...>`、`<Senshu/...>` 與
 `<ChiaKeyCore/...>`。
 
 可以放在這裡：

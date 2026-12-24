@@ -26,7 +26,7 @@ macOS 詞彙編輯器（`PEUserPhraseStore.mm`）與 Windows 核心（`UserPhras
 
 `addUserUnigram` 改寫入詞庫真實詞（`probability < 0`）的第 99 百分位機率，啟動後第一次加詞時計算一次並快取；詞庫沒有真實詞時退回 −1.0。p99 是唯一在三組資料上總正確率都高於現行的權重，而且保住約 97% 的預期首選；p90 以下流失首選的速度快過減少連帶傷害。
 
-三處寫入共用 `Frameworks/Manjusri/Headers/MJSRUserPhrasePrior.h`：輸入法內加詞、macOS 詞彙編輯器與 Windows 核心（`UserPhraseStore.cpp`）都寫入同一個 p99。編輯器讀自己打開的主詞庫 `unigrams`；輸入法掛上 `supplement` 詞庫時讀的是 `supplement.unigrams`，兩者可能略有差距。
+三處寫入共用 `Frameworks/Senshu/Headers/UserPhrasePrior.h`：輸入法內加詞、macOS 詞彙編輯器與 Windows 核心（`UserPhraseStore.cpp`）都寫入同一個 p99。編輯器讀自己打開的主詞庫 `unigrams`；輸入法掛上 `supplement` 詞庫時讀的是 `supplement.unigrams`，兩者可能略有差距。
 
 ## 舊權重遷移
 

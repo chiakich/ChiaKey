@@ -13,7 +13,7 @@
 
 #include "BigramStoreWriter.h"
 #include "LexiconPackageInternal.h"
-#include "MJSRBigramStoreFromLexicon.h"
+#include "BigramStoreFromLexicon.h"
 
 namespace LexiconPackageFixture {
 
@@ -72,7 +72,7 @@ inline std::string MakeFromV1(const std::string& sourceLexicon,
   const std::string store = directory + "/bigrams.ckb";
   if (!WriteAll(lexicon, ReadAll(sourceLexicon))) return std::string();
 
-  std::string pairing(Manjusri::BigramStore::c_pairingIDSize, '\0');
+  std::string pairing(Senshu::BigramStore::c_pairingIDSize, '\0');
   std::random_device random;
   for (char& c : pairing) c = (char)(random() & 0xff);
   const std::string pairingHex = ChiaKey::LexiconV2::ToHex(pairing);
@@ -82,9 +82,9 @@ inline std::string MakeFromV1(const std::string& sourceLexicon,
     sqlite3_close(db);
     return std::string();
   }
-  Manjusri::BigramStoreWriter writer(-12, 0);
+  Senshu::BigramStoreWriter writer(-12, 0);
   std::string error;
-  bool made = Manjusri::AddBigramsFromLexicon(db, writer, nullptr) &&
+  bool made = Senshu::AddBigramsFromLexicon(db, writer, nullptr) &&
               writer.write(store, pairing, &error);
   const std::string sql =
       "DROP TABLE IF EXISTS bigrams;"
@@ -162,7 +162,7 @@ inline std::string Install(const std::string& root,
     return std::string();
   }
 
-  Manjusri::BigramStoreWriter writer;
+  Senshu::BigramStoreWriter writer;
   writer.addEntry("!", "");
   writer.addEntry("a", "x");
   if (!writer.addRow("!", "", "a", "x", -1.5) ||

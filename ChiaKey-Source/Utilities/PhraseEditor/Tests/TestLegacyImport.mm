@@ -18,7 +18,7 @@
 #include <string>
 
 #include "LexiconPackageFixture.h"
-#import "MJSRExportCipher.h"
+#import "ExportCipher.h"
 #import "Mandarin.h"
 #import "PEUserPhraseStore.h"
 
@@ -171,11 +171,11 @@ static string BuildCacheDatabase() {
 // Same AES-128-CTR walk DecryptExportDatabase undoes; CTR is symmetric.
 static string EncryptCacheDatabase(const string &plain) {
   unsigned char key[16];
-  const char *phrase = MANJUSRI_EXPORT_KEY;
+  const char *phrase = SENSHU_EXPORT_KEY;
   size_t phraseSize = strlen(phrase);
   for (size_t i = 0; i < sizeof(key); ++i)
     key[i] = (unsigned char)phrase[i % phraseSize];
-  Manjusri::AES128Encryptor cipher(key);
+  Senshu::AES128Encryptor cipher(key);
 
   string result(plain);
   for (size_t offset = 0; offset < result.size(); offset += kPageSize) {

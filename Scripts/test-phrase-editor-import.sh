@@ -20,7 +20,7 @@ build() {
     -I"$SOURCE_DIR/Frameworks/OpenVanilla/Headers" \
     -I"$SOURCE_DIR/Frameworks/PlainVanilla/Headers" \
     -I"$SOURCE_DIR/Frameworks/Formosa/Headers" \
-    -I"$SOURCE_DIR/Frameworks/Manjusri/Headers" \
+    -I"$SOURCE_DIR/Frameworks/Senshu/Headers" \
     -I"$SOURCE_DIR/Loaders/OSX-IMK" \
     -I"$SOURCE_DIR/Utilities/PhraseEditor/OSX" \
     "$@" \

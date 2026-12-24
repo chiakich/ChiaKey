@@ -352,7 +352,7 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:chiakey_reload_backend_2>")
     set_tests_properties(chiakey_windows_reload_forwarded PROPERTIES TIMEOUT 60)
     add_executable(chiakey_phrase_completion_test
-        "${CHIAKEY_SOURCE}/Frameworks/Manjusri/Tests/TestPhraseCompletion.cpp")
+        "${CHIAKEY_SOURCE}/Frameworks/Senshu/Tests/TestPhraseCompletion.cpp")
     target_include_directories(chiakey_phrase_completion_test PRIVATE
         "${CHIAKEY_SOURCE}/ModulePackages/OVIMMandarin")
     target_link_libraries(chiakey_phrase_completion_test PRIVATE chiakey_core)

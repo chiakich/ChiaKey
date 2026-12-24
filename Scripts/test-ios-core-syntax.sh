@@ -42,7 +42,7 @@ CORE_SOURCES=(
   "$SOURCE_DIR/Frameworks/OpenVanilla/Source/OVFrameworkInfo.cpp"
   "$SOURCE_DIR/Frameworks/PlainVanilla/Source/PVPropertyListExpat.cpp"
   "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp"
-  "$SOURCE_DIR/Frameworks/Manjusri/Source/Node.cpp"
+  "$SOURCE_DIR/Frameworks/Senshu/Source/Node.cpp"
   "$SOURCE_DIR/ModulePackages/OVIMMandarin/OVIMSmartMandarin.cpp"
   "$SOURCE_DIR/ModulePackages/OVIMMandarin/OVIMTraditionalMandarin.cpp"
   "$SOURCE_DIR/ModulePackages/OVIMMandarin/OVAFAssociatedPhrase.cpp"
@@ -60,7 +60,7 @@ xcrun --sdk iphoneos clang++ \
   -I"$SOURCE_DIR/Frameworks/OpenVanilla/Headers" \
   -I"$SOURCE_DIR/Frameworks/PlainVanilla/Headers" \
   -I"$SOURCE_DIR/Frameworks/Formosa/Headers" \
-  -I"$SOURCE_DIR/Frameworks/Manjusri/Headers" \
+  -I"$SOURCE_DIR/Frameworks/Senshu/Headers" \
   -I"$SOURCE_DIR/Frameworks/ChiaKeyCore/Headers" \
   -I"$SOURCE_DIR/ModulePackages/OVIMMandarin" \
   -I"$SOURCE_DIR/ModulePackages/OVIMGeneric" \

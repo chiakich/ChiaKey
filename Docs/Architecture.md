@@ -17,7 +17,7 @@ ChiaKey.app
   -> OpenVanilla loader bridge
   -> OpenVanilla / PlainVanilla modules
   -> OVIMMandarin
-  -> Manjusri language model
+  -> Senshu language model
   -> versioned ChiaKeySource.db
 ```
 

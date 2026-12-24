@@ -169,7 +169,7 @@ build 檔也必須照做，否則會靜默走進 POSIX 分支。
 Scripts/test-learning-store.sh
 ```
 
-驗證使用者詞庫匯入（`MJSR version 1.0.0` 匯出檔）。重點是 `<database>` 區塊：舊版 Yahoo! 奇摩輸入法用 SQLite SEE 加密，ChiaKey 自己匯出則是明文，Import 兩種都要吃。測試裡有兩組取自真實 KeyKey 匯出檔的 golden vector（只有 SQLite 檔頭與亂數 nonce，不含任何詞彙資料），改動金鑰推導、模式、IV 位置或 counter 規則都會被擋下來。也涵蓋 export → import round trip、匯入失敗時的 rollback，以及匯入檔與內嵌 learning DB 的大小上限（learning DB 的上限用 `-DMJSR_MAX_LEARNING_BLOB_SIZE` 調低，才不用寫 192MB；檔案上限用 sparse file 直接測出貨值）。自帶 fixture，不需要詞庫：
+驗證使用者詞庫匯入（`MJSR version 1.0.0` 匯出檔）。重點是 `<database>` 區塊：舊版 Yahoo! 奇摩輸入法用 SQLite SEE 加密，ChiaKey 自己匯出則是明文，Import 兩種都要吃。測試裡有兩組取自真實 KeyKey 匯出檔的 golden vector（只有 SQLite 檔頭與亂數 nonce，不含任何詞彙資料），改動金鑰推導、模式、IV 位置或 counter 規則都會被擋下來。也涵蓋 export → import round trip、匯入失敗時的 rollback，以及匯入檔與內嵌 learning DB 的大小上限（learning DB 的上限用 `-DSENSHU_MAX_LEARNING_BLOB_SIZE` 調低，才不用寫 192MB；檔案上限用 sparse file 直接測出貨值）。自帶 fixture，不需要詞庫：
 
 ```sh
 Scripts/test-user-phrase-import.sh
@@ -209,10 +209,10 @@ Scripts/eval-walker-goldset.sh --gold goldset.tsv --user-db ~/Library/Applicatio
 
 gold set 是從本機語料現算的，不要 commit 進 repo：語料可能包含個人對話內容。
 
-驗證 Manjusri 的 graph/node 查找（NodeSet 定位、前驅、重疊）與 Bopomofo 音節／鍵盤佈局（標準、倚天、倚天 26、許氏）往返轉換。自帶測資，不需要詞庫：
+驗證 Senshu 引擎的 graph/node 查找（NodeSet 定位、前驅、重疊）與 Bopomofo 音節／鍵盤佈局（標準、倚天、倚天 26、許氏）往返轉換。自帶測資，不需要詞庫：
 
 ```sh
-Scripts/test-manjusri-core.sh
+Scripts/test-senshu-core.sh
 ```
 
 iOS app + keyboard extension 可放在獨立 repo，並透過 `ChiaKeyCore` 接入共用輸入核心。若有對應的 iOS host project，請在該 repo 執行它自己的 Xcode build 驗證腳本。
@@ -338,7 +338,7 @@ artifacts/release/
 - `ChiaKey-Source/Frameworks/OpenVanilla/`：OpenVanilla framework source。
 - `ChiaKey-Source/Frameworks/PlainVanilla/`：PlainVanilla bridge / loader policy。
 - `ChiaKey-Source/Frameworks/Formosa/`：注音 syllable、鍵盤 layout 與 reading buffer。
-- `ChiaKey-Source/Frameworks/Manjusri/`：SQLite-backed language model。
+- `ChiaKey-Source/Frameworks/Senshu/`：SQLite-backed language model，衍生自 Yahoo! KeyKey 的 Manjusri。
 - `ChiaKey-Source/ModulePackages/OVIMMandarin/`：智慧注音 OpenVanilla module。
 - `ChiaKey-Source/Loaders/OSX-IMK/`：目前發佈中的 macOS InputMethodKit host。
 - `ChiaKey-Source/Loaders/Windows-TSF/`：Windows TSF host、候選／符號視窗、設定與更新程式。

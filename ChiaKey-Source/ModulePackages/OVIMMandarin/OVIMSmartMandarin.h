@@ -40,7 +40,7 @@
 #endif
 
 #include "Mandarin.h"
-#include "Manjusri.h"
+#include "Senshu.h"
 #include "OVAFAssociatedPhrase.h"
 #include "OVIMMandarinKeyUtils.h"
 
@@ -59,7 +59,7 @@
 namespace OpenVanilla {
 using namespace std;
 using namespace Formosa::Mandarin;
-using namespace Manjusri;
+using namespace Senshu;
 
 class OVIMSmartMandarin;
 
@@ -88,10 +88,10 @@ enum PunctuationWidth {
   kPunctuationWidthRemembered
 };
 
-class ManjusriComposer {
+class SenshuComposer {
  public:
   // we don't own lm
-  ManjusriComposer(LanguageModel* lm)
+  SenshuComposer(LanguageModel* lm)
       : m_graph(lm /* , 20 */ /* pinyin */),
         m_LM(lm),
         m_cursorLeftBound(0),
@@ -644,18 +644,18 @@ class ManjusriComposer {
     static double accuBuildTime = 0.0;
     static double accuBuildCount = 0;
 
-    // loaderService->logger("ManjusriComposer") << "LM SQL query count: " <<
+    // loaderService->logger("SenshuComposer") << "LM SQL query count: " <<
     // m_LM->queryCount() << ", cached query: " << m_LM->cachedQueryCount() <<
     // ", hit rate: " << (double)m_LM->cachedQueryCount() /
     // (double)(m_LM->queryCount() + m_LM->cachedQueryCount()) * 100.0 << "%" <<
-    // endl; loaderService->logger("ManjusriComposer") << "Last build time: " <<
+    // endl; loaderService->logger("SenshuComposer") << "Last build time: " <<
     // m_graph.lastBuildTime() << " secs, walk time: " << m_graph.lastWalkTime()
     // << " secs" << ", build/walk ratio = " << m_graph.lastBuildTime() /
     // m_graph.lastWalkTime() << endl;
 
     accuBuildTime += m_graph.lastBuildTime();
     accuBuildCount += 1.0;
-    // loaderService->logger("ManjusriComposer") << "Avg build time: " <<
+    // loaderService->logger("SenshuComposer") << "Avg build time: " <<
     // accuBuildTime / accuBuildCount << " secs" << endl;
 
     m_LM->resetQueryCount();
@@ -739,7 +739,7 @@ class OVIMSmartMandarinContext : public OVEventHandlingContext {
   const vector<bool>& latestCandidateContextPicks() const {
     static const vector<bool> empty;
     if (!m_completions.empty() || !m_compositions.empty()) return empty;
-    return m_manjusri.latestCandidateContextPicks();
+    return m_senshu.latestCandidateContextPicks();
   }
 
  protected:
@@ -773,7 +773,7 @@ class OVIMSmartMandarinContext : public OVEventHandlingContext {
 #endif
 
   BopomofoReadingBuffer m_BPMFReading;
-  ManjusriComposer m_manjusri;
+  SenshuComposer m_senshu;
   size_t m_cursor;
 
   bool m_markMode;

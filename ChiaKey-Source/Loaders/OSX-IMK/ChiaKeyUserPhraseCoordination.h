@@ -25,7 +25,7 @@
 //  exists only to be flock()ed while the editing lock's owner list is
 //  rewritten. See ChiaKeyLockEditingOwnerList().
 //
-//  Note for C++ call sites that cannot import Foundation (e.g. Manjusri's
+//  Note for C++ call sites that cannot import Foundation (e.g. Senshu's
 //  LanguageModel): the lock file name and the staleness rule above are the
 //  contract; check the file with stat(2) directly.
 //

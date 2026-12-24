@@ -9,11 +9,11 @@
 #include <ChiaKeyCore/UserPhraseStore.h>
 
 #include <sqlite3.h>
-#include "MJSRLearningCacheTables.h"
-#include "MJSRUserPhrasePrior.h"
+#include "LearningCacheTables.h"
+#include "UserPhrasePrior.h"
 #include "BigramStoreWriter.h"
 #include "LexiconPackageInternal.h"
-#include "MJSRBigramStoreFromLexicon.h"
+#include "BigramStoreFromLexicon.h"
 #include "LexiconPackageFixture.h"
 #include <sys/stat.h>
 
@@ -2329,9 +2329,9 @@ std::string CopyBigramStoreBeside(const std::string& lexicon,
 
 double LexiconUserPhrasePrior(const std::string& lexicon) {
   sqlite3* handle = nullptr;
-  double prior = Manjusri::kFallbackUserPhrasePrior;
+  double prior = Senshu::kFallbackUserPhrasePrior;
   if (sqlite3_open_v2(lexicon.c_str(), &handle, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK)
-    prior = Manjusri::UserPhrasePriorProbability(handle, "unigrams");
+    prior = Senshu::UserPhrasePriorProbability(handle, "unigrams");
   sqlite3_close(handle);
   return prior;
 }
@@ -3206,8 +3206,8 @@ int RunBusyLearningDatabaseSmoke(const std::string& repoRoot,
 
 int LearningRows(const std::string& database) {
   int total = 0;
-  for (std::size_t i = 0; i < Manjusri::kLearningCacheTableCount; ++i) {
-    const int rows = TableRows(database, Manjusri::kLearningCacheTables[i].name);
+  for (std::size_t i = 0; i < Senshu::kLearningCacheTableCount; ++i) {
+    const int rows = TableRows(database, Senshu::kLearningCacheTables[i].name);
     if (rows < 0) return -1;
     total += rows;
   }
@@ -3220,9 +3220,9 @@ std::string LearningDump(const std::string& database) {
   std::string dump;
   if (sqlite3_open_v2(database.c_str(), &handle, SQLITE_OPEN_READONLY, nullptr) ==
       SQLITE_OK) {
-    for (std::size_t i = 0; i < Manjusri::kLearningCacheTableCount; ++i) {
+    for (std::size_t i = 0; i < Senshu::kLearningCacheTableCount; ++i) {
       const std::string query = std::string("SELECT * FROM ") +
-                                Manjusri::kLearningCacheTables[i].name +
+                                Senshu::kLearningCacheTables[i].name +
                                 " ORDER BY 1, 2";
       sqlite3_stmt* statement = nullptr;
       if (sqlite3_prepare_v2(handle, query.c_str(), -1, &statement, nullptr) !=
@@ -3633,7 +3633,7 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     return UserUnigramProbability(editorDir + "/SmartMandarinUserData.db",
                                   phrase);
   };
-  if (editorAdds("測詞") != Manjusri::kFallbackUserPhrasePrior)
+  if (editorAdds("測詞") != Senshu::kFallbackUserPhrasePrior)
     return Fail("the editor did not read the installed package");
 
   // a store from another build: same size, so only the pairing check sees it

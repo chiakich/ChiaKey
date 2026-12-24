@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Measures Manjusri walker top-1 accuracy. Not a pass/fail test: it prints
+# Measures Senshu walker top-1 accuracy. Not a pass/fail test: it prints
 # numbers you compare between two builds or two parameter values, which is why
 # it is eval-* rather than test-*.
 #
@@ -28,7 +28,7 @@ set -euo pipefail
 #                      SmartMandarinUserData.db.
 #   --mismatches FILE  write every wrong sentence for inspection
 #   --limit N          cap the number of gold sentences
-#   --replay           drive ManjusriComposer like the IME, correcting mistakes
+#   --replay           drive SenshuComposer like the IME, correcting mistakes
 #                      and letting the real learning path record them; reports
 #                      manual selections per pass. Use this for changes to how
 #                      strongly learning scores. Without --user-db it learns
@@ -102,10 +102,10 @@ clang++ \
   -I"$SOURCE_DIR/Frameworks/OpenVanilla/Headers" \
   -I"$SOURCE_DIR/Frameworks/PlainVanilla/Headers" \
   -I"$SOURCE_DIR/Frameworks/Formosa/Headers" \
-  -I"$SOURCE_DIR/Frameworks/Manjusri/Headers" \
+  -I"$SOURCE_DIR/Frameworks/Senshu/Headers" \
   -I"$SOURCE_DIR/ModulePackages/OVIMMandarin" \
-  "$SOURCE_DIR/Frameworks/Manjusri/Tools/WalkerGoldSet.cpp" \
-  "$SOURCE_DIR/Frameworks/Manjusri/Source/Node.cpp" \
+  "$SOURCE_DIR/Frameworks/Senshu/Tools/WalkerGoldSet.cpp" \
+  "$SOURCE_DIR/Frameworks/Senshu/Source/Node.cpp" \
   "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp" \
   -lsqlite3 \
   -o "$BIN"

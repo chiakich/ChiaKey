@@ -23,9 +23,9 @@
 #import "ChiaKeyServiceCoordination.h"
 #import "ChiaKeyUserPhraseCoordination.h"
 #include "ChiaKeyCore/EditorLexicon.h"
-#include "MJSRExportCipher.h"
-#include "MJSRLearningCacheTables.h"
-#include "MJSRUserPhrasePrior.h"
+#include "ExportCipher.h"
+#include "LearningCacheTables.h"
+#include "UserPhrasePrior.h"
 #include "Mandarin.h"
 
 using Formosa::Mandarin::BPMF;
@@ -501,7 +501,7 @@ static std::string PEOrderClause(PEPhraseSortKey sortKey, BOOL ascending) {
 - (double)_userPhrasePrior {
   if (_userPhrasePrior == 0.0)
     _userPhrasePrior =
-        Manjusri::UserPhrasePriorProbability([self _lexiconDB], "unigrams");
+        Senshu::UserPhrasePriorProbability([self _lexiconDB], "unigrams");
   return _userPhrasePrior;
 }
 
@@ -1184,7 +1184,7 @@ static std::string PECurrentReadingOfKey(const std::string &key) {
   if (!headerValid) return NO;
 
   // Backups made before the p99 prior carry the old placeholder weights.
-  Manjusri::MigrateUserPhrasePriors(_userDB, "user_unigrams",
+  Senshu::MigrateUserPhrasePriors(_userDB, "user_unigrams",
                                     [self _userPhrasePrior]);
 
   // Restore the learning-data blob, if present. Refusing the block for size
@@ -1197,7 +1197,7 @@ static std::string PECurrentReadingOfKey(const std::string &key) {
     // leaves the blob empty when it is neither, so an unreadable block costs
     // the caller its learning caches but not the phrases imported above.
     std::string cacheData((const char *)[blob bytes], [blob length]);
-    if (!Manjusri::DecryptExportDatabase(cacheData)) cacheData.clear();
+    if (!Senshu::DecryptExportDatabase(cacheData)) cacheData.clear();
 
     if (cacheData.size()) {
       cacheRestored = NO;
@@ -1240,7 +1240,7 @@ static std::string PECurrentReadingOfKey(const std::string &key) {
 // still reports success.
 - (BOOL)_restoreLearningCachesFromDatabase:(NSString *)path
                                     legacy:(BOOL)legacy {
-  const Manjusri::LearningCacheTable *tables = Manjusri::kLearningCacheTables;
+  const Senshu::LearningCacheTable *tables = Senshu::kLearningCacheTables;
 
   char *attach =
       sqlite3_mprintf("ATTACH DATABASE %Q AS export", [path UTF8String]);
@@ -1264,7 +1264,7 @@ static std::string PECurrentReadingOfKey(const std::string &key) {
 
   BOOL ok = sqlite3_exec(_userDB, "BEGIN", NULL, NULL, NULL) == SQLITE_OK;
 
-  for (size_t i = 0; ok && i < Manjusri::kLearningCacheTableCount; i++) {
+  for (size_t i = 0; ok && i < Senshu::kLearningCacheTableCount; i++) {
     // An older or foreign file has nothing for the newer stores; keep what
     // is here.
     if (![self _table:tables[i].name existsInSchema:"export"]) continue;
