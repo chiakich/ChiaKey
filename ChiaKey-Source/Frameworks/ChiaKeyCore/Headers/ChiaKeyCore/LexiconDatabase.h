@@ -1,8 +1,9 @@
 //
 // LexiconDatabase.h
 //
-// The one way to open a package's lexicon.db, shared by the macOS loader,
-// ChiaKeyCore and the phrase editors, so all of them refuse the same files.
+// Opens and checks a package's lexicon.db for the macOS loader, ChiaKeyCore and
+// the phrase editors, so all of them refuse the same files. ChiaKeyCore checks
+// through this, then opens and protects the connection it keeps itself.
 // Header-only because the macOS app does not compile ChiaKeyCore.cpp.
 //
 
@@ -25,7 +26,8 @@ namespace ChiaKey {
 enum class LexiconAccess {
   ReadOnly,
   // For an engine that ATTACHes its learning database, which would inherit a
-  // read-only flag: writes to the lexicon itself are denied instead.
+  // read-only flag: writes to the lexicon itself are denied instead. The file
+  // has to exist, or SQLite creates an empty one.
   WriteProtected,
 };
 
