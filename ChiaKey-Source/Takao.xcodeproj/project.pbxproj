@@ -21,8 +21,6 @@
 /* End PBXAggregateTarget section */
 
 /* Begin PBXBuildFile section */
-		5B1CFB2D2992109D00835F8C /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 5B3CE69229914F3900641F53 /* libsqlite3.tbd */; };
-		5B1CFB2E299210AA00835F8C /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 5B3CE69229914F3900641F53 /* libsqlite3.tbd */; };
 		5B3CE69429914F7800641F53 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 5B3CE69229914F3900641F53 /* libsqlite3.tbd */; };
 		5B3CE69629914FC100641F53 /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 5B3CE69529914FB900641F53 /* libz.tbd */; };
 		5BC0A1012C2F000100C0D3A1 /* CVCapsLockDelayOverride.m in Sources */ = {isa = PBXBuildFile; fileRef = 5BC0A1002C2F000100C0D3A1 /* CVCapsLockDelayOverride.m */; };
@@ -53,11 +51,6 @@
 		6A2D562D0D5D891700E710D6 /* OVIMSmartMandarin.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A2D562B0D5D891700E710D6 /* OVIMSmartMandarin.h */; };
 		6A2D56350D5D89AC00E710D6 /* libSenshu.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A2D56120D5D889400E710D6 /* libSenshu.a */; };
 		6A39CD9A0D5CCFB100E40413 /* OVIMGenericPackage.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6A39CD990D5CCFB100E40413 /* OVIMGenericPackage.cpp */; };
-		6A428A3C0D7406B100ABCDA1 /* SenshuBuilder.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6A428A3B0D7406B100ABCDA1 /* SenshuBuilder.cpp */; };
-		6A428A630D74089800ABCDA1 /* libOpenVanilla.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A47702B0D5C521600C6C744 /* libOpenVanilla.a */; };
-		6A428A640D74089800ABCDA1 /* libFormosa.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6AEBD0050D5D7E0D00ABF19D /* libFormosa.a */; };
-		6A428A650D74089800ABCDA1 /* libSenshu.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A2D56120D5D889400E710D6 /* libSenshu.a */; };
-		6A428AA00D741BC600ABCDA1 /* BPMFUserPhraseHelper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6A428A9F0D741BC600ABCDA1 /* BPMFUserPhraseHelper.cpp */; };
 		6A476FAA0D5C4D1A00C6C744 /* OpenVanilla.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A476F7C0D5C4D1900C6C744 /* OpenVanilla.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		6A476FAB0D5C4D1A00C6C744 /* OVAroundFilter.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A476F7D0D5C4D1900C6C744 /* OVAroundFilter.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		6A476FAC0D5C4D1A00C6C744 /* OVBase.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A476F7E0D5C4D1900C6C744 /* OVBase.h */; settings = {ATTRIBUTES = (Public, ); }; };
@@ -261,7 +254,6 @@
 		CE00000000000000ED170070 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D455A7FF106267A200CC2B47 /* Security.framework */; };
 		CE00000000000000B16A0034 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D455A7FF106267A200CC2B47 /* Security.framework */; };
 		CE00000000000000B16A0022 /* LexiconPairing.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0021 /* LexiconPairing.h */; };
-		CE00000000000000B16A0023 /* LexiconPairing.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0021 /* LexiconPairing.h */; };
 		6A47735B0D5C60D300C6C744 /* OpenVanilla.framework in CopyFiles */ = {isa = PBXBuildFile; fileRef = 6A476EE70D5C48CE00C6C744 /* OpenVanilla.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		6A47735C0D5C60D300C6C744 /* LFExtensions.framework in CopyFiles */ = {isa = PBXBuildFile; fileRef = 6A4771630D5C5E3900C6C744 /* LFExtensions.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		6A4773730D5C61E600C6C744 /* NSBezierPathAdditions.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A4771560D5C5DF400C6C744 /* NSBezierPathAdditions.h */; settings = {ATTRIBUTES = (Public, ); }; };
@@ -270,15 +262,10 @@
 		6A47737B0D5C621400C6C744 /* InputMethodKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A4773780D5C621400C6C744 /* InputMethodKit.framework */; };
 		6A4773840D5C622A00C6C744 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A4773830D5C622A00C6C744 /* AudioToolbox.framework */; };
 		6A52DB791095CB9000788A09 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6A52DB771095CB9000788A09 /* InfoPlist.strings */; };
-		6A5F593F0EEFF72400A395D9 /* Minotaur.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6AD322220D76D793005083D4 /* Minotaur.cpp */; };
 		6A6CE73D0EC9C2B900244B97 /* OVLocalization.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A6CE73C0EC9C2B900244B97 /* OVLocalization.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		6A6CE73E0EC9C2B900244B97 /* OVLocalization.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A6CE73C0EC9C2B900244B97 /* OVLocalization.h */; };
 		6A753A480D83D910007EAB2F /* BPMFUserPhraseHelper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6A428A9F0D741BC600ABCDA1 /* BPMFUserPhraseHelper.cpp */; };
 		6A7E65870E1BB3600071ED92 /* libSystem.B.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A7E657E0E1BB2F30071ED92 /* libSystem.B.tbd */; };
-		6A7E65DF0E1BB5980071ED92 /* libSystem.B.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A7E657E0E1BB2F30071ED92 /* libSystem.B.tbd */; };
-		6A7E65E00E1BB59B0071ED92 /* libSystem.B.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A7E657E0E1BB2F30071ED92 /* libSystem.B.tbd */; };
-		6A7E65E40E1BB5A30071ED92 /* libz.1.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 6AF6B7890DD08DE400A0C8FD /* libz.1.tbd */; };
-		6A7E65E50E1BB5A60071ED92 /* libz.1.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 6AF6B7890DD08DE400A0C8FD /* libz.1.tbd */; };
 		6A7FF87F0D71F89F001EA93C /* Evalgelion.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A7FF87B0D71F89F001EA93C /* Evalgelion.h */; };
 		6A7FF8800D71F89F001EA93C /* OVAFEval.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6A7FF87C0D71F89F001EA93C /* OVAFEval.cpp */; };
 		6A7FF8810D71F89F001EA93C /* OVAFEval.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A7FF87D0D71F89F001EA93C /* OVAFEval.h */; };
@@ -300,12 +287,6 @@
 		6AB9327E0EA43BB4005CD336 /* OVAFReverseLookupPackage.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6AB9327A0EA43BB4005CD336 /* OVAFReverseLookupPackage.cpp */; };
 		6AB9327F0EA43BB4005CD336 /* PackageMain.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6AB9327C0EA43BB4005CD336 /* PackageMain.cpp */; };
 		6AB932860EA43CDC005CD336 /* libFormosa.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6AEBD0050D5D7E0D00ABF19D /* libFormosa.a */; };
-		6ABC3EB20DBF628300146A8B /* libOpenVanilla.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A47702B0D5C521600C6C744 /* libOpenVanilla.a */; };
-		6ABC3EB40DBF628300146A8B /* libFormosa.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6AEBD0050D5D7E0D00ABF19D /* libFormosa.a */; };
-		6ABC3EB50DBF628300146A8B /* libSenshu.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A2D56120D5D889400E710D6 /* libSenshu.a */; };
-		6ABC3EB80DBF62A800146A8B /* LMDBHelper.h in Headers */ = {isa = PBXBuildFile; fileRef = 6ABC3EB70DBF62A800146A8B /* LMDBHelper.h */; };
-		6ABC3EBC0DBF62BA00146A8B /* PhaseTool.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6ABC3EBB0DBF62BA00146A8B /* PhaseTool.cpp */; };
-		6ABC3F180DBF813E00146A8B /* BPMFUserPhraseHelper.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A428A6A0D7409AB00ABCDA1 /* BPMFUserPhraseHelper.h */; };
 		6ABC3F190DBF815C00146A8B /* BPMFUserPhraseHelper.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A428A6A0D7409AB00ABCDA1 /* BPMFUserPhraseHelper.h */; };
 		CE00000000000000000000C2 /* ExportCipher.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000C1 /* ExportCipher.h */; };
 		CE00000000000000000000D2 /* LearningCacheTables.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000D1 /* LearningCacheTables.h */; };
@@ -313,14 +294,7 @@
 		CE00000000000000B16A0012 /* LexiconParameters.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0011 /* LexiconParameters.h */; };
 		CE00000000000000B16A0002 /* BigramStore.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0001 /* BigramStore.h */; };
 		CE00000000000000B16A0054 /* ContextStores.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0053 /* ContextStores.h */; };
-		CE00000000000000B16A0055 /* ContextStores.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0053 /* ContextStores.h */; };
 		CE00000000000000B16A0051 /* MappedFile.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0050 /* MappedFile.h */; };
-		CE00000000000000B16A0052 /* MappedFile.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0050 /* MappedFile.h */; };
-		CE00000000000000000000C3 /* ExportCipher.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000C1 /* ExportCipher.h */; };
-		CE00000000000000000000D3 /* LearningCacheTables.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000D1 /* LearningCacheTables.h */; };
-		CE00000000000000000000F3 /* UserPhrasePrior.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000F1 /* UserPhrasePrior.h */; };
-		CE00000000000000B16A0013 /* LexiconParameters.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0011 /* LexiconParameters.h */; };
-		CE00000000000000B16A0003 /* BigramStore.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0001 /* BigramStore.h */; };
 		6AC80D921095CFAC00F0B8F0 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6AC80D901095CFAC00F0B8F0 /* InfoPlist.strings */; };
 		6AC80DD21095CFC600F0B8F0 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6AC80DD01095CFC600F0B8F0 /* InfoPlist.strings */; };
 		6AC898F70EB5FA2C009217C5 /* PackageMain.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6AC898D00EB5F9BC009217C5 /* PackageMain.cpp */; };
@@ -385,7 +359,6 @@
 		6AFC445110623A6A000CECB4 /* LFUtilities.h in Headers */ = {isa = PBXBuildFile; fileRef = 6AFC445010623A6A000CECB4 /* LFUtilities.h */; };
 		6AFC445310623A6A000CECB4 /* LFUtilities.h in Headers */ = {isa = PBXBuildFile; fileRef = 6AFC445010623A6A000CECB4 /* LFUtilities.h */; };
 		6AFC800D0D98F1C8007588D8 /* libPlainVanilla.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6AE3FA950D76776200C7D18D /* libPlainVanilla.a */; };
-		6AFDF3D7113261C700AE32D6 /* Minotaur.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6AD322220D76D793005083D4 /* Minotaur.cpp */; };
 		6D43243A378FEC75C3876C29 /* ChiaKeyUpdateService.m in Sources */ = {isa = PBXBuildFile; fileRef = E7EB260362783E910ACA6001 /* ChiaKeyUpdateService.m */; };
 		794A573DF45C21BAC84EE183 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 0255B6D529F94269944D637C /* main.m */; };
 		9464EA44BF909BE19B10E94C /* Updater.app in Copy Files (support) */ = {isa = PBXBuildFile; fileRef = 9B8937348231D70AD9393A57 /* Updater.app */; };
@@ -550,27 +523,6 @@
 			remoteGlobalIDString = 6A2D56110D5D889400E710D6;
 			remoteInfo = "Senshu (Library)";
 		};
-		6A428A310D74067900ABCDA1 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 6A476ED90D5C48AB00C6C744 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 6A2D56110D5D889400E710D6;
-			remoteInfo = "Senshu (Library)";
-		};
-		6A428A330D74067900ABCDA1 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 6A476ED90D5C48AB00C6C744 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 6AEBD0040D5D7E0D00ABF19D;
-			remoteInfo = "Formosa (Library)";
-		};
-		6A428A350D74067900ABCDA1 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 6A476ED90D5C48AB00C6C744 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 6A47702A0D5C521600C6C744;
-			remoteInfo = "OpenVanilla (Library)";
-		};
 		6A4771A70D5C5EDB00C6C744 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 6A476ED90D5C48AB00C6C744 /* Project object */;
@@ -682,13 +634,6 @@
 			proxyType = 1;
 			remoteGlobalIDString = 6A47702A0D5C521600C6C744;
 			remoteInfo = "OpenVanilla (Library)";
-		};
-		6AE354BA0E8F841F003160A0 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 6A476ED90D5C48AB00C6C744 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 6A2D56110D5D889400E710D6;
-			remoteInfo = "Senshu (Library)";
 		};
 		6AE3FAE30D7677AB00C7D18D /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -900,8 +845,6 @@
 		6A2D562A0D5D891700E710D6 /* OVIMSmartMandarin.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = OVIMSmartMandarin.cpp; path = ModulePackages/OVIMMandarin/OVIMSmartMandarin.cpp; sourceTree = "<group>"; };
 		6A2D562B0D5D891700E710D6 /* OVIMSmartMandarin.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = OVIMSmartMandarin.h; path = ModulePackages/OVIMMandarin/OVIMSmartMandarin.h; sourceTree = "<group>"; };
 		6A39CD990D5CCFB100E40413 /* OVIMGenericPackage.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = OVIMGenericPackage.cpp; path = ModulePackages/OVIMGeneric/OVIMGenericPackage.cpp; sourceTree = "<group>"; };
-		6A428A2D0D74066D00ABCDA1 /* SenshuBuilder */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = SenshuBuilder; sourceTree = BUILT_PRODUCTS_DIR; };
-		6A428A3B0D7406B100ABCDA1 /* SenshuBuilder.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = SenshuBuilder.cpp; path = Frameworks/Senshu/Tools/SenshuBuilder.cpp; sourceTree = "<group>"; };
 		6A428A6A0D7409AB00ABCDA1 /* BPMFUserPhraseHelper.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = BPMFUserPhraseHelper.h; sourceTree = "<group>"; };
 		CE00000000000000000000C1 /* ExportCipher.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ExportCipher.h; sourceTree = "<group>"; };
 		CE00000000000000000000D1 /* LearningCacheTables.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = LearningCacheTables.h; sourceTree = "<group>"; };
@@ -1089,9 +1032,6 @@
 		6AB9327A0EA43BB4005CD336 /* OVAFReverseLookupPackage.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = OVAFReverseLookupPackage.cpp; path = ModulePackages/OVAFReverseLookup/OVAFReverseLookupPackage.cpp; sourceTree = "<group>"; };
 		6AB9327B0EA43BB4005CD336 /* OVAFReverseLookupPackage.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = OVAFReverseLookupPackage.h; path = ModulePackages/OVAFReverseLookup/OVAFReverseLookupPackage.h; sourceTree = "<group>"; };
 		6AB9327C0EA43BB4005CD336 /* PackageMain.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PackageMain.cpp; path = ModulePackages/OVAFReverseLookup/PackageMain.cpp; sourceTree = "<group>"; };
-		6ABC3E8D0DBF625C00146A8B /* PhraseTool */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = PhraseTool; sourceTree = BUILT_PRODUCTS_DIR; };
-		6ABC3EB70DBF62A800146A8B /* LMDBHelper.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = LMDBHelper.h; sourceTree = "<group>"; };
-		6ABC3EBB0DBF62BA00146A8B /* PhaseTool.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PhaseTool.cpp; path = Frameworks/Senshu/Tools/PhaseTool.cpp; sourceTree = SOURCE_ROOT; };
 		6AC80DCE1095CFB100F0B8F0 /* zh_TW */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = zh_TW; path = ModulePackages/OVAFPhraseConverter/zh_TW.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		6AC80DCF1095CFB400F0B8F0 /* zh_CN */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = zh_CN; path = ModulePackages/OVAFPhraseConverter/zh_CN.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		6AC80DD31095CFCA00F0B8F0 /* zh_TW */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = zh_TW; path = ModulePackages/OVAFReverseLookup/zh_TW.lproj/InfoPlist.strings; sourceTree = "<group>"; };
@@ -1339,19 +1279,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		6A428A2B0D74066D00ABCDA1 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				5B1CFB2D2992109D00835F8C /* libsqlite3.tbd in Frameworks */,
-				6A428A630D74089800ABCDA1 /* libOpenVanilla.a in Frameworks */,
-				6A428A640D74089800ABCDA1 /* libFormosa.a in Frameworks */,
-				6A428A650D74089800ABCDA1 /* libSenshu.a in Frameworks */,
-				6A7E65E00E1BB59B0071ED92 /* libSystem.B.tbd in Frameworks */,
-				6A7E65E40E1BB5A30071ED92 /* libz.1.tbd in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		6A476EE50D5C48CE00C6C744 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -1426,19 +1353,6 @@
 			files = (
 				6AB931760EA42D24005CD336 /* OpenVanilla.framework in Frameworks */,
 				6AB932860EA43CDC005CD336 /* libFormosa.a in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		6ABC3E8B0DBF625C00146A8B /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				5B1CFB2E299210AA00835F8C /* libsqlite3.tbd in Frameworks */,
-				6ABC3EB20DBF628300146A8B /* libOpenVanilla.a in Frameworks */,
-				6ABC3EB50DBF628300146A8B /* libSenshu.a in Frameworks */,
-				6ABC3EB40DBF628300146A8B /* libFormosa.a in Frameworks */,
-				6A7E65DF0E1BB5980071ED92 /* libSystem.B.tbd in Frameworks */,
-				6A7E65E50E1BB5A60071ED92 /* libz.1.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1599,7 +1513,6 @@
 			children = (
 				6A428A6A0D7409AB00ABCDA1 /* BPMFUserPhraseHelper.h */,
 				6A2D56160D5D88AD00E710D6 /* Graph.h */,
-				6ABC3EB70DBF62A800146A8B /* LMDBHelper.h */,
 				6A2D56170D5D88AD00E710D6 /* LanguageModel.h */,
 				CE00000000000000000000C1 /* ExportCipher.h */,
 				CE00000000000000000000D1 /* LearningCacheTables.h */,
@@ -1623,7 +1536,6 @@
 		6A2D561E0D5D88AD00E710D6 /* Source */ = {
 			isa = PBXGroup;
 			children = (
-				6ABC3EBB0DBF62BA00146A8B /* PhaseTool.cpp */,
 				6A2D561F0D5D88AD00E710D6 /* Node.cpp */,
 				6A428A9F0D741BC600ABCDA1 /* BPMFUserPhraseHelper.cpp */,
 			);
@@ -1653,7 +1565,6 @@
 		6A428A390D74069500ABCDA1 /* Tools */ = {
 			isa = PBXGroup;
 			children = (
-				6A428A3B0D7406B100ABCDA1 /* SenshuBuilder.cpp */,
 			);
 			name = Tools;
 			sourceTree = "<group>";
@@ -1693,11 +1604,9 @@
 				6AEBD0050D5D7E0D00ABF19D /* libFormosa.a */,
 				6A2D56120D5D889400E710D6 /* libSenshu.a */,
 				D47D5E300D5EDD650093524C /* Preferences.app */,
-				6A428A2D0D74066D00ABCDA1 /* SenshuBuilder */,
 				6AE3FA950D76776200C7D18D /* libPlainVanilla.a */,
 				6AD322590D76DA3E005083D4 /* libKeyring.a */,
 				6AED2FA10D8BCEF600E6D3F8 /* libCareService.a */,
-				6ABC3E8D0DBF625C00146A8B /* PhraseTool */,
 				6AB931660EA42CE2005CD336 /* YKReverseLookup.bundle */,
 				6AEB823C0EADC1EE005F82AB /* YKAFPhraseConverter.bundle */,
 				6AC898E90EB5F9F3009217C5 /* YKAFPhraseAware.bundle */,
@@ -2816,23 +2725,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		6ABC3EB90DBF62A900146A8B /* Headers */ = {
-			isa = PBXHeadersBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				6ABC3EB80DBF62A800146A8B /* LMDBHelper.h in Headers */,
-				6ABC3F180DBF813E00146A8B /* BPMFUserPhraseHelper.h in Headers */,
-				CE00000000000000000000C3 /* ExportCipher.h in Headers */,
-				CE00000000000000000000D3 /* LearningCacheTables.h in Headers */,
-				CE00000000000000000000F3 /* UserPhrasePrior.h in Headers */,
-				CE00000000000000B16A0013 /* LexiconParameters.h in Headers */,
-				CE00000000000000B16A0023 /* LexiconPairing.h in Headers */,
-				CE00000000000000B16A0003 /* BigramStore.h in Headers */,
-				CE00000000000000B16A0055 /* ContextStores.h in Headers */,
-				CE00000000000000B16A0052 /* MappedFile.h in Headers */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		6ACA0C4B0D5C87FB00514BC7 /* Headers */ = {
 			isa = PBXHeadersBuildPhase;
 			buildActionMask = 2147483647;
@@ -2985,25 +2877,6 @@
 			productName = Senshu;
 			productReference = 6A2D56120D5D889400E710D6 /* libSenshu.a */;
 			productType = "com.apple.product-type.library.static";
-		};
-		6A428A2C0D74066D00ABCDA1 /* SenshuBuilder */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 6A428A380D74068800ABCDA1 /* Build configuration list for PBXNativeTarget "SenshuBuilder" */;
-			buildPhases = (
-				6A428A2A0D74066D00ABCDA1 /* Sources */,
-				6A428A2B0D74066D00ABCDA1 /* Frameworks */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				6A428A360D74067900ABCDA1 /* PBXTargetDependency */,
-				6A428A340D74067900ABCDA1 /* PBXTargetDependency */,
-				6A428A320D74067900ABCDA1 /* PBXTargetDependency */,
-			);
-			name = SenshuBuilder;
-			productName = SenshuBuilder;
-			productReference = 6A428A2D0D74066D00ABCDA1 /* SenshuBuilder */;
-			productType = "com.apple.product-type.tool";
 		};
 		6A476EE60D5C48CE00C6C744 /* OpenVanilla (Framework) */ = {
 			isa = PBXNativeTarget;
@@ -3167,24 +3040,6 @@
 			productName = YKReverseLookup;
 			productReference = 6AB931660EA42CE2005CD336 /* YKReverseLookup.bundle */;
 			productType = "com.apple.product-type.bundle";
-		};
-		6ABC3E8C0DBF625C00146A8B /* PhraseTool */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 6ABC3EBA0DBF62A900146A8B /* Build configuration list for PBXNativeTarget "PhraseTool" */;
-			buildPhases = (
-				6ABC3EB90DBF62A900146A8B /* Headers */,
-				6ABC3E8A0DBF625C00146A8B /* Sources */,
-				6ABC3E8B0DBF625C00146A8B /* Frameworks */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				6AE354BB0E8F841F003160A0 /* PBXTargetDependency */,
-			);
-			name = PhraseTool;
-			productName = PhraseTool;
-			productReference = 6ABC3E8D0DBF625C00146A8B /* PhraseTool */;
-			productType = "com.apple.product-type.tool";
 		};
 		6AC898E80EB5F9F3009217C5 /* YKAFPhraseAware */ = {
 			isa = PBXNativeTarget;
@@ -3403,8 +3258,6 @@
 				6AED2FA00D8BCEF600E6D3F8 /* CareService (Library) */,
 				6A476FFD0D5C510C00C6C744 /* UnitTest++ */,
 				6A4770530D5C529400C6C744 /* TestOpenVanilla */,
-				6A428A2C0D74066D00ABCDA1 /* SenshuBuilder */,
-				6ABC3E8C0DBF625C00146A8B /* PhraseTool */,
 				D47D5E2F0D5EDD640093524C /* Preferences */,
 				D42B09D20EBDD31C00AB5B7A /* PhraseEditor */,
 				6AD322580D76DA3E005083D4 /* Keyring */,
@@ -3598,16 +3451,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		6A428A2A0D74066D00ABCDA1 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				6A428A3C0D7406B100ABCDA1 /* SenshuBuilder.cpp in Sources */,
-				6A428AA00D741BC600ABCDA1 /* BPMFUserPhraseHelper.cpp in Sources */,
-				6AFDF3D7113261C700AE32D6 /* Minotaur.cpp in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		6A476EE40D5C48CE00C6C744 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -3736,15 +3579,6 @@
 				6AB9327D0EA43BB4005CD336 /* OVAFReverseLookup.cpp in Sources */,
 				6AB9327E0EA43BB4005CD336 /* OVAFReverseLookupPackage.cpp in Sources */,
 				6AB9327F0EA43BB4005CD336 /* PackageMain.cpp in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		6ABC3E8A0DBF625C00146A8B /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				6ABC3EBC0DBF62BA00146A8B /* PhaseTool.cpp in Sources */,
-				6A5F593F0EEFF72400A395D9 /* Minotaur.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3918,21 +3752,6 @@
 			target = 6A2D56110D5D889400E710D6 /* Senshu (Library) */;
 			targetProxy = 6A2D56C70D5DCC6500E710D6 /* PBXContainerItemProxy */;
 		};
-		6A428A320D74067900ABCDA1 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 6A2D56110D5D889400E710D6 /* Senshu (Library) */;
-			targetProxy = 6A428A310D74067900ABCDA1 /* PBXContainerItemProxy */;
-		};
-		6A428A340D74067900ABCDA1 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 6AEBD0040D5D7E0D00ABF19D /* Formosa (Library) */;
-			targetProxy = 6A428A330D74067900ABCDA1 /* PBXContainerItemProxy */;
-		};
-		6A428A360D74067900ABCDA1 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 6A47702A0D5C521600C6C744 /* OpenVanilla (Library) */;
-			targetProxy = 6A428A350D74067900ABCDA1 /* PBXContainerItemProxy */;
-		};
 		6A4771A80D5C5EDB00C6C744 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 6A476EE60D5C48CE00C6C744 /* OpenVanilla (Framework) */;
@@ -4012,11 +3831,6 @@
 			isa = PBXTargetDependency;
 			target = 6A47702A0D5C521600C6C744 /* OpenVanilla (Library) */;
 			targetProxy = 6AE354B80E8F841A003160A0 /* PBXContainerItemProxy */;
-		};
-		6AE354BB0E8F841F003160A0 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 6A2D56110D5D889400E710D6 /* Senshu (Library) */;
-			targetProxy = 6AE354BA0E8F841F003160A0 /* PBXContainerItemProxy */;
 		};
 		6AE3FAE40D7677AB00C7D18D /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -4364,45 +4178,6 @@
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
 				OTHER_CFLAGS = "-fvisibility=hidden";
 				PRODUCT_NAME = Senshu;
-				SDKROOT = macosx;
-				ZERO_LINK = NO;
-			};
-			name = Release;
-		};
-		6A428A2F0D74066E00ABCDA1 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_ENABLE_OBJC_WEAK = YES;
-				CODE_SIGN_IDENTITY = "-";
-				COPY_PHASE_STRIP = NO;
-				DEAD_CODE_STRIPPING = YES;
-				GCC_DYNAMIC_NO_PIC = NO;
-				GCC_MODEL_TUNING = G5;
-				GCC_OPTIMIZATION_LEVEL = 0;
-				GCC_VERSION = "";
-				INSTALL_PATH = /usr/local/bin;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				OTHER_CFLAGS = "-fvisibility=hidden";
-				PRODUCT_NAME = SenshuBuilder;
-				SDKROOT = macosx;
-				ZERO_LINK = YES;
-			};
-			name = Debug;
-		};
-		6A428A300D74066E00ABCDA1 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_ENABLE_OBJC_WEAK = YES;
-				CODE_SIGN_IDENTITY = "-";
-				COPY_PHASE_STRIP = YES;
-				DEAD_CODE_STRIPPING = YES;
-				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				GCC_MODEL_TUNING = G5;
-				GCC_VERSION = "";
-				INSTALL_PATH = /usr/local/bin;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				OTHER_CFLAGS = "-fvisibility=hidden";
-				PRODUCT_NAME = SenshuBuilder;
 				SDKROOT = macosx;
 				ZERO_LINK = NO;
 			};
@@ -4922,44 +4697,6 @@
 				PRODUCT_NAME = YKReverseLookup;
 				SDKROOT = macosx;
 				WRAPPER_EXTENSION = bundle;
-				ZERO_LINK = NO;
-			};
-			name = Release;
-		};
-		6ABC3E8F0DBF625D00146A8B /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ENABLE_OBJC_WEAK = YES;
-				CODE_SIGN_IDENTITY = "-";
-				COPY_PHASE_STRIP = NO;
-				DEAD_CODE_STRIPPING = YES;
-				GCC_DYNAMIC_NO_PIC = NO;
-				GCC_MODEL_TUNING = G5;
-				GCC_OPTIMIZATION_LEVEL = 0;
-				GCC_VERSION = "";
-				INSTALL_PATH = /usr/local/bin;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				PRODUCT_NAME = PhraseTool;
-				SDKROOT = macosx;
-			};
-			name = Debug;
-		};
-		6ABC3E900DBF625D00146A8B /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ENABLE_OBJC_WEAK = YES;
-				CODE_SIGN_IDENTITY = "-";
-				COPY_PHASE_STRIP = YES;
-				DEAD_CODE_STRIPPING = YES;
-				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				GCC_MODEL_TUNING = G5;
-				GCC_VERSION = "";
-				INSTALL_PATH = /usr/local/bin;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				PRODUCT_NAME = PhraseTool;
-				SDKROOT = macosx;
 				ZERO_LINK = NO;
 			};
 			name = Release;
@@ -5541,15 +5278,6 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		6A428A380D74068800ABCDA1 /* Build configuration list for PBXNativeTarget "SenshuBuilder" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				6A428A2F0D74066E00ABCDA1 /* Debug */,
-				6A428A300D74066E00ABCDA1 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 		6A476EDC0D5C48AB00C6C744 /* Build configuration list for PBXProject "Takao" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -5636,15 +5364,6 @@
 			buildConfigurations = (
 				6AB931680EA42CE3005CD336 /* Debug */,
 				6AB931690EA42CE3005CD336 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		6ABC3EBA0DBF62A900146A8B /* Build configuration list for PBXNativeTarget "PhraseTool" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				6ABC3E8F0DBF625D00146A8B /* Debug */,
-				6ABC3E900DBF625D00146A8B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
