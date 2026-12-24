@@ -53,8 +53,8 @@ run_suite "$TMP_BASE/TestPhraseEditorImport" "$TMP_BASE/home-default"
 # stays at 1 MiB so a real export gets past it and the blob limit is what bites.
 build "$TMP_BASE/TestPhraseEditorImportLimits" \
   -DPE_TEST_SMALL_LIMITS \
-  -DPE_MAX_IMPORT_FILE_SIZE=1048576ULL \
-  -DPE_MAX_LEARNING_BLOB_SIZE=64UL
+  -DSENSHU_MAX_IMPORT_FILE_SIZE=1048576ULL \
+  -DSENSHU_MAX_LEARNING_BLOB_SIZE=64UL
 run_suite "$TMP_BASE/TestPhraseEditorImportLimits" "$TMP_BASE/home-limits"
 
 # The multi-owner editing lock protocol; needs only the coordination header.

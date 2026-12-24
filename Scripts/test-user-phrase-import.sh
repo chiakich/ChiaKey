@@ -21,12 +21,10 @@ clang++ \
   -I"$SOURCE_DIR/Frameworks/OpenVanilla/Headers" \
   -I"$SOURCE_DIR/Frameworks/PlainVanilla/Headers" \
   -I"$SOURCE_DIR/Frameworks/Formosa/Headers" \
-  -I"$SOURCE_DIR/Frameworks/Minotaur/Headers" \
   -I"$SOURCE_DIR/Frameworks/Senshu/Headers" \
   -I"$SOURCE_DIR/Frameworks/Senshu/Source" \
   "$TESTS_DIR/TestUserPhraseImport.cpp" \
   "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp" \
-  "$SOURCE_DIR/Frameworks/Minotaur/Source/Minotaur.cpp" \
   -lsqlite3 \
   -o "$TMP_BASE/TestUserPhraseImport"
 

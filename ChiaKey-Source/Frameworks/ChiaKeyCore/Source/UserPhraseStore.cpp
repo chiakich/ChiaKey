@@ -11,10 +11,9 @@
 #include "OpenVanilla.h"
 #endif
 
-#include "ExportCipher.h"
-#include "LearningCacheTables.h"
-#include "UserPhrasePrior.h"
 #include "Mandarin.h"
+#include "UserPhraseArchive.h"
+#include "UserPhrasePrior.h"
 
 #include <sqlite3.h>
 #include <time.h>
@@ -49,9 +48,6 @@ const char kEditingLockName[] = "SmartMandarinUserData.editing";
 const char kDirtyFlagName[] = "SmartMandarinUserData.dirty";
 // keep in sync with kEditingLockTimeout in LanguageModel.h
 const long long kEditingLockTimeoutSeconds = 30 * 60;
-// as the mac editor's limits: a phrase line is 45-90 bytes
-const unsigned long long kMaxImportFileSize = 256ULL * 1024 * 1024;
-const std::size_t kMaxLearningBlobSize = 96UL * 1024 * 1024;
 
 // qstring (2 bytes per syllable, absolute order) -> "ㄋㄧˇ,ㄏㄠˇ"
 std::string ComposedFromQstring(const std::string& qstring) {
@@ -78,6 +74,9 @@ std::string QstringFromComposed(const std::string& composed) {
   }
   return result;
 }
+
+const Senshu::UserPhraseArchive::ReadingCodec kReadingCodec = {QstringFromComposed,
+                                                               ComposedFromQstring};
 
 std::vector<std::string> CodePoints(const std::string& text) {
   return OpenVanilla::OVUTF8Helper::SplitStringByCodePoint(text);
@@ -254,46 +253,6 @@ void WriteLockOwners(const std::string& lockPath, const std::vector<long>& owner
     contents << owners[index];
   }
   WriteFileAtomically(lockPath, contents.str());
-}
-
-std::string HexEncode(const std::string& data) {
-  static const char digits[] = "0123456789abcdef";
-  std::string result;
-  result.reserve(data.size() * 2 + data.size() / 15);
-  for (std::size_t index = 0; index < data.size(); ++index) {
-    // 30 bytes per line, as the engine's own export
-    if (!(index % 30)) result += '\n';
-    const unsigned char byte = static_cast<unsigned char>(data[index]);
-    result += digits[byte >> 4];
-    result += digits[byte & 0x0f];
-  }
-  return result;
-}
-
-std::string HexDecode(const std::string& hex) {
-  std::string result;
-  result.reserve(hex.size() / 2);
-  unsigned int byte = 0;
-  int nibbles = 0;
-  for (char character : hex) {
-    unsigned int value;
-    if (character >= '0' && character <= '9') {
-      value = static_cast<unsigned int>(character - '0');
-    } else if (character >= 'a' && character <= 'f') {
-      value = static_cast<unsigned int>(character - 'a' + 10);
-    } else if (character >= 'A' && character <= 'F') {
-      value = static_cast<unsigned int>(character - 'A' + 10);
-    } else {
-      continue;
-    }
-    byte = (byte << 4) | value;
-    if (++nibbles == 2) {
-      result += static_cast<char>(byte);
-      byte = 0;
-      nibbles = 0;
-    }
-  }
-  return result;
 }
 
 std::string FilterClause(const std::string& filter, std::vector<std::string>* parameters) {
@@ -519,62 +478,8 @@ class UserPhraseStore::Impl {
     return reading;
   }
 
-  bool exists(const std::string& qstring, const std::string& phrase) const {
-    Statement statement(user,
-                        "SELECT 1 FROM user_unigrams WHERE qstring = ? AND current = ? LIMIT 1");
-    if (!statement) return false;
-    statement.bind(1, qstring);
-    statement.bind(2, phrase);
-    return statement.step() == SQLITE_ROW;
-  }
-
-  bool tableExists(const char* schema, const char* table) const {
-    char* sql = sqlite3_mprintf(
-        "SELECT COUNT(*) FROM %s.sqlite_master WHERE type = 'table' AND name = %Q", schema,
-        table);
-    Statement statement(user, sql);
-    sqlite3_free(sql);
-    return statement && statement.step() == SQLITE_ROW &&
-           sqlite3_column_int(statement.get(), 0) > 0;
-  }
-
   bool execute(const char* sql) const {
     return sqlite3_exec(user, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
-  }
-
-  // a backup of our own replaces the learning tables wholesale, all or nothing
-  bool restoreLearningData(const std::string& path) {
-    char* attach = sqlite3_mprintf("ATTACH DATABASE %Q AS export", path.c_str());
-    const bool attached = execute(attach);
-    sqlite3_free(attach);
-    if (!attached) return false;
-
-    bool ok = execute("BEGIN");
-    for (std::size_t index = 0; ok && index < Senshu::kLearningCacheTableCount; ++index) {
-      const Senshu::LearningCacheTable& table = Senshu::kLearningCacheTables[index];
-      // an older file has nothing for the newer stores; keep what is here
-      if (!tableExists("export", table.name)) continue;
-      if (!tableExists("main", table.name)) {
-        char* create = sqlite3_mprintf("CREATE TABLE %s (%s)", table.name, table.columns);
-        ok = execute(create);
-        sqlite3_free(create);
-        if (!ok) break;
-        execute(table.uniqueIndex);
-      }
-      char* remove = sqlite3_mprintf("DELETE FROM %s", table.name);
-      ok = execute(remove);
-      sqlite3_free(remove);
-      if (!ok) break;
-      // OR REPLACE: a hand-made file may hold duplicates of the unique key
-      char* copy = sqlite3_mprintf("INSERT OR REPLACE INTO %s (%s) SELECT %s FROM export.%s",
-                                   table.name, table.columns, table.columns, table.name);
-      ok = execute(copy);
-      sqlite3_free(copy);
-    }
-    if (ok) ok = execute("COMMIT");
-    if (!ok) execute("ROLLBACK");
-    execute("DETACH DATABASE export");
-    return ok;
   }
 
   std::string writablePath;
@@ -728,130 +633,24 @@ std::vector<std::string> UserPhraseStore::readingsForCharacter(
 }
 
 bool UserPhraseStore::exportTo(const std::string& path) const {
-  std::string out = "MJSR version 1.0.0\n";
-  Statement statement(impl_->user,
-                      "SELECT qstring, current, probability, backoff FROM user_unigrams");
-  if (!statement) return false;
-  while (statement.step() == SQLITE_ROW) {
-    const std::string qstring = ColumnText(statement.get(), 0);
-    const std::string current = ColumnText(statement.get(), 1);
-    if (current.empty()) continue;
-    // the same exclusions as BPMFUserPhraseHelper::Export
-    if (qstring.find("punctuation") != std::string::npos ||
-        qstring.find("passthru") != std::string::npos) {
-      continue;
-    }
-    std::string probability = ColumnText(statement.get(), 2);
-    std::string backoff = ColumnText(statement.get(), 3);
-    out += current + "\t" + ComposedFromQstring(qstring) + "\t" +
-           (probability.empty() ? "-1.0" : probability) + "\t" +
-           (backoff.empty() ? "0.0" : backoff) + "\n";
-  }
-
-  // The learning tables travel as a hex-encoded side database; no KEY, which
-  // a codec-enabled SQLite would turn into real encryption.
-  const std::string temporary = OpenVanilla::OVDirectoryHelper::GenerateTempFilename();
-  char* sql = sqlite3_mprintf("ATTACH DATABASE %Q AS export", temporary.c_str());
-  const bool attached = impl_->execute(sql);
-  sqlite3_free(sql);
-  if (attached) {
-    for (std::size_t index = 0; index < Senshu::kLearningCacheTableCount; ++index) {
-      const Senshu::LearningCacheTable& table = Senshu::kLearningCacheTables[index];
-      char* create =
-          sqlite3_mprintf("CREATE TABLE export.%s (%s)", table.name, table.columns);
-      impl_->execute(create);
-      sqlite3_free(create);
-      if (!impl_->tableExists("main", table.name)) continue;
-      char* copy = sqlite3_mprintf("INSERT INTO export.%s (%s) SELECT %s FROM %s", table.name,
-                                   table.columns, table.columns, table.name);
-      impl_->execute(copy);
-      sqlite3_free(copy);
-    }
-    impl_->execute("DETACH DATABASE export");
-    std::string learning;
-    if (ReadFile(temporary, &learning, kMaxImportFileSize) && !learning.empty()) {
-      out +=
-          "\n# What follows is the \"Automatic Learning\" database, do not remove this\n"
-          "<database>" +
-          HexEncode(learning) + "\n</database>\n";
-    }
-  }
-  OVPathHelper::RemoveEverythingAtPath(temporary);
-  return WriteFileAtomically(path, out);
+  std::string contents;
+  return Senshu::UserPhraseArchive::Export(
+             impl_->user, kReadingCodec,
+             OpenVanilla::OVDirectoryHelper::GenerateTempFilename(), &contents) &&
+         WriteFileAtomically(path, contents);
 }
 
 bool UserPhraseStore::importFrom(const std::string& path, bool* learningDataRestored) {
   if (learningDataRestored) *learningDataRestored = false;
-  std::string contents;
-  if (!ReadFile(path, &contents, kMaxImportFileSize)) return false;
-
-  std::istringstream lines(contents);
-  std::string line;
-  if (!std::getline(lines, line) || line.find("MJSR version 1.0.0") == std::string::npos) {
-    return false;
-  }
-  Statement insert(impl_->user, "INSERT INTO user_unigrams VALUES (?, ?, ?, ?)");
-  if (!insert || !impl_->execute("BEGIN")) return false;
-
-  std::string hex;
-  bool sawDatabase = false;
-  bool blobTooLarge = false;
-  while (std::getline(lines, line)) {
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (sawDatabase) {
-      if (line.find("</database>") != std::string::npos) break;
-      if (blobTooLarge) continue;
-      if ((hex.size() + line.size()) / 2 > kMaxLearningBlobSize) {
-        blobTooLarge = true;
-        hex.clear();
-        continue;
-      }
-      hex += line;
-      continue;
-    }
-    if (!line.empty() && line[0] == '#') continue;
-    if (line.find("<database>") != std::string::npos) {
-      sawDatabase = true;
-      continue;
-    }
-    const std::vector<std::string> fields =
-        OpenVanilla::OVStringHelper::SplitBySpacesOrTabs(line);
-    if (fields.size() < 2) continue;
-    const std::string& phrase = fields[0];
-    const std::string qstring = QstringFromComposed(fields[1]);
-    // the reading has to cover the phrase character for character
-    if (qstring.empty() || qstring.size() / 2 != CodePoints(phrase).size()) continue;
-    if (impl_->exists(qstring, phrase)) continue;
-    insert.reset();
-    insert.bind(1, qstring);
-    insert.bind(2, phrase);
-    insert.bind(3, fields.size() > 2 ? fields[2] : std::string("-1.0"));
-    insert.bind(4, fields.size() > 3 ? fields[3] : std::string("0.0"));
-    insert.step();
-  }
-  if (!impl_->execute("COMMIT")) {
-    impl_->execute("ROLLBACK");
-    return false;
-  }
-  // backups made before the p99 prior carry the old placeholder weights
-  if (Senshu::UserPhrasePriorsNeedMigration(impl_->user, "user_unigrams"))
-    Senshu::MigrateUserPhrasePriors(impl_->user, "user_unigrams", impl_->userPhrasePrior());
-
-  // a block too large is reported; one we cannot read costs only the learning
-  bool restored = !blobTooLarge;
-  if (sawDatabase) {
-    std::string blob = HexDecode(hex);
-    // Yahoo! KeyKey's blocks are encrypted, ours are not; anything else is dropped
-    if (!Senshu::DecryptExportDatabase(blob)) blob.clear();
-    if (!blob.empty()) {
-      restored = false;
-      const std::string temporary = OpenVanilla::OVDirectoryHelper::GenerateTempFilename();
-      if (WriteFileAtomically(temporary, blob)) restored = impl_->restoreLearningData(temporary);
-      OVPathHelper::RemoveEverythingAtPath(temporary);
-    }
-  }
+  Senshu::UserPhraseArchive::ImportOptions options;
+  options.codec = kReadingCodec;
+  options.temporaryPath = OpenVanilla::OVDirectoryHelper::GenerateTempFilename();
+  options.userPhrasePrior = [this] { return impl_->userPhrasePrior(); };
+  const Senshu::UserPhraseArchive::ImportResult result =
+      Senshu::UserPhraseArchive::ImportFile(impl_->user, path, options);
+  if (!result.imported) return false;
   impl_->markDirty();
-  if (learningDataRestored) *learningDataRestored = restored;
+  if (learningDataRestored) *learningDataRestored = result.learningRestored;
   return true;
 }
 
