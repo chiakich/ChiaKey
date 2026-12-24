@@ -143,3 +143,4 @@
 "Imported %lu phrase(s) and %lu other file(s) from Yahoo! KeyKey." = "已從 Yahoo! 奇摩輸入法匯入 %lu 個自訂詞與 %lu 個其他檔案。";
 
 "Reset Shift English mode when switching apps" = "切換應用程式時解除 Shift 英文模式";
+"By keyboard layout" = "依鍵盤配置";

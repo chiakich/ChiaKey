@@ -10,9 +10,6 @@ HEADER = SOURCE / "ModulePackages/OVIMMandarin/OVIMSmartMandarinSettings.h"
 WINDOWS = SOURCE / "Loaders/Windows-TSF/Settings/SettingsForm.cs"
 MAC = SOURCE / "PreferenceApplications/OSX/TakaoSmartPhonetic.m"
 
-# Saved explicitly, so it also replaces the module's own keys for Hsu and ETen26.
-MAC_DEFAULTS_THAT_DIFFER = {"CandidateSelectionKeys": "12345678"}
-
 # SettingsForm.cs goes through helpers shared with the other input methods.
 WINDOWS_HELPER_KEY = "UseCharactersSupportedByEncoding"
 
@@ -114,7 +111,6 @@ class SmartMandarinSettings(unittest.TestCase):
         saved = set(re.findall(r'forKey:@"(\w+)"', body(text, "- (void)updateDictionary {")))
 
         expected = {key: value for key, (_, value) in self.header.items()}
-        expected.update(MAC_DEFAULTS_THAT_DIFFER)
         self.assertEqual(defaults, expected)
         self.assertEqual(shown, set(self.header))
         self.assertEqual(saved, set(self.header))

@@ -15,6 +15,11 @@ static NSArray *PunctuationWidthValues(void) {
   return @[ @"Lexicon", @"FullWidth", @"HalfWidth", @"Remembered" ];
 }
 
+// stands for no keys in the plist, which lets the engine choose
+static NSString *SelectionKeysByLayoutTitle(void) {
+  return LFLSTR(@"By keyboard layout");
+}
+
 @implementation TakaoSmartPhonetic
 
 - (void)dealloc {
@@ -87,7 +92,9 @@ static NSArray *PunctuationWidthValues(void) {
 
   NSString *selectionKeys =
       [_phoneticDictionary valueForKey:@"CandidateSelectionKeys"];
-  [_selectionKeyComboBox setStringValue:selectionKeys];
+  [_selectionKeyComboBox setStringValue:[selectionKeys length]
+                                            ? selectionKeys
+                                            : SelectionKeysByLayoutTitle()];
 
   NSString *composingTextBufferSize =
       [_phoneticDictionary valueForKey:@"ComposingTextBufferSize"];
@@ -95,6 +102,9 @@ static NSArray *PunctuationWidthValues(void) {
   [_composingTextBufferSizeSlider setIntValue:bufferSize];
 }
 - (void)awakeFromNib {
+  [_selectionKeyComboBox insertItemWithObjectValue:SelectionKeysByLayoutTitle()
+                                           atIndex:0];
+
   _phoneticDictionary = [NSMutableDictionary new];
   [_phoneticDictionary setValue:@"Standard" forKey:@"KeyboardLayout"];
   [_phoneticDictionary setValue:@"" forKey:@"UseCharactersSupportedByEncoding"];
@@ -108,7 +118,7 @@ static NSArray *PunctuationWidthValues(void) {
   [_phoneticDictionary setValue:@"false" forKey:@"LearningPaused"];
   [_phoneticDictionary setValue:@"false"
                          forKey:@"CandidateCursorAtEndOfTargetBlock"];
-  [_phoneticDictionary setValue:@"12345678" forKey:@"CandidateSelectionKeys"];
+  [_phoneticDictionary setValue:@"" forKey:@"CandidateSelectionKeys"];
   [_phoneticDictionary setValue:@"20" forKey:@"ComposingTextBufferSize"];
   LFRetainAssign(_preferenceFilePath,
                  [TakaoHelper plistFilePath:PLIST_SMARTPHONETIC_FILENAME]);
@@ -188,8 +198,14 @@ static NSArray *PunctuationWidthValues(void) {
     [_phoneticDictionary setValue:@"BIG-5"
                            forKey:@"UseCharactersSupportedByEncoding"];
 
-  NSString *selecitonKeys = [_selectionKeyComboBox stringValue];
-  [_phoneticDictionary setValue:selecitonKeys forKey:@"CandidateSelectionKeys"];
+  NSString *selectionKeys = [_selectionKeyComboBox stringValue];
+  if ([selectionKeys isEqualToString:SelectionKeysByLayoutTitle()])
+    selectionKeys = @"";
+  // Another control can save while this field is still being edited.
+  else if ([selectionKeys length] != 8 ||
+           ![self validateSelectionKeys:selectionKeys])
+    selectionKeys = [_phoneticDictionary valueForKey:@"CandidateSelectionKeys"];
+  [_phoneticDictionary setValue:selectionKeys forKey:@"CandidateSelectionKeys"];
 
   int bufferSize = [_composingTextBufferSizeSlider intValue];
   NSString *bufferSizeString = [NSString stringWithFormat:@"%d", bufferSize];
@@ -197,11 +213,18 @@ static NSArray *PunctuationWidthValues(void) {
                          forKey:@"ComposingTextBufferSize"];
 }
 - (BOOL)validateSelectionKeys:(NSString *)selectionKeys {
+  if ([selectionKeys length] < 8) return NO;
+  // Also turns down a half-edited title of the by-layout item.
+  NSCharacterSet *notKeys = [[NSCharacterSet
+      characterSetWithRange:NSMakeRange('!', '~' - '!' + 1)] invertedSet];
+  if ([selectionKeys rangeOfCharacterFromSet:notKeys].location != NSNotFound)
+    return NO;
+
   int i = 0;
   for (i = 0; i < [selectionKeys length] - 1; i++) {
     char currKey = [selectionKeys characterAtIndex:i];
     int j = i + 1;
-    for (j = i + 1; i < [selectionKeys length]; i++) {
+    for (j = i + 1; j < [selectionKeys length]; j++) {
       char checkKey = [selectionKeys characterAtIndex:j];
       if (currKey == checkKey) return NO;
     }
@@ -213,10 +236,15 @@ static NSArray *PunctuationWidthValues(void) {
 
 - (IBAction)setSelectionKey:(id)sender {
   NSString *selectionKeys = [_selectionKeyComboBox stringValue];
-  if (![self validateSelectionKeys:selectionKeys]) selectionKeys = @"12345678";
+  // Leaving the field untouched must not convert keys stored earlier.
+  if ([selectionKeys length] &&
+      [selectionKeys isEqualToString:[_phoneticDictionary
+                                         valueForKey:@"CandidateSelectionKeys"]])
+    return;
   if ([selectionKeys length] > 8)
     selectionKeys = [selectionKeys substringToIndex:8];
-  if ([selectionKeys length] < 8) selectionKeys = @"12345678";
+  if (![self validateSelectionKeys:selectionKeys])
+    selectionKeys = SelectionKeysByLayoutTitle();
 
   [_selectionKeyComboBox setStringValue:selectionKeys];
   [self writePreference:sender];
