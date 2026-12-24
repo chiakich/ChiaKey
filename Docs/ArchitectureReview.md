@@ -142,13 +142,13 @@ C++ 的三處可共用一份鍵名與預設值。C# 與 Objective-C 用測試比
 
 ### 9. 符號表合併邏輯重複（價值低、風險低）
 
-`ChiaKeyCore.cpp:238` 的註解寫明它與 macOS 的 `mergeCannedMessagesData`（`OpenVanillaLoader.mm:1038`）是同一套合併規則。
+`ChiaKeyCore.cpp:238` 的註解寫明它與 macOS 的 `mergeCannedMessagesData`（`OpenVanillaLoader.mm`）是同一套合併規則。
 macOS 可改用核心版本。
 
 ### 10. 簽章模組機制（已處理）
 
 2026-12-24 依使用者決定移除。它只載入 `/Library/Application Support/ChiaKey/SignedModules` 裡、用 Yahoo! 時代金鑰簽過的
-模組，repo 沒有對應私鑰，也沒有簽署步驟。一併移除只為它存在的 `Keyring`、`Minotaur` 與 `ModuleSign`。
+模組，repo 沒有對應私鑰，也沒有簽署步驟。v1.2.4 起驗簽就一律失敗，實際上已載入不了任何模組。一併移除只為它存在的 `Keyring`、`Minotaur` 與 `ModuleSign`。
 
 `Modules` 目錄的一般模組仍照舊載入，不驗簽。詞庫套件的簽章驗證與 app 簽章是另外的機制，沒有改動。
 `ACKNOWLEDGEMENTS` 保留 Minotaur 的出處。
