@@ -9,10 +9,9 @@ file for terms.
 #include <cstdio>
 #include <cstdlib>
 
-#ifdef WIN32
-#include <windows.h>
-#else
+#ifndef WIN32
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #include "Mandarin.h"
@@ -42,39 +41,51 @@ string ReadingFromQstring(const string& qstring) {
 const UserPhraseArchive::ReadingCodec kReadingCodec = {QstringFromReading,
                                                        ReadingFromQstring};
 
-// Through a temporary file, so a failed export leaves an earlier backup alone.
+bool WriteAndClose(FILE* f, const string& contents) {
+  const bool ok =
+      fwrite(contents.data(), 1, contents.size(), f) == contents.size();
+  return fclose(f) == 0 && ok;
+}
+
+bool WriteInPlace(const string& filename, const string& contents) {
+  FILE* f = OVFileHelper::OpenStream(filename, "wb");
+  return f && WriteAndClose(f, contents);
+}
+
+// Swapped in whole where possible, so a failed export leaves an earlier backup
+// alone.
 bool WriteExport(const string& filename, const string& contents) {
-  string target = filename;
-  bool replace = true;
-#ifndef WIN32
-  struct stat info;
-  if (stat(filename.c_str(), &info) == 0) {
-    // A pipe or /dev/stdout cannot be swapped out.
-    replace = S_ISREG(info.st_mode);
-    // Replace what a symlink points at, not the link.
-    char* resolved = replace ? realpath(filename.c_str(), NULL) : NULL;
-    if (resolved) target = resolved;
-    free(resolved);
-  }
-#endif
-
-  const string written = replace ? target + ".tmp" : target;
-  FILE* f = OVFileHelper::OpenStream(written, "wb");
-  if (!f) return false;
-  bool ok = fwrite(contents.data(), 1, contents.size(), f) == contents.size();
-  if (fclose(f) != 0) ok = false;
-  if (!replace) return ok;
-
 #ifdef WIN32
-  if (ok)
-    ok = MoveFileExW(OVUTF16::FromUTF8(written).c_str(),
-                     OVUTF16::FromUTF8(target).c_str(),
-                     MOVEFILE_REPLACE_EXISTING) != 0;
+  return WriteInPlace(filename, contents);
 #else
-  if (ok) ok = rename(written.c_str(), target.c_str()) == 0;
-#endif
-  if (!ok) OVPathHelper::RemoveEverythingAtPath(written);
+  struct stat info;
+  const bool exists = stat(filename.c_str(), &info) == 0;
+  // A pipe cannot be swapped out, and a dangling symlink has to be followed.
+  if (exists ? !S_ISREG(info.st_mode) : lstat(filename.c_str(), &info) == 0)
+    return WriteInPlace(filename, contents);
+
+  // Replace what a symlink points at, not the link.
+  string target = filename;
+  char* resolved = exists ? realpath(filename.c_str(), NULL) : NULL;
+  if (resolved) target = resolved;
+  free(resolved);
+
+  string pattern = target + ".XXXXXX";
+  const int fd = mkstemp(&pattern[0]);
+  // No new files here (a read-only directory, /dev/stdout), but the target
+  // itself may still be writable.
+  if (fd < 0) return WriteInPlace(filename, contents);
+
+  const mode_t mask = umask(0);
+  umask(mask);
+  fchmod(fd, exists ? info.st_mode & 0777 : 0666 & ~mask);
+  FILE* f = fdopen(fd, "wb");
+  if (!f) close(fd);
+  const bool ok = f && WriteAndClose(f, contents) &&
+                  rename(pattern.c_str(), target.c_str()) == 0;
+  if (!ok) unlink(pattern.c_str());
   return ok;
+#endif
 }
 
 }  // namespace

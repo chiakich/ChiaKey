@@ -289,7 +289,7 @@ static void TestImports() {
   Expect("block-bad-schema", header + one + Block("CREATE TABLE user_bigram_cache (qstring);INSERT INTO user_bigram_cache VALUES ('x')"),
          "ok, learning lost / 測試|2|-3.0|0.5 / kept");
   Expect("block-garbage", header + one + "<database>\nzz00\n</database>\n",
-         "ok / 測試|2|-3.0|0.5 / kept");
+         "ok, learning lost / 測試|2|-3.0|0.5 / kept");
   Expect("block-odd-digit", header + one + Replace(Block(kBigramBlock), "\n</database>", "0\n</database>"),
          "ok / 測試|2|-3.0|0.5 / imported");
   const string block = Block(kBigramBlock);
@@ -300,6 +300,10 @@ static void TestImports() {
          "ok, learning lost / 測試|2|-3.0|0.5 / kept");
   Expect("block-missing-line", header + one + block.substr(0, 71) + block.substr(132),
          "ok, learning lost / 測試|2|-3.0|0.5 / kept");
+  Expect("block-missing-first-line", header + one + "<database>\n" + block.substr(72),
+         "ok, learning lost / 測試|2|-3.0|0.5 / kept");
+  Expect("voicing-mark", header + "ｶﾞ\tㄍㄚ\t-3.0\t0.0\n",
+         "ok / ｶﾞ|1|-3.0|0.0 / kept");
   ExpectPath("missing", g_root + "/absent",
          "false /  / kept");
   ExpectPath("directory", g_root,
@@ -456,6 +460,28 @@ static void TestImportIntoLockedDatabase() {
   }
 }
 
+// A phrase that cannot be written takes the ones before it back out.
+static void TestFailedInsertRollsBack() {
+  const string path = g_root + "/failing.txt";
+  WriteBytes(path,
+             "MJSR version 1.0.0\n測試\tㄘㄜˋ,ㄕˋ\t-3.0\t0.5\n"
+             "側室\tㄘㄜˋ,ㄕˋ\t-3.0\t0.5\n" +
+                 Block(kBigramBlock));
+  for (int i = 0; i < kImplementationCount; ++i) {
+    Subject subject((Implementation)i, "failing");
+    Execute(subject.db(),
+            "INSERT INTO user_bigram_cache VALUES ('old', 'a', 'kept', -2.0);"
+            "CREATE TRIGGER refuse BEFORE INSERT ON user_unigrams WHEN "
+            "NEW.current = '側室' BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    CHECK(subject.import(path) == "false");
+    CHECK(Rows(subject.db(), "SELECT current FROM user_unigrams").empty());
+    CHECK(Rows(subject.db(), "SELECT current FROM user_bigram_cache") ==
+          "kept");
+    Execute(subject.db(), "DROP TRIGGER refuse");
+    CHECK(subject.import(path) == "ok");
+  }
+}
+
 static void TestExportToMissingDirectoryFails() {
   for (int i = 0; i < kImplementationCount; ++i) {
     Subject subject((Implementation)i, "unwritable");
@@ -480,6 +506,7 @@ int main(int argc, char** argv) {
   TestExportWithoutLearningTable();
   TestExportOfDamagedRow();
   TestImportIntoLockedDatabase();
+  TestFailedInsertRollsBack();
   TestExportToMissingDirectoryFails();
 
   [pool release];

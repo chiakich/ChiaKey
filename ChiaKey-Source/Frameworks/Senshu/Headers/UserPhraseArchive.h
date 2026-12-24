@@ -152,40 +152,18 @@ class UserPhraseArchive {
   static ImportResult ImportFile(sqlite3* db, const std::string& path,
                                  const ImportOptions& options) {
     ImportResult result;
+    const TemporaryFile temporary(options.temporaryPath);
     std::string contents;
     if (!ReadFile(path, &contents, &result.error)) return result;
     return Import(db, contents, options);
   }
 
-  static ImportResult Import(sqlite3* db, const std::string& contents,
-                             const ImportOptions& options) {
-    ImportResult result;
-    LineReader lines(contents);
-    std::string line;
-    if (!lines.next(&line) || !ContainsNoCase(line, "mjsr version 1.0.0")) {
-      result.error = "not an MJSR 1.0.0 file";
-      return result;
-    }
-
-    bool sawBlock = false;
-    if (!ImportPhrases(db, &lines, options, &sawBlock, &result.error))
-      return result;
-    result.imported = true;
-
-    // Backups made before the p99 prior carry the old placeholder weights.
-    if (options.userPhrasePrior &&
-        UserPhrasePriorsNeedMigration(db, "user_unigrams"))
-      MigrateUserPhrasePriors(db, "user_unigrams", options.userPhrasePrior());
-
-    result.learningRestored =
-        !sawBlock || ImportLearningBlock(db, &lines, options, &result);
-    return result;
-  }
-
   // The whole file as text. `temporaryPath` is where the learning block is
-  // built; removed again afterwards.
+  // built; removed again afterwards. False rather than a file without that
+  // block, which would take the place of a complete backup.
   static bool Export(sqlite3* db, const ReadingCodec& codec,
                      const std::string& temporaryPath, std::string* out) {
+    const TemporaryFile temporary(temporaryPath);
     *out = "MJSR version 1.0.0\n";
     {
       Statement select(
@@ -212,17 +190,37 @@ class UserPhraseArchive {
     }
 
     std::string block;
-    if (BuildLearningBlock(db, temporaryPath, &block)) {
-      *out +=
-          "\n# What follows is the \"Automatic Learning\" database, do not "
-          "remove this\n<database>";
-      AppendHex(block, out);
-      *out += "\n</database>\n";
-    }
+    if (!BuildLearningBlock(db, temporaryPath, &block)) return false;
+    *out +=
+        "\n# What follows is the \"Automatic Learning\" database, do not "
+        "remove this\n<database>";
+    AppendHex(block, out);
+    *out += "\n</database>\n";
     return true;
   }
 
  private:
+  // The caller may have created the file along with its name, so it goes on
+  // every way out.
+  class TemporaryFile {
+   public:
+    explicit TemporaryFile(const std::string& path) : m_path(path) {}
+    ~TemporaryFile() {
+      if (m_path.empty()) return;
+#if defined(_WIN32)
+      std::error_code ignored;
+      std::filesystem::remove(std::filesystem::u8path(m_path), ignored);
+#else
+      unlink(m_path.c_str());
+#endif
+    }
+    TemporaryFile(const TemporaryFile&) = delete;
+    TemporaryFile& operator=(const TemporaryFile&) = delete;
+
+   private:
+    const std::string m_path;
+  };
+
   class Statement {
    public:
     Statement(sqlite3* db, const std::string& sql) : m_statement(NULL) {
@@ -277,6 +275,31 @@ class UserPhraseArchive {
     std::string probability;
     std::string backoff;
   };
+
+  static ImportResult Import(sqlite3* db, const std::string& contents,
+                             const ImportOptions& options) {
+    ImportResult result;
+    LineReader lines(contents);
+    std::string line;
+    if (!lines.next(&line) || !ContainsNoCase(line, "mjsr version 1.0.0")) {
+      result.error = "not an MJSR 1.0.0 file";
+      return result;
+    }
+
+    bool sawBlock = false;
+    if (!ImportPhrases(db, &lines, options, &sawBlock, &result.error))
+      return result;
+    result.imported = true;
+
+    // Backups made before the p99 prior carry the old placeholder weights.
+    if (options.userPhrasePrior &&
+        UserPhrasePriorsNeedMigration(db, "user_unigrams"))
+      MigrateUserPhrasePriors(db, "user_unigrams", options.userPhrasePrior());
+
+    result.learningRestored =
+        !sawBlock || ImportLearningBlock(db, &lines, options, &result);
+    return result;
+  }
 
   static bool Execute(sqlite3* db, const std::string& sql) {
     return sqlite3_exec(db, sql.c_str(), NULL, NULL, NULL) == SQLITE_OK;
@@ -356,6 +379,7 @@ class UserPhraseArchive {
            (c >= 0x1dc0 && c <= 0x1dff) || (c >= 0x20d0 && c <= 0x20ff) ||
            (c >= 0x302a && c <= 0x302f) || c == 0x3099 || c == 0x309a ||
            (c >= 0xfe00 && c <= 0xfe0f) || (c >= 0xfe20 && c <= 0xfe2f) ||
+           c == 0xff9e || c == 0xff9f ||
            (c >= 0x1f3fb && c <= 0x1f3ff) || (c >= 0xe0020 && c <= 0xe007f) ||
            (c >= 0xe0100 && c <= 0xe01ef);
   }
@@ -568,7 +592,12 @@ class UserPhraseArchive {
 
     // Yahoo! KeyKey's blocks are encrypted and ours are not. One that is
     // neither costs the learning data, not the phrases already imported.
-    if (!DecryptExportDatabase(block)) return true;
+    if (!DecryptExportDatabase(block)) {
+      // 512 is SQLite's smallest page: anything else has lost bytes.
+      if (block.size() % 512 == 0) return true;
+      result->error = "learning data damaged";
+      return false;
+    }
 
     const std::string& path = options.temporaryPath;
     bool ok = !path.empty() && WriteTemporary(path, block);
@@ -577,7 +606,6 @@ class UserPhraseArchive {
       ok = false;
     }
     if (ok) ok = RestoreLearningTables(db, path, options.foreign, result);
-    RemoveTemporary(path);
     return ok;
   }
 
@@ -666,7 +694,6 @@ class UserPhraseArchive {
       if (!Execute(db, "DETACH DATABASE export")) ok = false;
     }
     if (ok) ok = ReadTemporary(path, block) && !block->empty();
-    RemoveTemporary(path);
     return ok;
   }
 
@@ -720,16 +747,6 @@ class UserPhraseArchive {
     const bool ok = !std::ferror(stream);
     std::fclose(stream);
     return ok;
-  }
-
-  static void RemoveTemporary(const std::string& path) {
-    if (path.empty()) return;
-#if defined(_WIN32)
-    std::error_code ignored;
-    std::filesystem::remove(std::filesystem::u8path(path), ignored);
-#else
-    unlink(path.c_str());
-#endif
   }
 };
 

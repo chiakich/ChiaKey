@@ -580,6 +580,7 @@ static void TestExportThroughSymlink() {
   const string target = TempPath("linked-target.txt");
   const string link = TempPath("linked.txt");
   ofstream(target.c_str()) << "earlier backup";
+  CHECK(chmod(target.c_str(), 0600) == 0);
   CHECK(symlink(target.c_str(), link.c_str()) == 0);
 
   OVSQLiteConnection* db = OpenUserDB(TempPath("linked.db"));
@@ -594,6 +595,43 @@ static void TestExportThroughSymlink() {
   ifstream stream(target.c_str());
   getline(stream, header);
   CHECK(header == "MJSR version 1.0.0");
+  // Still private to the user.
+  CHECK(stat(target.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600);
+}
+
+// The caller's temporary file is created with its name, so even an import that
+// never unpacks a block has to remove it.
+static void TestTemporaryFileIsRemoved() {
+  OVSQLiteConnection* db = OpenUserDB(TempPath("temporary.db"));
+  CHECK(db != 0);
+  if (!db) return;
+  UserPhraseArchive::ImportOptions options;
+  options.codec = kReadingCodec;
+  options.temporaryPath = TempPath("temporary-block");
+
+  const string noHeader = TempPath("temporary-no-header.txt");
+  ofstream(noHeader.c_str()) << "nothing";
+  const string paths[] = {noHeader, TempPath("absent"),
+                          WriteExportFile("temporary-export.txt",
+                                          BuildCacheDatabaseFile())};
+  for (const string& path : paths) {
+    ofstream(options.temporaryPath.c_str()) << "";
+    UserPhraseArchive::ImportFile(db->connection(), path, options);
+    CHECK(access(options.temporaryPath.c_str(), F_OK) != 0);
+  }
+  delete db;
+}
+
+// Better no file than one without the learning data over a complete backup.
+static void TestExportWithoutLearningBlockFails() {
+  OVSQLiteConnection* db = OpenUserDB(TempPath("no-block.db"));
+  CHECK(db != 0);
+  if (!db) return;
+  string contents;
+  CHECK(!UserPhraseArchive::Export(db->connection(), kReadingCodec,
+                                   TempPath("no/such/directory/block"),
+                                   &contents));
+  delete db;
 }
 
 // Grown with truncate(), so the size is real without writing the bytes.
@@ -713,6 +751,8 @@ int main(int argc, char** argv) {
   TestFailedRestoreRollsBackAndReportsFailure();
   TestExportImportRoundTrip();
   TestExportThroughSymlink();
+  TestTemporaryFileIsRemoved();
+  TestExportWithoutLearningBlockFails();
   TestOversizedFileIsRefused();
   TestOversizedLearningBlockIsSkipped();
   TestCreatesMissingTableWithItsUniqueKey();
