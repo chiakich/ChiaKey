@@ -86,6 +86,8 @@ static void TestCharPairStore(const string& directory) {
   CHECK(store.lookup(0x4e59, 0x7532, score) && Near(score, -0.5, step));
   CHECK(store.lookup('a', 0x1f600, score) && Near(score, 3.0, step));
   CHECK(!store.lookup(0x7532, 0x7532, score));
+  // Windows refuses to overwrite a mapped file.
+  store.close();
 
   const string good = ReadFile(path);
   CharPairStore damaged;
@@ -101,6 +103,7 @@ static void TestCharPairStore(const string& directory) {
   WriteFile(path, bytes);
   CHECK(damaged.open(path, &error));
   CHECK(!damaged.verify(&error));
+  damaged.close();
   WriteFile(path, good);
 }
 
@@ -131,6 +134,8 @@ static void TestTrigramStore(const string& directory) {
   CHECK(store.prefix(b, a) == TrigramStore::c_none);
   CHECK(!store.lookup(store.prefix(b, c), c, score));
   CHECK(!store.lookup(TrigramStore::c_none, c, score));
+  // Windows refuses to overwrite a mapped file.
+  store.close();
 
   const string good = ReadFile(path);
   TrigramStore damaged;
@@ -144,6 +149,7 @@ static void TestTrigramStore(const string& directory) {
   WriteFile(path, bytes);
   CHECK(damaged.open(path, &error));
   CHECK(!damaged.verify(&error));
+  damaged.close();
   WriteFile(path, good);
 }
 
