@@ -58,11 +58,16 @@ static OVSQLiteDatabaseService *CreateLexiconDatabaseService(
 static OVSQLiteDatabaseService *CreateLexiconPackageDatabaseService(
     const string &root, ChiaKey::LexiconV2::ActivePackage **package) {
   using namespace ChiaKey::LexiconV2;
-  std::unique_ptr<ActivePackage> candidate =
-      ActivePackage::Open(root, SupportedFormats());
-  if (!candidate) return 0;
-
   string why;
+  std::unique_ptr<ActivePackage> candidate =
+      ActivePackage::Open(root, SupportedFormats(), &why);
+  if (!candidate) {
+    if (why != ActivePackage::kNoneInstalled)
+      NSLog(@"Falling back from the installed lexicon package: %s",
+            why.c_str());
+    return 0;
+  }
+
   OVSQLiteDatabaseService *service = CreateLexiconDatabaseService(
       candidate->pathForRole(kRoleLexiconDatabase), &why);
   if (service) {

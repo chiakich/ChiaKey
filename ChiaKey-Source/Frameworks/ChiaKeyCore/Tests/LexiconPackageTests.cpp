@@ -1498,6 +1498,11 @@ static void TestFormat3(const fs::path& base) {
                        ManifestOrigin::Remote, SupportedFormats(), &manifest,
                        &error) &&
         Contains(error, "unknown role"));
+  CHECK(!ParseManifest(Replaced(good, "\"trigram-store\"",
+                                "\"/Users/alice/private\""),
+                       ManifestOrigin::Remote, SupportedFormats(), &manifest,
+                       &error) &&
+        error == "manifest: unknown role");
   CHECK(!ParseManifest(Replaced(good, "\"trigram-store\"", "\"char-pair-store\""),
                        ManifestOrigin::Remote, SupportedFormats(), &manifest,
                        &error));
