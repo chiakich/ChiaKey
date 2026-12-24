@@ -2,26 +2,28 @@
 
 狀態：已採納
 
-最後更新：2026-09-18
+最後更新：2026-12-24
 
-這份文件記錄目前的架構方向與理由。主線很簡單：保留已經能動的 macOS 輸入法路徑，逐步把 Yahoo 時代留下的資料流程與包裝假設換掉，不做整體重寫。
+這份文件記錄目前的架構方向與理由。主線很簡單：保留已經能動的 macOS 輸入法路徑，Windows 則共用同一套輸入核心，逐步把 Yahoo 時代留下的資料流程與包裝假設換掉，不做整體重寫。
 
 ## 關於維護範圍
 
-發佈主線是 macOS 繁體中文輸入法：
+發佈主線是 macOS 與 Windows 的繁體中文輸入法，兩個平台共用同一個版本號。
 
 ```text
-ChiaKey.app
-  -> macOS InputMethodKit host
-  -> ChiaKeyCore / OpenVanilla loader boundary
-  -> OpenVanilla loader bridge
-  -> OpenVanilla / PlainVanilla modules
-  -> OVIMMandarin
-  -> Senshu language model
-  -> versioned ChiaKeySource.db
+macOS（ChiaKey.app）                Windows（TSF DLL）
+  -> InputMethodKit host              -> ChiaKeyEngine
+  -> OpenVanillaLoader                -> ChiaKeyCore::Runtime / Engine
+                    \                /
+                     -> PVLoader（OpenVanilla / PlainVanilla modules）
+                     -> OVIMMandarin
+                     -> Senshu language model
+                     -> V2 詞庫套件
 ```
 
-暫時先不管 Windows、舊 TSM loader、Yahoo web integrations 或 installer-era helpers。
+macOS host 自己組裝 `PVLoader`，目前沒有使用 `ChiaKeyCore` 的 `Runtime`，只共用詞庫套件的安裝與驗證程式。Windows 的架構與限制見 [WindowsImplementation.md](WindowsImplementation.md)。
+
+不處理舊 TSM loader、Yahoo web integrations 與 installer-era helpers。
 
 ## 主要決策
 
@@ -39,7 +41,7 @@ Objective-C++ InputMethodKit runtime 先留著，實測現在的狀態已經能�
 
 `ChiaKeyCore` 分兩層：
 
-- `Runtime`：一個 process 一份。開一次 `ChiaKeySource.db`、建 `PVLoader` 與 OVIMMandarin 靜態 package（SmartMandarin、TraditionalMandarin、AssociatedPhrase）、持有 Smart Mandarin 的設定。設定與 loader 狀態以 plist 存在 host 給的 `writablePath/Preferences/` 底下，不碰平台的使用者偏好目錄。
+- `Runtime`：一個 process 一份。開一次詞庫、建 `PVLoader` 與 OVIMMandarin 靜態 package（SmartMandarin、TraditionalMandarin、AssociatedPhrase）、持有 Smart Mandarin 的設定。設定與 loader 狀態以 plist 存在 host 給的 `writablePath/Preferences/` 底下，不碰平台的使用者偏好目錄。
 - `Engine`：一個文字欄位一份。包住 `PVLoaderContext`，對外只暴露 key event、state snapshot、以 absolute index 選字、commit acknowledgement。候選面板、around filter 與 output filter 都由 `PVLoaderContext` 處理，行為與 IMK host 一致。
 
 `Engine::Create` 仍保留給單一 context 的 host，它會自己建一個私有 `Runtime`。`Runtime` 有一把 recursive mutex，所有 `Engine` 呼叫都經過它，TSF 這種 in-process 多 thread 的 host 可以直接用。
@@ -56,7 +58,7 @@ IMK host 繼續用 inline marked text，候選窗跟工具窗自己畫。沒有�
 
 ### 偏好設定作為維護中心
 
-偏好設定 app 的目標角色是使用者面向的維護介面：顯示 app 版本與 input source identity、顯示目前詞庫版本與安裝路徑、檢查 `ChiaKey-Lexicon` 的 GitHub Releases、透過跟 CLI 相同的 validation path 安裝詞庫、可行時重整 process、清楚顯示驗證失敗原因、提供開啟 Application Support 與複製診斷資訊的入口。
+偏好設定 app 的目標角色是使用者面向的維護介面：顯示 app 版本與 input source identity、顯示目前詞庫版本與安裝路徑、檢查 `ChiaKey-Lexicon-V2` 的 GitHub Releases、透過跟 CLI 相同的 validation path 安裝詞庫、可行時重整 process、清楚顯示驗證失敗原因、提供開啟 Application Support 與複製診斷資訊的入口。
 
 這套維護 UI 目前還沒做（見 [ModernizationPlan.md](ModernizationPlan.md)）。偏好設定與 CLI 已經改用檔案 + distributed notification 跟執行中的 IME 溝通，不再依賴 XPC。細節見 [PhraseEditorRewrite.md](PhraseEditorRewrite.md)。在 runtime 穩定前，把偏好設定擴張並非首要目標。
 
@@ -68,11 +70,13 @@ IMK host 繼續用 inline marked text，候選窗跟工具窗自己畫。沒有�
 
 ### App repo (`chiakich/ChiaKey`)
 
-負責 macOS app 與 InputMethodKit runtime、runtime 目前需要的 OpenVanilla/PlainVanilla source、偏好設定與詞彙編輯器、本機安裝與測試 scripts、詞庫 installer 與 validator、app 內建 fallback DB，以及架構/更新/相容性文件。
+負責 macOS app 與 InputMethodKit runtime、Windows TSF host 與安裝程式、runtime 目前需要的 OpenVanilla/PlainVanilla source、偏好設定與詞彙編輯器、本機安裝與測試 scripts、詞庫 installer 與 validator、app 內附詞庫套件的版本釘選，以及架構/更新/相容性文件。
 
-### 詞庫 repo (`chiakich/ChiaKey-Lexicon`)
+### 詞庫 repo (`chiakich/ChiaKey-Lexicon-V2`)
 
-負責 source manifests 與 attribution、normalized lexicon source data、DB build scripts、release metadata、generated DB 的 GitHub Release assets，以及 lexicon CI checks。Generated `ChiaKeySource.db` 放在 GitHub Release assets，不進一般 git history。App repo 只把詞庫 repo 或 release artifact 產出的 DB 當本機 bundled fallback，不保存 raw lexicon source，也不執行 DB build pipeline。
+負責詞庫來源與 attribution、統計資料、建置與打包 scripts，以及簽章後的 GitHub Release assets。App repo 只以 `Packaging/LexiconV2/bundled-package.env` 釘選一個版本，發版時由 `Scripts/fetch-lexicon-v2.sh` 下載並內附，不保存詞庫原始資料，也不建置詞庫。
+
+v1.x 使用的 `chiakich/ChiaKey-Lexicon`（`ChiaKeySource.db`）自 2.0 起不再載入，只有部分開發腳本仍拿它當測試資料。
 
 ## Runtime 資料權責
 
@@ -81,7 +85,7 @@ IMK host 繼續用 inline marked text，候選窗跟工具窗自己畫。沒有�
 詞庫更新不能直接覆蓋 user data。Release data 可以刷新 `canned_messages` 這類 prepopulated service data，但個人詞跟學習狀態要確認留在使用者資料層。
 
 ```text
-已安裝套件：~/Library/Application Support/ChiaKey/LexiconV2/f2/（current.json 指向的套件）
+已安裝套件：~/Library/Application Support/ChiaKey/LexiconV2/f<格式>/（current.json 指向的套件）
 Fallback：ChiaKey.app/Contents/Resources/LexiconV2/（app 內附的套件）
 ```
 
@@ -92,7 +96,7 @@ Fallback：ChiaKey.app/Contents/Resources/LexiconV2/（app 內附的套件）
 
 無法測試、沒有維護需求、對於 build、test 沒有幫助，或者它根本不是輸入法功能，就可以移除或封存。舉例像 OneKey 服務等 Yahoo web-service，非輸入法核心功能，可先移除。
 
-高信心 candidates：Windows loader、Windows installer、Visual Studio project、historical studies 與 internal documents、confirmed-unused helper utilities、產品沒有 exposes 的資料檔與模組。
+高信心 candidates：historical studies 與 internal documents、confirmed-unused helper utilities、產品沒有 exposes 的資料檔與模組。
 
 需要先查 build graph 的 candidates：目前產品沒有 exposes 的 extra modules、`Takao.xcodeproj` 仍引用的 helper apps、仍由 runtime 或偏好設定間接載入的資料檔、仍影響 signing/packaging/local install scripts 的 legacy helper。
 
@@ -110,13 +114,13 @@ Cleanup 用小 commit 進行，且保持 `Takao-All` 可編譯。
 
 ## 測試基線
 
-每個 cleanup 或 runtime change 都要維持：基本注音組字（`ㄋㄧˇ ㄏㄠˇ` -> `你好`）、候選窗顯示/選字/翻頁/取消、全型標點（`Shift+,` -> `，`）、符號表可從 `canned_messages` 顯示分類、Caps Lock/native ASCII 行為符合現代 macOS 慣例、倉頡與簡易維持可用（除非有明確決策移除）、外部詞庫驗證失敗時 fallback 到 bundled DB、App 切換後不留下 stale marked text。
+每個 cleanup 或 runtime change 都要維持：基本注音組字（`ㄋㄧˇ ㄏㄠˇ` -> `你好`）、候選窗顯示/選字/翻頁/取消、全型標點（`Shift+,` -> `，`）、符號表可從 `canned_messages` 顯示分類、Caps Lock/native ASCII 行為符合現代 macOS 慣例、倉頡與簡易維持可用（除非有明確決策移除）、已安裝的詞庫套件驗證失敗時 fallback 到內附套件、App 切換後不留下 stale marked text。
 
 重要 app targets：TextEdit、Safari、Chrome、VS Code/Discord/Slack/Notion/Obsidian 等 Electron apps、Terminal。
 
 ## 非目標
 
-短期內先不做：Swift rewrite、engine rewrite、Windows support、舊 TSM loader support、Yahoo web services相關功能、第三方詞庫資料。
+短期內先不做：Swift rewrite、engine rewrite、舊 TSM loader support、Yahoo web services相關功能、第三方詞庫資料。
 
 ## AI coding agent 資訊揭露
 

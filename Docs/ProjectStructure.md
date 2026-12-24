@@ -1,6 +1,6 @@
 # 專案目錄結構
 
-最後更新：2026-10-03
+最後更新：2026-12-24
 
 這份文件固定 ChiaKey repo 的資料夾分工。整理原則是：現有 macOS
 InputMethodKit target 先不做破壞性搬移；共用輸入核心、Windows TSF host 與獨立 iOS repo
@@ -13,7 +13,7 @@ InputMethodKit target 先不做破壞性搬移；共用輸入核心、Windows TS
 ├── ChiaKey-Source/      # 主要 source tree
 ├── Docs/                # 架構、Windows / iOS 實作、詞庫 contract、roadmap、目錄結構
 ├── Scripts/             # 本機 build、install、驗證與維護 scripts
-├── Packaging/           # Windows Inno Setup 安裝器
+├── Packaging/           # macOS / Windows 安裝程式、內附詞庫釘版、部件組字資料
 ├── CONTRIBUTING.md      # macOS / Windows 開發與 commit message 規則
 ├── KeyKey.xcworkspace   # workspace 入口
 ├── README.MD
@@ -36,7 +36,7 @@ ChiaKey-Source/
 
 ## Runtime Layers
 
-目前主線 runtime 分成四層：
+Runtime 分成四層。Windows 經過 `ChiaKeyCore`，macOS 則由 `OpenVanillaLoader` 自己組裝：
 
 ```text
 Platform host
@@ -58,9 +58,9 @@ ChiaKey-Source/Frameworks/ChiaKeyCore/
 └── Tests/               # core-level smoke tests
 ```
 
-編譯時需要的 source 清單與 module identifier 定義集中在
-`Scripts/test-core-smoke.sh` 的 `CORE_SOURCES` / `CORE_DEFINES`；新 host 的
-build 檔請以它為準。plist 走 `PVPropertyListExpat.cpp`，需要 expat。
+編譯時需要的 source 清單與 module identifier 定義在 `Scripts/core-build-settings.sh`
+的 `CORE_SOURCES` / `CORE_DEFINES`（腳本共用）與 `ChiaKeyCore/CMakeLists.txt`
+（Windows、Linux），兩份要一起改。plist 走 `PVPropertyListExpat.cpp`，需要 expat。
 
 `Frameworks/HeaderShims/` 提供 framework-style include symlink，讓
 `ChiaKeyCore` 與 iOS syntax checks 可以解析 `<OpenVanilla/...>`、
@@ -166,14 +166,9 @@ Scripts/dev-install-local.sh
 
 ## Resources
 
-目前 bundled fallback DB 仍在歷史 distribution path：
+App 內附的詞庫是 V2 套件，版本釘在 `Packaging/LexiconV2/bundled-package.env`，
+由 `Scripts/fetch-lexicon-v2.sh` 下載，macOS 與 Windows 同一次發佈使用同一份。
+格式與安裝規則見 [LexiconV2Contract.md](LexiconV2Contract.md)。
 
-```text
-ChiaKey-Source/Distributions/Takao/CookedDatabase/ChiaKeySource.db
-```
-
-這條路徑仍被既有 build 與 scripts 使用，但 DB 由 ChiaKey-Lexicon release
-artifact 或本機 lexicon DB 提供；app repo 不再保留 historical `DataSource`
-raw files，也不在打包流程中重建詞庫 DB。未來若 macOS 與 iOS 共用 bundled
-runtime resources，可以新增中性的 resource 入口，再讓各平台 target copy 到
-自己的 bundle。
+V1 的 `ChiaKey-Source/Distributions/Takao/CookedDatabase/ChiaKeySource.db`
+不進 git，也不會被 app 載入；只有部分測試與開發腳本在本機找得到它時會拿來當測資。
