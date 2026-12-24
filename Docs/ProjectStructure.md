@@ -60,7 +60,7 @@ ChiaKey-Source/Frameworks/ChiaKeyCore/
 
 編譯時需要的 source 清單與 module identifier 定義在 `Scripts/core-build-settings.sh`
 的 `CORE_SOURCES` / `CORE_DEFINES`（腳本共用）與 `ChiaKeyCore/CMakeLists.txt`
-（Windows、Linux），兩份要一起改。plist 走 `PVPropertyListExpat.cpp`，需要 expat。
+（Windows、Linux），兩份要一起改；`Takao.xcodeproj` 另有自己的清單。plist 走 `PVPropertyListExpat.cpp`，需要 expat。
 
 `Frameworks/HeaderShims/` 提供 framework-style include symlink，讓
 `ChiaKeyCore` 與 iOS syntax checks 可以解析 `<OpenVanilla/...>`、
@@ -167,8 +167,10 @@ Scripts/dev-install-local.sh
 ## Resources
 
 App 內附的詞庫是 V2 套件，版本釘在 `Packaging/LexiconV2/bundled-package.env`，
-由 `Scripts/fetch-lexicon-v2.sh` 下載，macOS 與 Windows 同一次發佈使用同一份。
+macOS 與 Windows 同一次發佈使用同一份。macOS 由 `Scripts/fetch-lexicon-v2.sh` 下載，
+Windows 由 `release-windows.yml` 依同一份釘版下載。
 格式與安裝規則見 [LexiconV2Contract.md](LexiconV2Contract.md)。
 
 V1 的 `ChiaKey-Source/Distributions/Takao/CookedDatabase/ChiaKeySource.db`
-不進 git，也不會被 app 載入；只有部分測試與開發腳本在本機找得到它時會拿來當測資。
+不進 git，也不會被 app 載入，但仍是測試資料：CI 與 Windows 發版流程會從
+`ChiaKey-Lexicon` 下載它，`test-core-smoke.sh` 在本機找不到時也會下載。

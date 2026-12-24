@@ -21,7 +21,7 @@ macOS（ChiaKey.app）                Windows（TSF DLL）
                      -> V2 詞庫套件
 ```
 
-macOS host 自己組裝 `PVLoader`，目前沒有使用 `ChiaKeyCore` 的 `Runtime`，只共用詞庫套件的安裝與驗證程式。Windows 的架構與限制見 [WindowsImplementation.md](WindowsImplementation.md)。
+macOS 輸入法本體自己組裝 `PVLoader`，目前沒有使用 `ChiaKeyCore` 的 `Runtime`，只共用詞庫套件的安裝與驗證程式。Windows 的架構與限制見 [WindowsImplementation.md](WindowsImplementation.md)。
 
 不處理舊 TSM loader、Yahoo web integrations 與 installer-era helpers。
 
@@ -60,7 +60,7 @@ IMK host 繼續用 inline marked text，候選窗跟工具窗自己畫。沒有�
 
 偏好設定 app 的目標角色是使用者面向的維護介面：顯示 app 版本與 input source identity、顯示目前詞庫版本與安裝路徑、檢查 `ChiaKey-Lexicon-V2` 的 GitHub Releases、透過跟 CLI 相同的 validation path 安裝詞庫、可行時重整 process、清楚顯示驗證失敗原因、提供開啟 Application Support 與複製診斷資訊的入口。
 
-這套維護 UI 目前還沒做（見 [ModernizationPlan.md](ModernizationPlan.md)）。偏好設定與 CLI 已經改用檔案 + distributed notification 跟執行中的 IME 溝通，不再依賴 XPC。細節見 [PhraseEditorRewrite.md](PhraseEditorRewrite.md)。在 runtime 穩定前，把偏好設定擴張並非首要目標。
+更新頁已能顯示詞庫版本、檢查並安裝更新，其餘維護功能還沒做（見 [ModernizationPlan.md](ModernizationPlan.md)）。偏好設定與 CLI 已經改用檔案 + distributed notification 跟執行中的 IME 溝通，不再依賴 XPC。細節見 [PhraseEditorRewrite.md](PhraseEditorRewrite.md)。在 runtime 穩定前，把偏好設定擴張並非首要目標。
 
 ### 倉頡與簡易先保留
 
@@ -74,9 +74,9 @@ IMK host 繼續用 inline marked text，候選窗跟工具窗自己畫。沒有�
 
 ### 詞庫 repo (`chiakich/ChiaKey-Lexicon-V2`)
 
-負責詞庫來源與 attribution、統計資料、建置與打包 scripts，以及簽章後的 GitHub Release assets。App repo 只以 `Packaging/LexiconV2/bundled-package.env` 釘選一個版本，發版時由 `Scripts/fetch-lexicon-v2.sh` 下載並內附，不保存詞庫原始資料，也不建置詞庫。
+負責詞庫來源與 attribution、統計資料、建置與打包 scripts，以及簽章後的 GitHub Release assets。App repo 只以 `Packaging/LexiconV2/bundled-package.env` 釘選一個版本，兩個平台發版時各自下載這個版本並內附，不保存詞庫原始資料，也不建置詞庫。
 
-v1.x 使用的 `chiakich/ChiaKey-Lexicon`（`ChiaKeySource.db`）自 2.0 起不再載入，只有部分開發腳本仍拿它當測試資料。
+v1.x 使用的 `chiakich/ChiaKey-Lexicon`（`ChiaKeySource.db`）自 2.0 起 app 不再載入，但 CI、Windows 發版流程與部分腳本仍會下載它當測試資料，所以還不能下架。
 
 ## Runtime 資料權責
 
