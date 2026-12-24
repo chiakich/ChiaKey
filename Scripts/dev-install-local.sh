@@ -246,6 +246,35 @@ bundle_lexicon_v2() {
   run "${ROOT_DIR}/Scripts/bundle-lexicon-v2.sh" --app "${BUILT_APP}" --from "${from}"
 }
 
+# macOS may relaunch the app mid-swap; that launch is killed and not retried.
+start_dev_app() {
+  local pattern="${DEV_APP_NAME}/Contents/MacOS/${PROCESS_NAME}"
+  local attempt pid
+
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    print_command /usr/bin/open -g "${INSTALL_APP}"
+    return
+  fi
+
+  for attempt in 1 2 3 4 5; do
+    run_allow_fail /usr/bin/open -g "${INSTALL_APP}"
+    sleep 2
+    pid="$(/usr/bin/pgrep -f "${pattern}" | /usr/bin/head -n 1 || true)"
+    if [[ -n "${pid}" ]] &&
+      /usr/sbin/lsof -p "${pid}" 2>/dev/null | /usr/bin/grep "/lexicon\.db$" >/dev/null; then
+      echo "Dev input method is running with its lexicon open (pid ${pid})."
+      return
+    fi
+  done
+
+  if [[ -z "${pid}" ]]; then
+    echo "Dev app installed, but it did not start. Look for a ChiaKey report in ~/Library/Logs/DiagnosticReports." >&2
+  else
+    echo "Dev app started (pid ${pid}), but it has no lexicon open." >&2
+  fi
+  return 1
+}
+
 require_value() {
   local option="$1"
   local value="${2:-}"
@@ -447,12 +476,19 @@ if [[ "${DRY_RUN}" != "1" ]] && ! "${INSTALL_APP}/Contents/MacOS/${PROCESS_NAME}
   MODE_ENABLED=0
 fi
 
+APP_RUNNING=1
+start_dev_app || APP_RUNNING=0
+
 if [[ "${OPEN_SETTINGS}" == "1" ]]; then
   run /usr/bin/open "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"
 fi
 
 if [[ "${MODE_ENABLED}" != "1" ]]; then
   echo "Dev app installed, but its input mode is not enabled. Add ${DEV_DISPLAY_NAME} in Keyboard settings, then rerun this script." >&2
+  exit 1
+fi
+
+if [[ "${APP_RUNNING}" != "1" ]]; then
   exit 1
 fi
 
