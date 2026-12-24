@@ -1,5 +1,5 @@
 # Sourced by the scripts that build ChiaKeyCore with plain clang++.
-# Expects SOURCE_DIR. Keep in sync with Scripts/test-ios-core-syntax.sh.
+# Expects SOURCE_DIR. Keep in sync with ChiaKeyCore/CMakeLists.txt.
 HEADER_SHIMS="$SOURCE_DIR/Frameworks/HeaderShims"
 CORE_DEFINES=(
   -DOV_USE_SQLITE
