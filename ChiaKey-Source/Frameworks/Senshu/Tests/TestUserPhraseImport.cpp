@@ -579,6 +579,7 @@ static void TestExportImportRoundTrip() {
 static void TestExportThroughSymlink() {
   const string target = TempPath("linked-target.txt");
   const string link = TempPath("linked.txt");
+  remove(link.c_str());
   ofstream(target.c_str()) << "earlier backup";
   CHECK(chmod(target.c_str(), 0600) == 0);
   CHECK(symlink(target.c_str(), link.c_str()) == 0);

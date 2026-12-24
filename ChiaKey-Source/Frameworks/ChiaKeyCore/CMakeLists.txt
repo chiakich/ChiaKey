@@ -371,17 +371,10 @@ if(BUILD_TESTING AND CHIAKEY_ENGINE_TESTS)
     if(NOT WIN32)
         # unistd.h, and a SQLite newer than the bundled 3.6.11.
         add_senshu_test(TestUserPhraseImport)
-        target_sources(TestUserPhraseImport PRIVATE
-            "${CHIAKEY_SOURCE}/Frameworks/Minotaur/Source/Minotaur.cpp")
-        target_include_directories(TestUserPhraseImport PRIVATE
-            "${CHIAKEY_SOURCE}/Frameworks/Minotaur/Headers"
-            "${SENSHU_DIR}/Source")
+        target_include_directories(TestUserPhraseImport PRIVATE "${SENSHU_DIR}/Source")
         # Lowered so the test can cross it without 192 MiB of hex.
         target_compile_definitions(TestUserPhraseImport PRIVATE
             SENSHU_MAX_LEARNING_BLOB_SIZE=65536UL)
-        if(NOT APPLE)
-            target_link_libraries(TestUserPhraseImport PRIVATE OpenSSL::Crypto)
-        endif()
     endif()
 
     if(APPLE)

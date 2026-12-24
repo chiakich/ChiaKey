@@ -154,7 +154,7 @@ C++ 的三處可共用一份鍵名與預設值。C# 與 Objective-C 用測試比
 
 ### 9. 符號表合併邏輯重複（價值低、風險低）
 
-`ChiaKeyCore.cpp:238` 的註解寫明它與 macOS 的 `mergeCannedMessagesData`（`OpenVanillaLoader.mm:1038`）是同一套合併規則。
+`ChiaKeyCore.cpp:238` 的註解寫明它與 macOS 的 `mergeCannedMessagesData`（`OpenVanillaLoader.mm`）是同一套合併規則。
 macOS 可改用核心版本。
 
 **2026-12-24 已處理相同的部分**：兩邊並不完全相同。分類的走訪與日期過濾、`UserCannedMessages.txt` 的讀取是一樣的，
@@ -171,26 +171,20 @@ macOS 可改用核心版本。
 | 同時有 `Messages` 與 `IsSymbolButtonList` 的分類 | 顯示訊息清單 | 顯示符號按鈕 |
 | 詞庫的 `canned_messages` | 經 `fetchLatestValueByKeyAndPopulateUserDB`，可取自使用者資料庫 | 只讀詞庫 |
 
-### 10. 簽章模組機制已無作用（價值中、風險低）
+### 10. 簽章模組機制（已處理）
 
-- `YKSignedModuleLoadingSystem` 只載入 `/Library/Application Support/ChiaKey/SignedModules` 裡、用 Yahoo 時代金鑰簽過的
-  模組（`OpenVanillaLoader.mm:547`）。repo 的打包流程沒有任何簽署步驟，也沒有對應私鑰。
-- 一般的 `Modules` 目錄不驗簽就會載入（`OpenVanillaLoader.mm:563`），所以它也沒有提供實際保護。
-- 相關的 `Keyring`、`Minotaur` 與 `ModuleSign` target 約 1,800 行。其中 `SQLiteCryptoInit.cpp`、`DevPublicKey.c`、
-  `DevUserDBKeyPhrase.c`、`DevVendorDBKeyPhrase.c` 只彼此引用，外部沒有呼叫者，SEE 加密早已停用。
+2026-12-24 依使用者決定移除。它只載入 `/Library/Application Support/ChiaKey/SignedModules` 裡、用 Yahoo! 時代金鑰簽過的
+模組，repo 沒有對應私鑰，也沒有簽署步驟。v1.2.4 起驗簽就一律失敗，實際上已載入不了任何模組。一併移除只為它存在的 `Keyring`、`Minotaur` 與 `ModuleSign`。
 
-`BPMFUserPhraseHelper.cpp:242` 還借用 `Minotaur` 的十六進位解碼，要先換掉（第 2 項完成後自然消失）。
-移除前請確認沒有使用者仍在用舊的簽章模組。`ACKNOWLEDGEMENTS` 的出處要保留。
+`Modules` 目錄的一般模組仍照舊載入，不驗簽。詞庫套件的簽章驗證與 app 簽章是另外的機制，沒有改動。
+`ACKNOWLEDGEMENTS` 保留 Minotaur 的出處。
 
 ### 11. 沒有被建置的程式碼（已處理）
 
 2026-12-24 已刪除：10 個沒有納入建置的 `ModulePackages` 模組、重複的 `OVLoaderUserPersistence.cpp`、`Frameworks/Graphene`、
 沒有被引用的 Ruby／Perl 腳本、`ExternalLibraries/zlib`，以及只處理 V1 資料庫的 `SenshuBuilder` 與 `PhraseTool`。
 
-刻意保留：
-
-- `TestOpenVanilla` 與 `UnitTest++`：是 OpenVanilla 的單元測試，只是不在 `Takao-All` 的相依鏈裡。
-- `ModuleSign`：與簽章模組機制一起決定（第 10 項）。
+刻意保留 `TestOpenVanilla` 與 `UnitTest++`：是 OpenVanilla 的單元測試，只是不在 `Takao-All` 的相依鏈裡。
 
 ### 12. 文件互相矛盾（價值中、風險低）
 
