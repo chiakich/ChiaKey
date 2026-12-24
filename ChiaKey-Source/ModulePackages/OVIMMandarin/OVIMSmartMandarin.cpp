@@ -30,6 +30,7 @@
 
 #include "OVIMMandarinKeyUtils.h"
 #include "OVIMMandarinConfig.h"
+#include "OVIMSmartMandarinSettings.h"
 
 //#ifdef OVIMSMARTMANDARIN_USE_SQLITE_CRYPTO
 // using namespace std;
@@ -38,6 +39,7 @@
 //#endif
 
 namespace OpenVanilla {
+namespace Settings = SmartMandarinSettings;
 
 static bool OVIMSmartMandarinShouldCommitShiftedLetter(const OVKey* key) {
   if (!key->isShiftPressed() || key->isCapsLockOn() ||
@@ -1480,19 +1482,23 @@ OVIMSmartMandarin::OVIMSmartMandarin()
       m_cacheFlushKeyCounter(0)
       //    , m_BPMFDB(0)
       ,
-      m_cfgCandidateCursorAtEndOfTargetBlock(false),
-      m_cfgComposingTextBufferSize(20)
+      m_cfgCandidateCursorAtEndOfTargetBlock(
+          Settings::kCandidateCursorAtEndOfTargetBlockDefault),
+      m_cfgComposingTextBufferSize(Settings::kComposingTextBufferSizeDefault)
 #ifndef WIN32
       ,
-      m_cfgShowCandidateListWithSpace(true),
-      m_cfgClearComposingTextWithEsc(false)
+      m_cfgShowCandidateListWithSpace(
+          Settings::kShowCandidateListWithSpaceDefault),
+      m_cfgClearComposingTextWithEsc(
+          Settings::kClearComposingTextWithEscDefault)
 #else
       ,
       m_cfgShowCandidateListWithSpace(false),
       m_cfgClearComposingTextWithEsc(true)
 #endif
       ,
-      m_cfgShiftKeyAlwaysCommitUppercaseCharacters(false) {
+      m_cfgShiftKeyAlwaysCommitUppercaseCharacters(
+          Settings::kShiftKeyAlwaysCommitUppercaseCharactersDefault) {
 }
 
 OVIMSmartMandarin::~OVIMSmartMandarin() {
@@ -1933,24 +1939,24 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
                                    OVLoaderService* loaderService) {
   // loaderService->logger(OVIMMANDARIN_IDENTIFIER) << "loading config" << endl;
 
-  if (moduleConfig->hasKey("KeyboardLayout"))
-    m_cfgKeyboardLayout = moduleConfig->stringValueForKey("KeyboardLayout");
+  if (moduleConfig->hasKey(Settings::kKeyboardLayoutKey))
+    m_cfgKeyboardLayout = moduleConfig->stringValueForKey(Settings::kKeyboardLayoutKey);
   else
-    m_cfgKeyboardLayout = "Standard";
+    m_cfgKeyboardLayout = Settings::kKeyboardLayoutDefault;
 
-  if (moduleConfig->hasKey("CandidateSelectionKeys"))
+  if (moduleConfig->hasKey(Settings::kCandidateSelectionKeysKey))
     m_cfgCandidateSelectionKeys =
-        moduleConfig->stringValueForKey("CandidateSelectionKeys");
+        moduleConfig->stringValueForKey(Settings::kCandidateSelectionKeysKey);
   else
-    m_cfgCandidateSelectionKeys = "";
+    m_cfgCandidateSelectionKeys = Settings::kCandidateSelectionKeysDefault;
 
-  if (moduleConfig->hasKey("CandidateCursorAtEndOfTargetBlock"))
+  if (moduleConfig->hasKey(Settings::kCandidateCursorAtEndOfTargetBlockKey))
     m_cfgCandidateCursorAtEndOfTargetBlock =
-        moduleConfig->isKeyTrue("CandidateCursorAtEndOfTargetBlock");
+        moduleConfig->isKeyTrue(Settings::kCandidateCursorAtEndOfTargetBlockKey);
 
-  if (moduleConfig->hasKey("UseCharactersSupportedByEncoding")) {
+  if (moduleConfig->hasKey(Settings::kUseCharactersSupportedByEncodingKey)) {
     string encoding =
-        moduleConfig->stringValueForKey("UseCharactersSupportedByEncoding");
+        moduleConfig->stringValueForKey(Settings::kUseCharactersSupportedByEncodingKey);
 
     // if (encoding != m_cfgUseCharactersSupportedByEncoding)
     //     m_LM->flushCache();
@@ -1958,41 +1964,44 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
     m_cfgUseCharactersSupportedByEncoding = encoding;
   }
 
-  if (moduleConfig->hasKey("ShowCandidateListWithSpace")) {
+  if (moduleConfig->hasKey(Settings::kShowCandidateListWithSpaceKey)) {
     m_cfgShowCandidateListWithSpace =
-        moduleConfig->isKeyTrue("ShowCandidateListWithSpace");
+        moduleConfig->isKeyTrue(Settings::kShowCandidateListWithSpaceKey);
   }
 
-  if (moduleConfig->hasKey("ClearComposingTextWithEsc")) {
+  if (moduleConfig->hasKey(Settings::kClearComposingTextWithEscKey)) {
     m_cfgClearComposingTextWithEsc =
-        moduleConfig->isKeyTrue("ClearComposingTextWithEsc");
+        moduleConfig->isKeyTrue(Settings::kClearComposingTextWithEscKey);
   }
 
-  if (moduleConfig->hasKey("ComposingTextBufferSize")) {
-    size_t s = (size_t)moduleConfig->intValueForKey("ComposingTextBufferSize");
+  if (moduleConfig->hasKey(Settings::kComposingTextBufferSizeKey)) {
+    size_t s = (size_t)moduleConfig->intValueForKey(Settings::kComposingTextBufferSizeKey);
 
     if (s > 0) m_cfgComposingTextBufferSize = s;
   }
 
-  if (moduleConfig->hasKey("ShiftKeyAlwaysCommitUppercaseCharacters")) {
+  if (moduleConfig->hasKey(Settings::kShiftKeyAlwaysCommitUppercaseCharactersKey)) {
     m_cfgShiftKeyAlwaysCommitUppercaseCharacters =
-        moduleConfig->isKeyTrue("ShiftKeyAlwaysCommitUppercaseCharacters");
+        moduleConfig->isKeyTrue(Settings::kShiftKeyAlwaysCommitUppercaseCharactersKey);
   } else {
-    m_cfgShiftKeyAlwaysCommitUppercaseCharacters = false;
+    m_cfgShiftKeyAlwaysCommitUppercaseCharacters =
+        Settings::kShiftKeyAlwaysCommitUppercaseCharactersDefault;
   }
 
   m_cfgBacktickPunctuationPrefix =
-      moduleConfig->hasKey("BacktickPunctuationPrefix") &&
-      moduleConfig->isKeyTrue("BacktickPunctuationPrefix");
+      moduleConfig->hasKey(Settings::kBacktickPunctuationPrefixKey)
+          ? moduleConfig->isKeyTrue(Settings::kBacktickPunctuationPrefixKey)
+          : Settings::kBacktickPunctuationPrefixDefault;
 
   m_cfgToneKeyReplacesPreviousTone =
-      !moduleConfig->hasKey("ToneKeyReplacesPreviousTone") ||
-      moduleConfig->isKeyTrue("ToneKeyReplacesPreviousTone");
+      moduleConfig->hasKey(Settings::kToneKeyReplacesPreviousToneKey)
+          ? moduleConfig->isKeyTrue(Settings::kToneKeyReplacesPreviousToneKey)
+          : Settings::kToneKeyReplacesPreviousToneDefault;
   // a value this build does not know keeps the lexicon's order
   const string punctuationWidth =
-      moduleConfig->hasKey("PunctuationWidth")
-          ? moduleConfig->stringValueForKey("PunctuationWidth")
-          : string();
+      moduleConfig->hasKey(Settings::kPunctuationWidthKey)
+          ? moduleConfig->stringValueForKey(Settings::kPunctuationWidthKey)
+          : string(Settings::kPunctuationWidthDefault);
   if (punctuationWidth == "FullWidth")
     m_cfgPunctuationWidth = kPunctuationWidthFull;
   else if (punctuationWidth == "HalfWidth")
@@ -2002,8 +2011,10 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
   else
     m_cfgPunctuationWidth = kPunctuationWidthLexicon;
 
-  m_cfgLearningPaused = moduleConfig->hasKey("LearningPaused") &&
-                        moduleConfig->isKeyTrue("LearningPaused");
+  m_cfgLearningPaused =
+      moduleConfig->hasKey(Settings::kLearningPausedKey)
+          ? moduleConfig->isKeyTrue(Settings::kLearningPausedKey)
+          : Settings::kLearningPausedDefault;
   m_LM->setLearningPaused(m_cfgLearningPaused);
 
 #if CHIAKEY_TYPING_LOGS
@@ -2046,34 +2057,34 @@ static const char* PunctuationWidthName(PunctuationWidth width) {
 
 void OVIMSmartMandarin::saveConfig(OVKeyValueMap* moduleConfig,
                                    OVLoaderService* loaderService) {
-  moduleConfig->setKeyStringValue("KeyboardLayout", m_cfgKeyboardLayout);
-  moduleConfig->setKeyBoolValue("CandidateCursorAtEndOfTargetBlock",
+  moduleConfig->setKeyStringValue(Settings::kKeyboardLayoutKey, m_cfgKeyboardLayout);
+  moduleConfig->setKeyBoolValue(Settings::kCandidateCursorAtEndOfTargetBlockKey,
                                 m_cfgCandidateCursorAtEndOfTargetBlock);
-  moduleConfig->setKeyStringValue("UseCharactersSupportedByEncoding",
+  moduleConfig->setKeyStringValue(Settings::kUseCharactersSupportedByEncodingKey,
                                   m_cfgUseCharactersSupportedByEncoding);
-  moduleConfig->setKeyBoolValue("ShowCandidateListWithSpace",
+  moduleConfig->setKeyBoolValue(Settings::kShowCandidateListWithSpaceKey,
                                 m_cfgShowCandidateListWithSpace);
-  moduleConfig->setKeyBoolValue("ClearComposingTextWithEsc",
+  moduleConfig->setKeyBoolValue(Settings::kClearComposingTextWithEscKey,
                                 m_cfgClearComposingTextWithEsc);
-  moduleConfig->setKeyBoolValue("ShiftKeyAlwaysCommitUppercaseCharacters",
+  moduleConfig->setKeyBoolValue(Settings::kShiftKeyAlwaysCommitUppercaseCharactersKey,
                                 m_cfgShiftKeyAlwaysCommitUppercaseCharacters);
-  moduleConfig->setKeyBoolValue("BacktickPunctuationPrefix",
+  moduleConfig->setKeyBoolValue(Settings::kBacktickPunctuationPrefixKey,
                                 m_cfgBacktickPunctuationPrefix);
-  moduleConfig->setKeyBoolValue("ToneKeyReplacesPreviousTone",
+  moduleConfig->setKeyBoolValue(Settings::kToneKeyReplacesPreviousToneKey,
                                 m_cfgToneKeyReplacesPreviousTone);
-  moduleConfig->setKeyBoolValue("LearningPaused", m_cfgLearningPaused);
-  moduleConfig->setKeyStringValue("PunctuationWidth",
+  moduleConfig->setKeyBoolValue(Settings::kLearningPausedKey, m_cfgLearningPaused);
+  moduleConfig->setKeyStringValue(Settings::kPunctuationWidthKey,
                                   PunctuationWidthName(m_cfgPunctuationWidth));
 #if CHIAKEY_TYPING_LOGS
   moduleConfig->setKeyBoolValue("TypingRepairLog", m_cfgTypingRepairLog);
   moduleConfig->setKeyBoolValue("TypingSentenceLog", m_cfgTypingSentenceLog);
 #endif
 
-  moduleConfig->setKeyIntValue("ComposingTextBufferSize",
+  moduleConfig->setKeyIntValue(Settings::kComposingTextBufferSizeKey,
                                (int)m_cfgComposingTextBufferSize);
 
   if (m_cfgCandidateSelectionKeys.size())
-    moduleConfig->setKeyStringValue("CandidateSelectionKeys",
+    moduleConfig->setKeyStringValue(Settings::kCandidateSelectionKeysKey,
                                     m_cfgCandidateSelectionKeys);
 }
 

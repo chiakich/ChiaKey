@@ -185,19 +185,26 @@ CKC_KeyModifiers CKC_KeyModifiersNone(void) {
 }
 
 CKC_EngineConfig CKC_EngineConfigDefault(void) {
+  namespace Settings = OpenVanilla::SmartMandarinSettings;
   CKC_EngineConfig config = {};
   config.locale = "zh_TW";
-  config.keyboard_layout = "Standard";
-  config.candidate_selection_keys = "";
-  config.candidate_cursor_at_end_of_target_block = 0;
-  config.show_candidate_list_with_space = 1;
-  config.clear_composing_text_with_esc = 0;
-  config.shift_key_always_commit_uppercase_characters = 0;
-  config.composing_text_buffer_size = 20;
+  config.keyboard_layout = Settings::kKeyboardLayoutDefault;
+  config.candidate_selection_keys = Settings::kCandidateSelectionKeysDefault;
+  config.candidate_cursor_at_end_of_target_block =
+      Settings::kCandidateCursorAtEndOfTargetBlockDefault;
+  config.show_candidate_list_with_space =
+      Settings::kShowCandidateListWithSpaceDefault;
+  config.clear_composing_text_with_esc =
+      Settings::kClearComposingTextWithEscDefault;
+  config.shift_key_always_commit_uppercase_characters =
+      Settings::kShiftKeyAlwaysCommitUppercaseCharactersDefault;
+  config.composing_text_buffer_size = Settings::kComposingTextBufferSizeDefault;
   config.expandable_candidate_panel = 1;
-  config.backtick_punctuation_prefix = 0;
-  config.learning_paused = 0;
-  config.tone_key_replaces_previous_tone = 1;
+  config.backtick_punctuation_prefix =
+      Settings::kBacktickPunctuationPrefixDefault;
+  config.learning_paused = Settings::kLearningPausedDefault;
+  config.tone_key_replaces_previous_tone =
+      Settings::kToneKeyReplacesPreviousToneDefault;
   return config;
 }
 

@@ -143,10 +143,33 @@ Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 `ChiaKeyEngine.cpp:835`、`SettingsForm.cs`、`TakaoSmartPhonetic.m`。新增一項設定要改五處，預設值也各寫一次。
 C++ 的三處可共用一份鍵名與預設值。C# 與 Objective-C 用測試比對即可，不必產生程式碼。
 
+**2026-12-24 已處理**：鍵名與預設值放在 `OVIMSmartMandarinSettings.h`，module、`ChiaKeyCore`（含 C API）與 TSF 共用。
+`Scripts/tests/test_smart_mandarin_settings.py` 比對 C# 與 Objective-C，已登記在 `ChiaKeyCore` 的 CTest，PR 會執行。
+鍵名各處一致，預設值有兩處不同，維持原狀：
+
+- macOS 偏好設定的 `CandidateSelectionKeys` 預設為 `12345678`，其他地方是空字串，由 module 依鍵盤配置決定
+  （許氏為 `asdfzxcv`，倚天 26 鍵為 `asdfjkl;`）。因此開過偏好設定後，這兩種配置的選字鍵會變成數字。
+- Windows 上 module 建構子的 `ShowCandidateListWithSpace`、`ClearComposingTextWithEsc` 初始值與其他地方相反。
+  `ChiaKeyCore` 在載入 module 前就會寫入這兩個鍵，所以不影響使用者。
+
 ### 9. 符號表合併邏輯重複（價值低、風險低）
 
 `ChiaKeyCore.cpp:238` 的註解寫明它與 macOS 的 `mergeCannedMessagesData`（`OpenVanillaLoader.mm`）是同一套合併規則。
 macOS 可改用核心版本。
+
+**2026-12-24 已處理相同的部分**：兩邊並不完全相同。分類的走訪與日期過濾、`UserCannedMessages.txt` 的讀取是一樣的，
+已移到 `ChiaKeyCore/CannedMessages.h` 共用。以下差異各自保留：
+
+| 情況 | macOS | `ChiaKeyCore`（Windows） |
+| --- | --- | --- |
+| 沒有內容的分類、空的按鈕或訊息 | 保留 | 略過 |
+| 沒有 `Name` 或不是 dictionary 的分類 | 合併時保留，符號視窗載入時會丟出例外 | 略過 |
+| 訊息裡的 `\n` 兩個字元 | 不轉換 | 轉成換行 |
+| `IsSymbolButtonList` 為 `1` | 不算 | 視為 true |
+| `UserCannedMessages.txt` 用 CRLF 換行 | 每行留著 `\r` | 去掉 `\r` |
+| 只有 `Name`、沒有 `Text` 的訊息 | 送出 `Name` | 略過 |
+| 同時有 `Messages` 與 `IsSymbolButtonList` 的分類 | 顯示訊息清單 | 顯示符號按鈕 |
+| 詞庫的 `canned_messages` | 經 `fetchLatestValueByKeyAndPopulateUserDB`，可取自使用者資料庫 | 只讀詞庫 |
 
 ### 10. 簽章模組機制（已處理）
 
