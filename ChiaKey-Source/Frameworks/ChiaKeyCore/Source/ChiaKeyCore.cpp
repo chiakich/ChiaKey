@@ -3,6 +3,7 @@
 //
 
 #include "ChiaKeyCore/ChiaKeyCore.h"
+#include "ChiaKeyCore/CannedMessages.h"
 #include "ChiaKeyCore/LexiconDatabase.h"
 #include "ChiaKeyCore/LexiconPackage.h"
 
@@ -20,6 +21,7 @@
 #endif
 #include "OVIMMandarinPackage.h"
 #include "OVIMSmartMandarin.h"
+#include "OVIMSmartMandarinSettings.h"
 #include "MappedFile.h"
 
 #if defined(WIN32)
@@ -125,24 +127,25 @@ OVKey MakeKey(const KeyEvent& event) {
 }
 
 void ApplyConfig(const EngineConfig& source, OVKeyValueMap* target) {
-  target->setKeyStringValue("KeyboardLayout", source.keyboardLayout);
-  target->setKeyStringValue("CandidateSelectionKeys",
+  namespace Settings = OpenVanilla::SmartMandarinSettings;
+  target->setKeyStringValue(Settings::kKeyboardLayoutKey, source.keyboardLayout);
+  target->setKeyStringValue(Settings::kCandidateSelectionKeysKey,
                             source.candidateSelectionKeys);
-  target->setKeyBoolValue("CandidateCursorAtEndOfTargetBlock",
+  target->setKeyBoolValue(Settings::kCandidateCursorAtEndOfTargetBlockKey,
                           source.candidateCursorAtEndOfTargetBlock);
-  target->setKeyBoolValue("ShowCandidateListWithSpace",
+  target->setKeyBoolValue(Settings::kShowCandidateListWithSpaceKey,
                           source.showCandidateListWithSpace);
-  target->setKeyBoolValue("ClearComposingTextWithEsc",
+  target->setKeyBoolValue(Settings::kClearComposingTextWithEscKey,
                           source.clearComposingTextWithEsc);
-  target->setKeyBoolValue("ShiftKeyAlwaysCommitUppercaseCharacters",
+  target->setKeyBoolValue(Settings::kShiftKeyAlwaysCommitUppercaseCharactersKey,
                           source.shiftKeyAlwaysCommitUppercaseCharacters);
-  target->setKeyBoolValue("BacktickPunctuationPrefix",
+  target->setKeyBoolValue(Settings::kBacktickPunctuationPrefixKey,
                           source.backtickPunctuationPrefix);
-  target->setKeyBoolValue("ToneKeyReplacesPreviousTone",
+  target->setKeyBoolValue(Settings::kToneKeyReplacesPreviousToneKey,
                           source.toneKeyReplacesPreviousTone);
-  target->setKeyStringValue("PunctuationWidth", source.punctuationWidth);
-  target->setKeyBoolValue("LearningPaused", source.learningPaused);
-  target->setKeyIntValue("ComposingTextBufferSize",
+  target->setKeyStringValue(Settings::kPunctuationWidthKey, source.punctuationWidth);
+  target->setKeyBoolValue(Settings::kLearningPausedKey, source.learningPaused);
+  target->setKeyIntValue(Settings::kComposingTextBufferSizeKey,
                          static_cast<int>(source.composingTextBufferSize));
 }
 
@@ -236,20 +239,12 @@ SymbolItem MakeMessageItem(PVPlistValue* message, const std::string& locale) {
   return item;
 }
 
-// the same merge as the mac loader's mergeCannedMessagesData
+// Unlike the mac loader, leaves out malformed entries, empty items and empty categories.
 void AppendSymbolCategories(PVPlistValue* root, const std::string& locale,
                             const std::string& now,
                             std::vector<SymbolCategory>* categories) {
-  PVPlistValue* list = root ? root->valueForKey("CannedMessages") : nullptr;
-  if (!list) return;
-  for (std::size_t index = 0; index < list->arraySize(); ++index) {
-    PVPlistValue* entry = list->arrayElementAtIndex(index);
-    if (!entry || entry->type() != PVPlistValue::Dictionary) continue;
-    const std::string notBefore = entry->stringValueForKey("NotBefore");
-    const std::string notAfter = entry->stringValueForKey("NotAfter");
-    if ((!notBefore.empty() && now < notBefore) || (!notAfter.empty() && now > notAfter)) {
-      continue;
-    }
+  ForEachCurrentCannedMessageCategory(root, now, [&](PVPlistValue* entry) {
+    if (entry->type() != PVPlistValue::Dictionary) return;
 
     SymbolCategory category;
     category.name = LocalizedString(entry->valueForKey("Name"), locale);
@@ -284,7 +279,7 @@ void AppendSymbolCategories(PVPlistValue* root, const std::string& locale,
     if (!category.name.empty() && !category.items.empty()) {
       categories->push_back(category);
     }
-  }
+  });
 }
 
 // Keeps the plists under the host's writable path, so the core never shares
@@ -936,11 +931,8 @@ std::vector<SymbolCategory> Runtime::symbolCategories() const {
   OpenVanilla::OVFileHelper::OpenIFStream(
       text, OVPathHelper::PathCat(impl_->paths.writablePath, kUserCannedMessagesTextName),
       std::ios::in);
-  std::string line;
-  // the first line is the instructions
-  std::getline(text, line);
-  while (std::getline(text, line)) {
-    if (!line.empty() && line.back() == '\r') line.pop_back();
+  for (std::string& line : ReadUserCannedMessageLines(text)) {
+    if (line.back() == '\r') line.pop_back();
     if (line.empty()) continue;
     SymbolItem item;
     item.text = line;

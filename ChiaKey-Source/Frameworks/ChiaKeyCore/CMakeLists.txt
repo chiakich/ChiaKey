@@ -236,6 +236,21 @@ if(BUILD_TESTING)
     add_test(NAME chiakey_editor_lexicon
         COMMAND chiakey_editor_lexicon_tests "${CMAKE_CURRENT_BINARY_DIR}")
 
+    # Reads sources of both hosts, so one platform's run covers them all.
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME chiakey_smart_mandarin_settings
+            COMMAND "${Python3_EXECUTABLE}"
+                    "${CHIAKEY_ROOT}/Scripts/tests/test_smart_mandarin_settings.py")
+    else()
+        message(STATUS "Not registered, needs Python 3: chiakey_smart_mandarin_settings")
+    endif()
+
+    add_executable(chiakey_canned_messages_tests
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tests/CannedMessagesTests.cpp")
+    target_link_libraries(chiakey_canned_messages_tests PRIVATE chiakey_core)
+    add_test(NAME chiakey_canned_messages COMMAND chiakey_canned_messages_tests)
+
     if(EXISTS "${CHIAKEY_LEXICON_DATABASE}")
         # The engine learns into the writable path, so a leftover one would
         # make the run depend on the previous one.

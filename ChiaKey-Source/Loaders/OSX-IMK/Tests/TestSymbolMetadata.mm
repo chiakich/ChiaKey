@@ -2,6 +2,7 @@
 #import "OpenVanillaController.h"
 #include <assert.h>
 #import "CVFloatingPanelWindow.h"
+#include <ChiaKeyCore/CannedMessages.h>
 #include <PlainVanilla/PVPropertyList.h>
 #include <sstream>
 
@@ -36,10 +37,9 @@ static NSDictionary *RoundTripThroughLoader(NSDictionary *category) {
   NSString *text = [[[NSString alloc] initWithData:xml encoding:NSUTF8StringEncoding] autorelease];
   PVPlistValue *parsed = PVPropertyList::ParsePlistFromString([text UTF8String]);
   assert(parsed);
-  PVPlistValue *msgs = parsed->valueForKey("CannedMessages");
   PVPlistValue msgArray(PVPlistValue::Array);
-  for (size_t i = 0; i < msgs->arraySize(); i++)
-    msgArray.addArrayElement(msgs->arrayElementAtIndex(i));
+  ChiaKey::ForEachCurrentCannedMessageCategory(
+      parsed, "", [&](PVPlistValue *category) { msgArray.addArrayElement(category); });
   PVPlistValue newData(PVPlistValue::Dictionary);
   newData.setKeyValue("CannedMessages", &msgArray);
   delete parsed;
