@@ -63,6 +63,8 @@
 "Downloaded package SHA-256 did not match the release metadata." = "已下载更新包的 SHA-256 与 release metadata 不符。";
 "Downloaded package is not signed with a Developer ID Installer certificate." = "已下载的更新包未使用 Developer ID Installer 证书签署。";
 "Downloaded package was rejected by Gatekeeper or is not notarized." = "已下载的更新包被 Gatekeeper 拒绝，或尚未完成 notarization。";
+"Download & Install" = "下载安装";
+"Downloading %d%%" = "下载中 %d%%";
 "Unable to download input method update." = "无法下载输入法更新。";
 "Unable to open installer." = "无法打开安装程序。";
 "A newer lexicon is available." = "已有新版词库";

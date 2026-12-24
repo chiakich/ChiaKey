@@ -99,6 +99,12 @@ static BOOL CKFrontmostApplicationIsFullScreen(void) {
 
 #pragma mark Progress window
 
+- (NSString *)_downloadingText {
+  return [NSString
+      stringWithFormat:NSLocalizedString(@"Downloading ChiaKey %@…", nil),
+                       [_release tag]];
+}
+
 - (void)_showProgressWindow {
   NSRect frame = NSMakeRect(0.0, 0.0, 380.0, 96.0);
   _progressWindow =
@@ -117,11 +123,7 @@ static BOOL CKFrontmostApplicationIsFullScreen(void) {
   [_progressLabel setDrawsBackground:NO];
   [_progressLabel setEditable:NO];
   [_progressLabel setSelectable:NO];
-  [_progressLabel
-      setStringValue:[NSString
-                         stringWithFormat:NSLocalizedString(
-                                              @"Downloading ChiaKey %@…", nil),
-                                          [_release tag]]];
+  [_progressLabel setStringValue:[self _downloadingText]];
   [contentView addSubview:_progressLabel];
 
   _progressIndicator = [[[NSProgressIndicator alloc]
@@ -149,6 +151,10 @@ static BOOL CKFrontmostApplicationIsFullScreen(void) {
     [_progressIndicator setMaxValue:1.0];
   }
   [_progressIndicator setDoubleValue:fraction];
+  [_progressLabel
+      setStringValue:[NSString stringWithFormat:@"%@ %d%%",
+                                                [self _downloadingText],
+                                                (int)(fraction * 100.0)]];
 }
 
 #pragma mark Install

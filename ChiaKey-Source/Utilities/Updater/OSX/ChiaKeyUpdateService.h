@@ -47,6 +47,14 @@ extern NSString *const ChiaKeyIncludeBetaReleasesDefaultsKey;
   void (^_downloadCompletionHandler)(NSString *, NSError *);
   NSString *_downloadDestinationPath;
   NSString *_expectedSHA256;
+  NSString *_downloadURL;
+  // both keyed by URL: each source resumes from its own partial file
+  NSMutableDictionary *_resumeData;
+  NSMutableDictionary *_downloadedBytes;
+  int64_t _taskBytes;
+  NSUInteger _downloadAttempts;
+  NSUInteger _stalledAttempts;
+  NSUInteger _wrongDownloads;
   int _installLockDescriptor;
 }
 

@@ -239,7 +239,11 @@ namespace ChiaKey.Settings
             {
                 string installer = null;
                 // a lexicon never has an offer: its tool installs as it checks
-                await Task.Run(delegate { installer = service.DownloadApp(offer); });
+                IProgress<int> percent = new Progress<int>(delegate(int value)
+                {
+                    if (!IsDisposed) section.status.Text = Ui.Text("正在下載更新…") + " " + value + "%";
+                });
+                await Task.Run(delegate { installer = service.DownloadApp(offer, percent.Report); });
                 if (IsDisposed) return;
                 UpdateService.InstallApp(installer, offer.Sha256);
                 section.status.Text = Ui.Text("已開啟安裝器。");
@@ -358,7 +362,15 @@ namespace ChiaKey.Settings
             message.Text = Ui.Text("正在下載千秋輸入法 ") + offer.Version + "…";
             try
             {
-                string installer = await Task.Run(delegate { return service.DownloadApp(offer); });
+                IProgress<int> percent = new Progress<int>(delegate(int value)
+                {
+                    if (IsDisposed) return;
+                    progress.Style = ProgressBarStyle.Blocks;
+                    progress.Value = value;
+                    message.Text = Ui.Text("正在下載千秋輸入法 ") + offer.Version + "… " + value + "%";
+                });
+                string installer = await Task.Run(delegate { return service.DownloadApp(offer, percent.Report); });
+                progress.Style = ProgressBarStyle.Marquee;
                 message.Text = Ui.Text("正在安裝千秋輸入法 ") + offer.Version + "…";
                 System.Diagnostics.Process process = UpdateService.InstallApp(installer, offer.Sha256, null, true);
                 int code = await Task.Run(delegate

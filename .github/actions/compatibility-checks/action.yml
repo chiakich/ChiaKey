@@ -14,6 +14,7 @@ runs:
         python3 Scripts/tests/test_appcast_publisher.py
         python3 Scripts/tests/test_app_update_signature.py
         bash Scripts/test-macos-release-selection.sh
+        bash Scripts/test-macos-package-download.sh
         bash Scripts/test-legacy-macos-release-selection.sh
     - name: Check typing repair report
       shell: bash
