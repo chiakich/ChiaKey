@@ -60,13 +60,27 @@ int main(int argc, char **argv) {
       Expect(@"stored keys are kept", Saved(), stored);
     }
 
-    TakaoSmartPhonetic *pane = Open(@"12345678", &box);
+    TakaoSmartPhonetic *pane = Open(@"asdf", &box);
+    [pane setSelectionKey:box];
+    Expect(@"untouched stored keys", Saved(), @"asdf");
+
+    for (NSString *stored in @[ @"", @"asdfzxcv" ]) {
+      for (NSString *partial in @[ @"By keyboard layo", @"依鍵盤配", @"", @"asd" ]) {
+        pane = Open(stored, &box);
+        [box setStringValue:partial];
+        [pane writePreference:nil];
+        Expect(@"saved by another control mid-edit", Saved(), stored);
+      }
+    }
+
+    pane = Open(@"12345678", &box);
     NSDictionary *saves = @{
       kByLayout : @"",
       @"" : @"",
       @"a" : @"",
       @"asdf" : @"",
       @"aadfghjk" : @"",
+      @"asdfghja" : @"",
       @"By keyboard layout2" : @"",
       @"依鍵盤配置1234" : @"",
       @"asdfjkl;" : @"asdfjkl;",

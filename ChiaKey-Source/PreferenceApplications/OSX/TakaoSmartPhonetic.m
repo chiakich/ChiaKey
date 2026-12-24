@@ -201,6 +201,10 @@ static NSString *SelectionKeysByLayoutTitle(void) {
   NSString *selectionKeys = [_selectionKeyComboBox stringValue];
   if ([selectionKeys isEqualToString:SelectionKeysByLayoutTitle()])
     selectionKeys = @"";
+  // Another control can save while this field is still being edited.
+  else if ([selectionKeys length] != 8 ||
+           ![self validateSelectionKeys:selectionKeys])
+    selectionKeys = [_phoneticDictionary valueForKey:@"CandidateSelectionKeys"];
   [_phoneticDictionary setValue:selectionKeys forKey:@"CandidateSelectionKeys"];
 
   int bufferSize = [_composingTextBufferSizeSlider intValue];
@@ -220,7 +224,7 @@ static NSString *SelectionKeysByLayoutTitle(void) {
   for (i = 0; i < [selectionKeys length] - 1; i++) {
     char currKey = [selectionKeys characterAtIndex:i];
     int j = i + 1;
-    for (j = i + 1; i < [selectionKeys length]; i++) {
+    for (j = i + 1; j < [selectionKeys length]; j++) {
       char checkKey = [selectionKeys characterAtIndex:j];
       if (currKey == checkKey) return NO;
     }
@@ -232,6 +236,11 @@ static NSString *SelectionKeysByLayoutTitle(void) {
 
 - (IBAction)setSelectionKey:(id)sender {
   NSString *selectionKeys = [_selectionKeyComboBox stringValue];
+  // Leaving the field untouched must not convert keys stored earlier.
+  if ([selectionKeys length] &&
+      [selectionKeys isEqualToString:[_phoneticDictionary
+                                         valueForKey:@"CandidateSelectionKeys"]])
+    return;
   if (![self validateSelectionKeys:selectionKeys])
     selectionKeys = SelectionKeysByLayoutTitle();
   else if ([selectionKeys length] > 8)
