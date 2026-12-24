@@ -34,7 +34,7 @@ namespace OpenVanilla {
 
 // Not a table in the lexicon, which ships apart from the app: the symbols the
 // phonetic input methods type in half width under the same style, and | and \,
-// which those methods use for the enumeration comma.
+// which those methods use for the enumeration comma. ~ is full width in both.
 static const char kHalfWidthSymbolsTable[] = "Punctuations-cj-halfwidth-symbols";
 static const char kHalfWidthSymbols[] = "$%&*+-/=@^_|\\";
 

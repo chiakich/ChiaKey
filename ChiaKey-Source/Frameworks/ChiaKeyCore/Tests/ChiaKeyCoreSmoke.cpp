@@ -1421,12 +1421,14 @@ int RunCangjiePunctuationSmoke(const std::string& repoRoot,
     const char* at;
     const char* underscore;  // null: the full style lists several
     const char* bar;
+    const char* backslash;
+    const char* tilde;
   };
   const Style styles[] = {
-      {"", "，", "？", "＄", "＠", nullptr, "｜"},
-      {"Punctuations-cj-halfwidth-symbols", "，", "？", "$", "@", "_", "|"},
-      {"Punctuations-cj-mixedwidth-cin", "，", "?", "$", "@", "_", "|"},
-      {"Punctuations-cj-halfwidth-cin", ",", "?", "$", "@", "_", "|"},
+      {"", "，", "？", "＄", "＠", nullptr, "｜", "＼", "～"},
+      {"Punctuations-cj-halfwidth-symbols", "，", "？", "$", "@", "_", "|", "\\", "～"},
+      {"Punctuations-cj-mixedwidth-cin", "，", "?", "$", "@", "_", "|", "\\", "~"},
+      {"Punctuations-cj-halfwidth-cin", ",", "?", "$", "@", "_", "|", "\\", "~"},
   };
   int runs = 0;
   for (const Style& style : styles) {
@@ -1448,12 +1450,13 @@ int RunCangjiePunctuationSmoke(const std::string& repoRoot,
       return Fail("cannot select Cangjie for its punctuation");
     const std::pair<char, const char*> keys[] = {
         {',', style.comma}, {'?', style.question}, {'$', style.dollar}, {'@', style.at},
-        {'_', style.underscore}, {'|', style.bar}};
+        {'_', style.underscore}, {'|', style.bar},
+        {'\\', style.backslash}, {'~', style.tilde}};
     for (const auto& key : keys) {
       if (!key.second) continue;
       engine->reset();
       ChiaKey::KeyModifiers modifiers;
-      modifiers.shift = key.first != ',';
+      modifiers.shift = key.first != ',' && key.first != '\\';
       engine->handleAsciiKey(key.first, modifiers);
       const std::string typed = engine->snapshot().committedText;
       if (typed != key.second)
@@ -1462,7 +1465,9 @@ int RunCangjiePunctuationSmoke(const std::string& repoRoot,
     }
     for (char key : std::string("hapi ")) engine->handleAsciiKey(key);
     const ChiaKey::EngineState state = engine->snapshot();
-    if (state.committedText != "的" && !state.candidateState.visible)
+    if (state.committedText != "的" &&
+        (!state.candidateState.visible || state.candidateState.candidates.empty() ||
+         state.candidateState.candidates[0] != "的"))
       return Fail("a punctuation style broke Cangjie characters");
     engine->runtime()->setPrimaryInputMethod(ChiaKey::Runtime::SmartMandarinIdentifier());
   }
