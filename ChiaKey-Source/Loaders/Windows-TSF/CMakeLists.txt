@@ -36,7 +36,8 @@ add_library(chiakey_tsf_engine STATIC
     OutputFilter.cpp
     "${CHIAKEY_SOURCE}/ModulePackages/OVOFHanConvert/TaiwanToSimplified.cpp"
 )
-target_include_directories(chiakey_tsf_engine PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(chiakey_tsf_engine PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CHIAKEY_SOURCE}/ModulePackages/OVOFFullWidthCharacter")
 target_include_directories(chiakey_tsf_engine PRIVATE "${CHIAKEY_SOURCE}/ModulePackages/OVOFHanConvert")
 target_link_libraries(chiakey_tsf_engine PUBLIC chiakey_core advapi32 ole32 shell32 user32 winmm)
 

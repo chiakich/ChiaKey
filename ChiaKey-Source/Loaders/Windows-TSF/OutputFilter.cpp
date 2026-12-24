@@ -68,17 +68,6 @@ std::wstring FromWtf8(const std::string& text) {
 
 }  // namespace
 
-std::wstring ToFullWidth(std::wstring text) {
-    for (wchar_t& character : text) {
-        if (character == L' ') {
-            character = L'　';
-        } else if (character >= L'!' && character <= L'~') {
-            character = static_cast<wchar_t>(character - L'!' + L'！');
-        }
-    }
-    return text;
-}
-
 bool ApplyFullWidthFallback(wchar_t character, EngineResult& result) {
     if (result.handled || !result.compositionText.empty() || !result.committedText.empty() ||
         character < L' ' || character > L'~') return false;

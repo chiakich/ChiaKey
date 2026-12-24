@@ -90,6 +90,9 @@ Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 
 ### 4. 全形轉換的結果在兩個平台不同（價值中、風險低，需要產品決定）
 
+**2026-12-24 已處理**：依使用者決定統一成標準全形（原本 Windows 的結果），兩邊共用
+`OVOFFullWidthCharacter/FullWidthText.h`。下面是當時的狀況。
+
 - macOS 用查表（`OVOFFullWidthCharacter.cpp:36`）：`"` → `”`、`'` → `’`、`[` → `〔`、`]` → `〕`、`` ` `` → `‘`。
 - Windows 用固定位移（`OutputFilter.cpp:71`）：同樣的字元得到 `＂`、`＇`、`［`、`］`、`｀`。
 
