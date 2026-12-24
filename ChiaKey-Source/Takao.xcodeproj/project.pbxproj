@@ -31,13 +31,6 @@
 		6A0139040ED1D4A000715577 /* PackageMain.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6A0139030ED1D4A000715577 /* PackageMain.cpp */; };
 		6A01390F0ED1D50500715577 /* OpenVanilla.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A476EE70D5C48CE00C6C744 /* OpenVanilla.framework */; };
 		6A01FD550D5CCFE70089EA05 /* OVIMMandarinConfig.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A01FD540D5CCFE70089EA05 /* OVIMMandarinConfig.h */; };
-		6A1D4C8E10613D960085AFA3 /* ModuleSign.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6A1D4C8D10613D960085AFA3 /* ModuleSign.cpp */; };
-		6A1D4CB410613E0B0085AFA3 /* Minotaur.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6AD322220D76D793005083D4 /* Minotaur.cpp */; };
-		6A1D4CC710613E910085AFA3 /* libOpenVanilla.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A47702B0D5C521600C6C744 /* libOpenVanilla.a */; };
-		6A1D4CC810613E910085AFA3 /* libPlainVanilla.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6AE3FA950D76776200C7D18D /* libPlainVanilla.a */; };
-		6A1D4D1C1061431C0085AFA3 /* YKSignedModuleLoadingSystem.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A1D4D1B1061431C0085AFA3 /* YKSignedModuleLoadingSystem.h */; };
-		6A1D4D76106148B70085AFA3 /* ModulePublicKey.c in Sources */ = {isa = PBXBuildFile; fileRef = 6A1D4D64106148920085AFA3 /* ModulePublicKey.c */; };
-		6A2904C50D95414600960BAA /* DevUserDBKeyPhrase.c in Sources */ = {isa = PBXBuildFile; fileRef = 6A2904C40D95414600960BAA /* DevUserDBKeyPhrase.c */; };
 		6A2D56200D5D88AD00E710D6 /* Graph.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A2D56160D5D88AD00E710D6 /* Graph.h */; };
 		6A2D56210D5D88AD00E710D6 /* LanguageModel.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A2D56170D5D88AD00E710D6 /* LanguageModel.h */; };
 		6A2D56220D5D88AD00E710D6 /* MandarinAlias.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A2D56180D5D88AD00E710D6 /* MandarinAlias.h */; };
@@ -307,13 +300,6 @@
 		6ACA0C590D5C881400514BC7 /* OVIMGenericPackage.h in Headers */ = {isa = PBXBuildFile; fileRef = 6ACA0C550D5C881400514BC7 /* OVIMGenericPackage.h */; };
 		6ACA0C660D5C88AB00514BC7 /* libTakaoModulePackages.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6ACA0C4F0D5C87FB00514BC7 /* libTakaoModulePackages.a */; };
 		6ACA0C900D5C88C500514BC7 /* OpenVanilla.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6A476EE70D5C48CE00C6C744 /* OpenVanilla.framework */; };
-		6AD322620D76DA4C005083D4 /* DevPublicKey.c in Sources */ = {isa = PBXBuildFile; fileRef = 6AD322280D76D7C2005083D4 /* DevPublicKey.c */; };
-		6AD322630D76DA4C005083D4 /* DevVendorDBKeyPhrase.c in Sources */ = {isa = PBXBuildFile; fileRef = 6AD322290D76D7C2005083D4 /* DevVendorDBKeyPhrase.c */; };
-		6AD322640D76DA4C005083D4 /* SQLiteCryptoInit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6AD3222A0D76D7C2005083D4 /* SQLiteCryptoInit.cpp */; };
-		6AD322670D76DA6B005083D4 /* Minotaur.h in Headers */ = {isa = PBXBuildFile; fileRef = 6AD3221F0D76D77C005083D4 /* Minotaur.h */; };
-		6AD322680D76DA6B005083D4 /* Minotaur.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6AD322220D76D793005083D4 /* Minotaur.cpp */; };
-		6AD322720D76DAAD005083D4 /* libKeyring.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6AD322590D76DA3E005083D4 /* libKeyring.a */; };
-		6AD3236C0D76DAE3005083D4 /* libKeyring.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6AD322590D76DA3E005083D4 /* libKeyring.a */; };
 		6AE3FAD20D76779100C7D18D /* PlainVanilla.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A4771070D5C56D500C6C744 /* PlainVanilla.h */; };
 		6AE3FAD30D76779100C7D18D /* PVBasicKeyValueMapImpl.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A4771080D5C56D500C6C744 /* PVBasicKeyValueMapImpl.h */; };
 		6AE3FAD40D76779100C7D18D /* PVBundleLoadingSystem.h in Headers */ = {isa = PBXBuildFile; fileRef = 6A4771090D5C56D500C6C744 /* PVBundleLoadingSystem.h */; };
@@ -503,20 +489,6 @@
 			remoteGlobalIDString = 6A0138EA0ED1D44200715577;
 			remoteInfo = YKAFWordCount;
 		};
-		6A1D4C9310613DAE0085AFA3 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 6A476ED90D5C48AB00C6C744 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 6A47702A0D5C521600C6C744;
-			remoteInfo = "OpenVanilla (Library)";
-		};
-		6A1D4C9510613DAE0085AFA3 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 6A476ED90D5C48AB00C6C744 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 6AE3FA940D76776200C7D18D;
-			remoteInfo = "PlainVanilla (Library)";
-		};
 		6A2D56C70D5DCC6500E710D6 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 6A476ED90D5C48AB00C6C744 /* Project object */;
@@ -600,27 +572,6 @@
 			proxyType = 1;
 			remoteGlobalIDString = 6A476EE60D5C48CE00C6C744;
 			remoteInfo = "OpenVanilla (Framework)";
-		};
-		6AD3226B0D76DA82005083D4 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 6A476ED90D5C48AB00C6C744 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 6A476EE60D5C48CE00C6C744;
-			remoteInfo = "OpenVanilla (Framework)";
-		};
-		6AD3227C0D76DAD5005083D4 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 6A476ED90D5C48AB00C6C744 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 6AD322580D76DA3E005083D4;
-			remoteInfo = Keyring;
-		};
-		6AD322800D76DADB005083D4 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 6A476ED90D5C48AB00C6C744 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 6AD322580D76DA3E005083D4;
-			remoteInfo = Keyring;
 		};
 		6AE354B60E8F8415003160A0 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -827,12 +778,6 @@
 		6A0139010ED1D49300715577 /* YKAFWordCountPackage-Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = "YKAFWordCountPackage-Info.plist"; path = "ModulePackages/YKAFWordCount/YKAFWordCountPackage-Info.plist"; sourceTree = "<group>"; };
 		6A0139030ED1D4A000715577 /* PackageMain.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = PackageMain.cpp; path = ModulePackages/YKAFWordCount/PackageMain.cpp; sourceTree = "<group>"; };
 		6A01FD540D5CCFE70089EA05 /* OVIMMandarinConfig.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = OVIMMandarinConfig.h; path = ModulePackages/OVIMMandarin/OVIMMandarinConfig.h; sourceTree = "<group>"; };
-		6A1D4C7510613D600085AFA3 /* ModuleSign */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = ModuleSign; sourceTree = BUILT_PRODUCTS_DIR; };
-		6A1D4C8D10613D960085AFA3 /* ModuleSign.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = ModuleSign.cpp; path = Frameworks/Minotaur/Tools/ModuleSign.cpp; sourceTree = "<group>"; };
-		6A1D4CA410613DDA0085AFA3 /* ModuleDigestSharedSecret.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = ModuleDigestSharedSecret.h; path = Distributions/Takao/Keyring/ModuleDigestSharedSecret.h; sourceTree = "<group>"; };
-		6A1D4D1B1061431C0085AFA3 /* YKSignedModuleLoadingSystem.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = YKSignedModuleLoadingSystem.h; path = "Loaders/OSX-IMK/YKSignedModuleLoadingSystem.h"; sourceTree = "<group>"; };
-		6A1D4D64106148920085AFA3 /* ModulePublicKey.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = ModulePublicKey.c; path = Distributions/Takao/Keyring/ModulePublicKey.c; sourceTree = "<group>"; };
-		6A2904C40D95414600960BAA /* DevUserDBKeyPhrase.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = DevUserDBKeyPhrase.c; path = Distributions/Takao/Keyring/DevUserDBKeyPhrase.c; sourceTree = "<group>"; };
 		6A2D56120D5D889400E710D6 /* libSenshu.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libSenshu.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		6A2D56160D5D88AD00E710D6 /* Graph.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Graph.h; sourceTree = "<group>"; };
 		6A2D56170D5D88AD00E710D6 /* LanguageModel.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = LanguageModel.h; sourceTree = "<group>"; };
@@ -1048,12 +993,6 @@
 		6ACA0C530D5C881400514BC7 /* OVIMGeneric.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = OVIMGeneric.h; path = ModulePackages/OVIMGeneric/OVIMGeneric.h; sourceTree = "<group>"; };
 		6ACA0C540D5C881400514BC7 /* OVIMGenericConfig.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = OVIMGenericConfig.h; path = ModulePackages/OVIMGeneric/OVIMGenericConfig.h; sourceTree = "<group>"; };
 		6ACA0C550D5C881400514BC7 /* OVIMGenericPackage.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = OVIMGenericPackage.h; path = ModulePackages/OVIMGeneric/OVIMGenericPackage.h; sourceTree = "<group>"; };
-		6AD3221F0D76D77C005083D4 /* Minotaur.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = Minotaur.h; path = Frameworks/Minotaur/Headers/Minotaur.h; sourceTree = "<group>"; };
-		6AD322220D76D793005083D4 /* Minotaur.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = Minotaur.cpp; path = Frameworks/Minotaur/Source/Minotaur.cpp; sourceTree = "<group>"; };
-		6AD322280D76D7C2005083D4 /* DevPublicKey.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = DevPublicKey.c; path = Distributions/Takao/Keyring/DevPublicKey.c; sourceTree = "<group>"; };
-		6AD322290D76D7C2005083D4 /* DevVendorDBKeyPhrase.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; name = DevVendorDBKeyPhrase.c; path = Distributions/Takao/Keyring/DevVendorDBKeyPhrase.c; sourceTree = "<group>"; };
-		6AD3222A0D76D7C2005083D4 /* SQLiteCryptoInit.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = SQLiteCryptoInit.cpp; path = Distributions/Takao/Keyring/SQLiteCryptoInit.cpp; sourceTree = "<group>"; };
-		6AD322590D76DA3E005083D4 /* libKeyring.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libKeyring.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		6AE3FA950D76776200C7D18D /* libPlainVanilla.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libPlainVanilla.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		6AE560A90EF3B37B002460F0 /* LFCrossDevelopmentTools.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = LFCrossDevelopmentTools.h; path = Frameworks/LFExtensions/LFCrossDevelopmentTools.h; sourceTree = "<group>"; };
 		6AE560AA0EF3B37B002460F0 /* LFCrossDevelopmentTools.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = LFCrossDevelopmentTools.m; path = Frameworks/LFExtensions/LFCrossDevelopmentTools.m; sourceTree = "<group>"; };
@@ -1263,15 +1202,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		6A1D4C7310613D600085AFA3 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				6A1D4CC710613E910085AFA3 /* libOpenVanilla.a in Frameworks */,
-				6A1D4CC810613E910085AFA3 /* libPlainVanilla.a in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		6A2D56100D5D889400E710D6 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -1334,7 +1264,6 @@
 				6A4772D80D5C604E00C6C744 /* OpenVanilla.framework in Frameworks */,
 				6A4772DA0D5C604E00C6C744 /* LFExtensions.framework in Frameworks */,
 				6AED2FC90D8BCF9600E6D3F8 /* libCareService.a in Frameworks */,
-				6AD3236C0D76DAE3005083D4 /* libKeyring.a in Frameworks */,
 				6AFC800D0D98F1C8007588D8 /* libPlainVanilla.a in Frameworks */,
 				6ACA0C660D5C88AB00514BC7 /* libTakaoModulePackages.a in Frameworks */,
 				5B3CE69629914FC100641F53 /* libz.tbd in Frameworks */,
@@ -1372,14 +1301,6 @@
 				6ACA0C900D5C88C500514BC7 /* OpenVanilla.framework in Frameworks */,
 				6AEBD0150D5D7E4700ABF19D /* libFormosa.a in Frameworks */,
 				6A2D56350D5D89AC00E710D6 /* libSenshu.a in Frameworks */,
-				6AD322720D76DAAD005083D4 /* libKeyring.a in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		6AD322570D76DA3E005083D4 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1481,24 +1402,6 @@
 			name = WordCount;
 			sourceTree = "<group>";
 		};
-		6A1D4C8B10613D830085AFA3 /* ModuleSign */ = {
-			isa = PBXGroup;
-			children = (
-				6A1D4D64106148920085AFA3 /* ModulePublicKey.c */,
-				6A1D4CA410613DDA0085AFA3 /* ModuleDigestSharedSecret.h */,
-				6A1D4C8D10613D960085AFA3 /* ModuleSign.cpp */,
-			);
-			name = ModuleSign;
-			sourceTree = "<group>";
-		};
-		6A1D4D1A106142FE0085AFA3 /* Signed Module Loading System */ = {
-			isa = PBXGroup;
-			children = (
-				6A1D4D1B1061431C0085AFA3 /* YKSignedModuleLoadingSystem.h */,
-			);
-			name = "Signed Module Loading System";
-			sourceTree = "<group>";
-		};
 		6A2D55F80D5D886600E710D6 /* Senshu */ = {
 			isa = PBXGroup;
 			children = (
@@ -1576,7 +1479,6 @@
 				C1A1F0010F00000100000001 /* install-lexicon-release.sh */,
 				D42B09B80EBDD2E900AB5B7A /* Utilities */,
 				6AED2FAA0D8BCF0D00E6D3F8 /* CareService (Library) */,
-				6AD3221C0D76D74B005083D4 /* Keyring */,
 				6A4772A10D5C5FF700C6C744 /* Distribution Specific */,
 				6A4771460D5C583600C6C744 /* OS X Frameworks and Libraries */,
 				6A476FF90D5C4DBE00C6C744 /* ExternalLibraries */,
@@ -1599,14 +1501,12 @@
 				6A2D56120D5D889400E710D6 /* libSenshu.a */,
 				D47D5E300D5EDD650093524C /* Preferences.app */,
 				6AE3FA950D76776200C7D18D /* libPlainVanilla.a */,
-				6AD322590D76DA3E005083D4 /* libKeyring.a */,
 				6AED2FA10D8BCEF600E6D3F8 /* libCareService.a */,
 				6AB931660EA42CE2005CD336 /* YKReverseLookup.bundle */,
 				6AEB823C0EADC1EE005F82AB /* YKAFPhraseConverter.bundle */,
 				6AC898E90EB5F9F3009217C5 /* YKAFPhraseAware.bundle */,
 				D42B09D30EBDD31C00AB5B7A /* PhraseEditor.app */,
 				6A0138EB0ED1D44200715577 /* YKAFWordCount.bundle */,
-				6A1D4C7510613D600085AFA3 /* ModuleSign */,
 				9B8937348231D70AD9393A57 /* Updater.app */,
 			);
 			name = Products;
@@ -1617,7 +1517,6 @@
 			children = (
 				5B3CE69529914FB900641F53 /* libz.tbd */,
 				5B3CE69229914F3900641F53 /* libsqlite3.tbd */,
-				6AD322060D76D741005083D4 /* Minotaur */,
 				6A2D55F80D5D886600E710D6 /* Senshu */,
 				6AEBCFFA0D5D7DEA00ABF19D /* Formosa */,
 				6A4771550D5C5D8600C6C744 /* LFExtensions */,
@@ -1881,7 +1780,6 @@
 		6A4772A10D5C5FF700C6C744 /* Distribution Specific */ = {
 			isa = PBXGroup;
 			children = (
-				6A1D4D1A106142FE0085AFA3 /* Signed Module Loading System */,
 				6A2D56720D5DA22900E710D6 /* Cooked Database */,
 			);
 			name = "Distribution Specific";
@@ -1999,43 +1897,6 @@
 				6ACA0C550D5C881400514BC7 /* OVIMGenericPackage.h */,
 			);
 			name = GenericPackage;
-			sourceTree = "<group>";
-		};
-		6AD322060D76D741005083D4 /* Minotaur */ = {
-			isa = PBXGroup;
-			children = (
-				6AD3221D0D76D755005083D4 /* Headers */,
-				6AD3221E0D76D759005083D4 /* Source */,
-			);
-			name = Minotaur;
-			sourceTree = "<group>";
-		};
-		6AD3221C0D76D74B005083D4 /* Keyring */ = {
-			isa = PBXGroup;
-			children = (
-				6A1D4C8B10613D830085AFA3 /* ModuleSign */,
-				6AD322280D76D7C2005083D4 /* DevPublicKey.c */,
-				6A2904C40D95414600960BAA /* DevUserDBKeyPhrase.c */,
-				6AD322290D76D7C2005083D4 /* DevVendorDBKeyPhrase.c */,
-				6AD3222A0D76D7C2005083D4 /* SQLiteCryptoInit.cpp */,
-			);
-			name = Keyring;
-			sourceTree = "<group>";
-		};
-		6AD3221D0D76D755005083D4 /* Headers */ = {
-			isa = PBXGroup;
-			children = (
-				6AD3221F0D76D77C005083D4 /* Minotaur.h */,
-			);
-			name = Headers;
-			sourceTree = "<group>";
-		};
-		6AD3221E0D76D759005083D4 /* Source */ = {
-			isa = PBXGroup;
-			children = (
-				6AD322220D76D793005083D4 /* Minotaur.cpp */,
-			);
-			name = Source;
 			sourceTree = "<group>";
 		};
 		6AE561A40EF3CD5E002460F0 /* Cross-Platform Loader Components */ = {
@@ -2743,14 +2604,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		6AD322550D76DA3E005083D4 /* Headers */ = {
-			isa = PBXHeadersBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				6AD322670D76DA6B005083D4 /* Minotaur.h in Headers */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		6AE3FA910D76776200C7D18D /* Headers */ = {
 			isa = PBXHeadersBuildPhase;
 			buildActionMask = 2147483647;
@@ -2798,7 +2651,6 @@
 				D4FF7EF50F45FB4D006F4025 /* CVInputMethodToggleControl.h in Headers */,
 				D4FF7F860F461063006F4025 /* CVInputMethodToggleCell.h in Headers */,
 				D4FF7F990F4613AE006F4025 /* NSColor+LFColorExtensions.h in Headers */,
-				6A1D4D1C1061431C0085AFA3 /* YKSignedModuleLoadingSystem.h in Headers */,
 				6AFC445110623A6A000CECB4 /* LFUtilities.h in Headers */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -2834,24 +2686,6 @@
 			productName = YKAFWordCount;
 			productReference = 6A0138EB0ED1D44200715577 /* YKAFWordCount.bundle */;
 			productType = "com.apple.product-type.bundle";
-		};
-		6A1D4C7410613D600085AFA3 /* ModuleSign */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 6A1D4C8C10613D830085AFA3 /* Build configuration list for PBXNativeTarget "ModuleSign" */;
-			buildPhases = (
-				6A1D4C7210613D600085AFA3 /* Sources */,
-				6A1D4C7310613D600085AFA3 /* Frameworks */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				6A1D4C9410613DAE0085AFA3 /* PBXTargetDependency */,
-				6A1D4C9610613DAE0085AFA3 /* PBXTargetDependency */,
-			);
-			name = ModuleSign;
-			productName = ModuleSign;
-			productReference = 6A1D4C7510613D600085AFA3 /* ModuleSign */;
-			productType = "com.apple.product-type.tool";
 		};
 		6A2D56110D5D889400E710D6 /* Senshu (Library) */ = {
 			isa = PBXNativeTarget;
@@ -3003,7 +2837,6 @@
 				6A4772A70D5C603E00C6C744 /* PBXTargetDependency */,
 				6A4772A50D5C603E00C6C744 /* PBXTargetDependency */,
 				6ACA0C5F0D5C889C00514BC7 /* PBXTargetDependency */,
-				6AD322810D76DADB005083D4 /* PBXTargetDependency */,
 				6AED2FC20D8BCF7F00E6D3F8 /* PBXTargetDependency */,
 				D43CC14C0EE413750032096E /* PBXTargetDependency */,
 				6AB931930EA42E60005CD336 /* PBXTargetDependency */,
@@ -3067,29 +2900,10 @@
 				6ACA0C950D5C88CC00514BC7 /* PBXTargetDependency */,
 				6AEBD0120D5D7E4100ABF19D /* PBXTargetDependency */,
 				6A2D56C80D5DCC6500E710D6 /* PBXTargetDependency */,
-				6AD3227D0D76DAD5005083D4 /* PBXTargetDependency */,
 			);
 			name = "TakaoModulePackages (Library)";
 			productName = GenericPackage;
 			productReference = 6ACA0C4F0D5C87FB00514BC7 /* libTakaoModulePackages.a */;
-			productType = "com.apple.product-type.library.static";
-		};
-		6AD322580D76DA3E005083D4 /* Keyring */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 6AD322790D76DAC4005083D4 /* Build configuration list for PBXNativeTarget "Keyring" */;
-			buildPhases = (
-				6AD322550D76DA3E005083D4 /* Headers */,
-				6AD322560D76DA3E005083D4 /* Sources */,
-				6AD322570D76DA3E005083D4 /* Frameworks */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				6AD3226C0D76DA82005083D4 /* PBXTargetDependency */,
-			);
-			name = Keyring;
-			productName = Keyring;
-			productReference = 6AD322590D76DA3E005083D4 /* libKeyring.a */;
 			productType = "com.apple.product-type.library.static";
 		};
 		6AE3FA940D76776200C7D18D /* PlainVanilla (Library) */ = {
@@ -3254,12 +3068,10 @@
 				6A4770530D5C529400C6C744 /* TestOpenVanilla */,
 				D47D5E2F0D5EDD640093524C /* Preferences */,
 				D42B09D20EBDD31C00AB5B7A /* PhraseEditor */,
-				6AD322580D76DA3E005083D4 /* Keyring */,
 				6AB931650EA42CE2005CD336 /* YKReverseLookup */,
 				6AEB823B0EADC1EE005F82AB /* YKAFPhraseConverter */,
 				6AC898E80EB5F9F3009217C5 /* YKAFPhraseAware */,
 				6A0138EA0ED1D44200715577 /* YKAFWordCount */,
-				6A1D4C7410613D600085AFA3 /* ModuleSign */,
 				F9FAE4AF866C1A4F90F62ACE /* Updater */,
 			);
 		};
@@ -3424,15 +3236,6 @@
 			files = (
 				6A0138F50ED1D47900715577 /* YKAFWordCount.cpp in Sources */,
 				6A0139040ED1D4A000715577 /* PackageMain.cpp in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		6A1D4C7210613D600085AFA3 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				6A1D4C8E10613D960085AFA3 /* ModuleSign.cpp in Sources */,
-				6A1D4CB410613E0B0085AFA3 /* Minotaur.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3603,19 +3406,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		6AD322560D76DA3E005083D4 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				6AD322680D76DA6B005083D4 /* Minotaur.cpp in Sources */,
-				6AD322620D76DA4C005083D4 /* DevPublicKey.c in Sources */,
-				6AD322630D76DA4C005083D4 /* DevVendorDBKeyPhrase.c in Sources */,
-				6AD322640D76DA4C005083D4 /* SQLiteCryptoInit.cpp in Sources */,
-				6A2904C50D95414600960BAA /* DevUserDBKeyPhrase.c in Sources */,
-				6A1D4D76106148B70085AFA3 /* ModulePublicKey.c in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		6AE3FA920D76776200C7D18D /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -3731,16 +3521,6 @@
 			target = 6A0138EA0ED1D44200715577 /* YKAFWordCount */;
 			targetProxy = 6A01391F0ED1D52300715577 /* PBXContainerItemProxy */;
 		};
-		6A1D4C9410613DAE0085AFA3 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 6A47702A0D5C521600C6C744 /* OpenVanilla (Library) */;
-			targetProxy = 6A1D4C9310613DAE0085AFA3 /* PBXContainerItemProxy */;
-		};
-		6A1D4C9610613DAE0085AFA3 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 6AE3FA940D76776200C7D18D /* PlainVanilla (Library) */;
-			targetProxy = 6A1D4C9510613DAE0085AFA3 /* PBXContainerItemProxy */;
-		};
 		6A2D56C80D5DCC6500E710D6 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 6A2D56110D5D889400E710D6 /* Senshu (Library) */;
@@ -3800,21 +3580,6 @@
 			isa = PBXTargetDependency;
 			target = 6A476EE60D5C48CE00C6C744 /* OpenVanilla (Framework) */;
 			targetProxy = 6ACA0C940D5C88CC00514BC7 /* PBXContainerItemProxy */;
-		};
-		6AD3226C0D76DA82005083D4 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 6A476EE60D5C48CE00C6C744 /* OpenVanilla (Framework) */;
-			targetProxy = 6AD3226B0D76DA82005083D4 /* PBXContainerItemProxy */;
-		};
-		6AD3227D0D76DAD5005083D4 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 6AD322580D76DA3E005083D4 /* Keyring */;
-			targetProxy = 6AD3227C0D76DAD5005083D4 /* PBXContainerItemProxy */;
-		};
-		6AD322810D76DADB005083D4 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 6AD322580D76DA3E005083D4 /* Keyring */;
-			targetProxy = 6AD322800D76DADB005083D4 /* PBXContainerItemProxy */;
 		};
 		6AE354B70E8F8415003160A0 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -4082,58 +3847,6 @@
 				PRODUCT_NAME = YKAFWordCount;
 				SDKROOT = macosx;
 				WRAPPER_EXTENSION = bundle;
-				ZERO_LINK = NO;
-			};
-			name = Release;
-		};
-		6A1D4C7710613D610085AFA3 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ENABLE_OBJC_WEAK = YES;
-				CODE_SIGN_IDENTITY = "-";
-				COPY_PHASE_STRIP = NO;
-				DEAD_CODE_STRIPPING = YES;
-				GCC_DYNAMIC_NO_PIC = NO;
-				GCC_MODEL_TUNING = G5;
-				GCC_OPTIMIZATION_LEVEL = 0;
-				GCC_VERSION = "";
-				INSTALL_PATH = /usr/local/bin;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				OTHER_CFLAGS = "-fvisibility=hidden";
-				OTHER_LDFLAGS = (
-					"-framework",
-					Foundation,
-					"-framework",
-					CoreFoundation,
-				);
-				PRODUCT_NAME = ModuleSign;
-				SDKROOT = macosx;
-			};
-			name = Debug;
-		};
-		6A1D4C7A10613D610085AFA3 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ENABLE_OBJC_WEAK = YES;
-				CODE_SIGN_IDENTITY = "-";
-				COPY_PHASE_STRIP = YES;
-				DEAD_CODE_STRIPPING = YES;
-				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				GCC_MODEL_TUNING = G5;
-				GCC_VERSION = "";
-				INSTALL_PATH = /usr/local/bin;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				OTHER_CFLAGS = "-fvisibility=hidden";
-				OTHER_LDFLAGS = (
-					"-framework",
-					Foundation,
-					"-framework",
-					CoreFoundation,
-				);
-				PRODUCT_NAME = ModuleSign;
-				SDKROOT = macosx;
 				ZERO_LINK = NO;
 			};
 			name = Release;
@@ -4806,45 +4519,6 @@
 			};
 			name = Release;
 		};
-		6AD3225A0D76DA3F005083D4 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_ENABLE_OBJC_WEAK = YES;
-				COMBINE_HIDPI_IMAGES = YES;
-				COPY_PHASE_STRIP = NO;
-				DEAD_CODE_STRIPPING = YES;
-				GCC_DYNAMIC_NO_PIC = NO;
-				GCC_MODEL_TUNING = G5;
-				GCC_OPTIMIZATION_LEVEL = 0;
-				GCC_VERSION = "";
-				INSTALL_PATH = /usr/local/lib;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				OTHER_CFLAGS = "-fvisibility=hidden";
-				PRODUCT_NAME = Keyring;
-				SDKROOT = macosx;
-				ZERO_LINK = YES;
-			};
-			name = Debug;
-		};
-		6AD3225B0D76DA3F005083D4 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_ENABLE_OBJC_WEAK = YES;
-				COMBINE_HIDPI_IMAGES = YES;
-				COPY_PHASE_STRIP = YES;
-				DEAD_CODE_STRIPPING = YES;
-				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				GCC_MODEL_TUNING = G5;
-				GCC_VERSION = "";
-				INSTALL_PATH = /usr/local/lib;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				OTHER_CFLAGS = "-fvisibility=hidden";
-				PRODUCT_NAME = Keyring;
-				SDKROOT = macosx;
-				ZERO_LINK = NO;
-			};
-			name = Release;
-		};
 		6AE3FA960D76776200C7D18D /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -5254,15 +4928,6 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		6A1D4C8C10613D830085AFA3 /* Build configuration list for PBXNativeTarget "ModuleSign" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				6A1D4C7710613D610085AFA3 /* Debug */,
-				6A1D4C7A10613D610085AFA3 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 		6A2D56290D5D88AE00E710D6 /* Build configuration list for PBXNativeTarget "Senshu (Library)" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -5376,15 +5041,6 @@
 			buildConfigurations = (
 				6ACA0C500D5C87FB00514BC7 /* Debug */,
 				6ACA0C510D5C87FB00514BC7 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		6AD322790D76DAC4005083D4 /* Build configuration list for PBXNativeTarget "Keyring" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				6AD3225A0D76DA3F005083D4 /* Debug */,
-				6AD3225B0D76DA3F005083D4 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

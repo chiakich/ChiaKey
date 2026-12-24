@@ -22,7 +22,6 @@
 #import "OVOFHanConvertPackage.h"
 #import "OpenVanillaConfig.h"
 #import "Version.h"
-#import "YKSignedModuleLoadingSystem.h"
 
 NSString *CVLoaderUpdateCannedMessagesNotification =
     @"CVLoaderUpdateCannedMessagesNotification";
@@ -278,7 +277,6 @@ using namespace OpenVanilla;
     _loaderService = 0;
     _bundleLoadingSystem = 0;
     _staticModuleLoadingSystem = 0;
-    _signedModuleLoadingSystem = 0;
     _loader = 0;
     _CINDatabaseService = 0;
     _SQLiteDatabaseService = 0;
@@ -467,10 +465,6 @@ using namespace OpenVanilla;
   _bundleLoadingSystem->reset();
   _bundleLoadingSystem->rescan(_loaderPolicy);
 
-  _signedModuleLoadingSystem->unloadAllUnloadables();
-  _signedModuleLoadingSystem->reset();
-  _signedModuleLoadingSystem->rescan(_signedModulesLoaderPolicy);
-
   // reload the databases
   [self createDatabaseServices];
   _loaderService->setCINDatabaseService(_CINDatabaseService);
@@ -534,26 +528,6 @@ using namespace OpenVanilla;
           loaderUserDataPath.c_str());
   }
 
-  vector<string> signedModuleLoadPaths;
-  do {
-    NSString *libAppSupportPath = [NSSearchPathForDirectoriesInDomains(
-        NSApplicationSupportDirectory, NSLocalDomainMask, YES) objectAtIndex:0];
-
-    string libAppSupportLoaderPath = OVPathHelper::PathCat(
-        [libAppSupportPath UTF8String], _loaderPolicy -> loaderName());
-    string modulePath =
-        OVPathHelper::PathCat(libAppSupportLoaderPath, "SignedModules");
-
-    //		if (OVPathHelper::PathExists(modulePath) &&
-    // OVPathHelper::IsDirectory(modulePath)) { 			NSLog(@"has signed module
-    // path: %s", modulePath.c_str());
-    signedModuleLoadPaths.push_back(modulePath);
-    //		}
-  } while (0);
-  _signedModulesLoaderPolicy = new PVLoaderPolicy(signedModuleLoadPaths);
-  _signedModuleLoadingSystem =
-      new YKSignedModuleLoadingSystem(_signedModulesLoaderPolicy);
-
   // create user persistence
   string userPersistenceDBPath =
       OVPathHelper::PathCat(loaderUserDataPath, "UserData.db");
@@ -593,7 +567,6 @@ using namespace OpenVanilla;
   vector<PVModulePackageLoadingSystem *> loadingSystems;
   loadingSystems.push_back(_staticModuleLoadingSystem);
   loadingSystems.push_back(_bundleLoadingSystem);
-  loadingSystems.push_back(_signedModuleLoadingSystem);
 
   EnsureInitialPrimaryInputMethod(_loaderPolicy);
   _loader = new PVLoader(_loaderPolicy, _loaderService, loadingSystems);
@@ -692,11 +665,6 @@ using namespace OpenVanilla;
     _bundleLoadingSystem = 0;
   }
 
-  if (_signedModuleLoadingSystem) {
-    delete _signedModuleLoadingSystem;
-    _signedModuleLoadingSystem = 0;
-  }
-
   if (_loaderService) {
     delete _loaderService;
     _loaderService = 0;
@@ -715,11 +683,6 @@ using namespace OpenVanilla;
   if (_encodingService) {
     delete _encodingService;
     _encodingService = 0;
-  }
-
-  if (_signedModulesLoaderPolicy) {
-    delete _signedModulesLoaderPolicy;
-    _signedModulesLoaderPolicy = 0;
   }
 
   if (_loaderPolicy) {
@@ -1207,31 +1170,6 @@ using namespace OpenVanilla;
   }
 
   vector<string> pkgNames;
-
-  pkgNames = _signedModuleLoadingSystem->availablePackages();
-  for (vector<string>::const_iterator pi = pkgNames.begin();
-       pi != pkgNames.end(); ++pi) {
-    string localizedName = (dynamic_cast<YKSignedModuleLoadingSystem *>(
-                                _signedModuleLoadingSystem))
-                               ->localizedNameForPackage(*pi, _loaderService);
-    OVPathInfo info =
-        _signedModuleLoadingSystem->pathInfoForPackage(*pi, _loaderPolicy);
-
-    [result
-        addObject:[NSDictionary
-                      dictionaryWithObjectsAndKeys:
-                          [NSString stringWithUTF8String:(*pi).c_str()],
-                          OVServiceLoadedModulePackageIdentifierKey,
-                          [NSString stringWithUTF8String:localizedName.c_str()],
-                          OVServiceLoadedModulePackageLocalizedNameKey,
-                          [NSString
-                              stringWithUTF8String:info.loadedPath.c_str()],
-                          OVServiceLoadedModulePackageBundlePathKey,
-                          ((excluded.find(*pi) == excluded.end())
-                               ? (id)kCFBooleanTrue
-                               : (id)kCFBooleanFalse),
-                          OVServiceLoadedModulePackageEnabledKey, nil]];
-  }
 
   pkgNames = _bundleLoadingSystem->availablePackages();
   for (vector<string>::const_iterator pi = pkgNames.begin();
