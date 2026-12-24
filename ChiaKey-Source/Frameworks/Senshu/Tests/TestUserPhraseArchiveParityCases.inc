@@ -13,13 +13,9 @@ static void TestImports() {
   Expect("comments", header + "# note\n#note\n#\n\n" + one,
          "ok / 測試|2|-3.0|0.5 / kept");
   Expect("hash-phrase", header + "#試\tㄅ,ㄕˋ\t-3.0\t0.0\n",
-         "ok / #試|2|-3.0|0.0 / kept",
-         "ok / #試|2|-3.0|0.0 / kept",
-         "ok /  / kept");
+         "ok / #試|2|-3.0|0.0 / kept");
   Expect("hash-alone", header + "#\tㄅ\t-3.0\t0.0\n",
-         "ok / #|1|-3.0|0.0 / kept",
-         "ok / #|1|-3.0|0.0 / kept",
-         "ok /  / kept");
+         "ok / #|1|-3.0|0.0 / kept");
   Expect("disabled-line", header + "#" + one,
          "ok /  / kept");
   Expect("old-weights", header + "測試\tㄘㄜˋ,ㄕˋ\t0.001\t0.0\n",
@@ -31,31 +27,21 @@ static void TestImports() {
   Expect("crlf", Replace(header + one, "\n", "\r\n"),
          "ok / 測試|2|-3.0|0.5 / kept");
   Expect("cr", Replace(header + one, "\n", "\r"),
-         "ok / 測試|2|-3.0|0.5 / kept",
-         "ok / 測試|2|-3.0|0.5 / kept",
-         "ok /  / kept");
+         "ok / 測試|2|-3.0|0.5 / kept");
   Expect("wide-space", header + "測試　ㄘㄜˋ,ㄕˋ　-3.0　0.5\n",
-         "ok / 測試|2|-3.0|0.5 / kept",
-         "ok / 測試|2|-3.0|0.5 / kept",
-         "ok /  / kept");
+         "ok / 測試|2|-3.0|0.5 / kept");
   Expect("space-in-phrase", header + "測 試\tㄘㄜˋ,ㄅ,ㄕˋ\t-3.0\t0.0\n",
-         "ok / 測 試|3|-3.0|0.0 / kept",
-         "ok / 測 試|3|-3.0|0.0 / kept",
-         "ok /  / kept");
+         "ok / 測 試|3|-3.0|0.0 / kept");
   Expect("wide-space-in-phrase", header + "測　試\tㄘㄜˋ,ㄅ,ㄕˋ\t-3.0\t0.0\n",
          "ok / 測　試|3|-3.0|0.0 / kept");
   Expect("variation-selector", header + "測\U000E0100試\tㄘㄜˋ,ㄕˋ\t-3.0\t0.0\n",
-         "ok / 測󠄀試|2|-3.0|0.0 / kept",
-         "ok / 測󠄀試|2|-3.0|0.0 / kept",
-         "ok /  / kept");
+         "ok / 測󠄀試|2|-3.0|0.0 / kept");
   Expect("variation-selector-read", header + "測\U000E0100試\tㄘㄜˋ,ㄅ,ㄕˋ\t-3.0\t0.0\n",
          "ok / 測󠄀試|3|-3.0|0.0 / kept");
   Expect("bom", "\xEF\xBB\xBF" + header + one,
          "ok / 測試|2|-3.0|0.5 / kept");
   Expect("lowercase-header", "mjsr version 1.0.0\n" + one,
-         "ok / 測試|2|-3.0|0.5 / kept",
-         "ok / 測試|2|-3.0|0.5 / kept",
-         "false /  / kept");
+         "ok / 測試|2|-3.0|0.5 / kept");
   Expect("no-header", "nothing\n" + one,
          "false /  / kept");
   Expect("empty", "",
@@ -63,9 +49,7 @@ static void TestImports() {
   Expect("invalid-utf8-line", header + "\xB4\xFA\xB8\xD5\tㄘㄜˋ,ㄕˋ\t-3.0\t0.0\n" + one,
          "ok / 測試|2|-3.0|0.5 / kept");
   Expect("invalid-utf8-only", header + "\xB4\xFA\xB8\xD5\t\xB4\xFA\n",
-         "false /  / kept",
-         "false /  / kept",
-         "ok /  / kept");
+         "false /  / kept");
   Expect("no-final-newline", header + one.substr(0, one.size() - 1),
          "ok / 測試|2|-3.0|0.5 / kept");
   Expect("block", header + one + Block(kBigramBlock),
@@ -83,7 +67,7 @@ static void TestImports() {
   Expect("block-truncated", header + one + Block(kBigramBlock).substr(0, 9000),
          "false / 測試|2|-3.0|0.5 / kept",
          "ok, learning lost / 測試|2|-3.0|0.5 / kept",
-         "ok / 測試|2|-3.0|0.5 / NULL");
+         "ok, learning lost / 測試|2|-3.0|0.5 / kept");
   const string block = Block(kBigramBlock);
   Expect("block-missing-line", header + one + block.substr(0, 71) + block.substr(132),
          "false / 測試|2|-3.0|0.5 / kept",
@@ -135,7 +119,7 @@ static const char* const kExpectedExport[] = {
 static const char* const kExpectedCrossImport[] = {
     "測試;側室;#測試;測 試;測　試;測󠄀試",
     "測試;側室;#測試;測 試;測　試;測󠄀試",
-    "測試;側室;測　試"};
+    "測試;側室;#測試;測 試;測　試;測󠄀試"};
 // [exporter][importer]
 static const char* const kExpectedDamagedRow[][3] = {
     {"ok / 測試", "ok / 測試", "ok / 測試"},
