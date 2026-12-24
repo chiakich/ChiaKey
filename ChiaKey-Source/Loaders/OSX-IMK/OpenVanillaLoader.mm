@@ -7,8 +7,8 @@
 #include <vector>
 
 #import "BPMFUserPhraseHelper.h"
+#import "ChiaKeyCore/LexiconDatabase.h"
 #import "ChiaKeyCore/LexiconPackage.h"
-#import "LexiconPairing.h"
 #import "CVCapsLockDelayOverride.h"
 #import "ChiaKeyServiceCoordination.h"
 #import "ChiaKeyUserPhraseCoordination.h"
@@ -33,6 +33,26 @@ static const char *kLegacyDefaultPrimaryInputMethod =
     OVIMSMARTMANDARIN_IDENTIFIER;
 static const char *kUserSelectedInputMethodConfigKey =
     "UserSelectedInputMethod";
+// Null, with the reason in why, when the lexicon is unusable.
+static OVSQLiteDatabaseService *CreateLexiconDatabaseService(
+    const string &lexicon, string *why) {
+  using namespace ChiaKey;
+  LexiconOpenFailure failure;
+  std::unique_ptr<OVSQLiteConnection> connection = OpenLexiconDatabase(
+      lexicon, LexiconAccess::WriteProtected, &failure);
+  if (connection)
+    return OVSQLiteDatabaseService::ServiceWithExistingConnection(
+        connection.release(), true);
+
+  if (failure.reason == LexiconOpenFailure::MissingTable)
+    *why = "missing table " + failure.detail;
+  else if (failure.reason == LexiconOpenFailure::UnusableBigramStore)
+    *why = failure.detail;
+  else
+    *why = "not a V2 lexicon";
+  return 0;
+}
+
 // Null when no V2 package is installed or the installed one is unusable; the
 // caller then falls back to the bundled package.
 static OVSQLiteDatabaseService *CreateLexiconPackageDatabaseService(
@@ -42,25 +62,16 @@ static OVSQLiteDatabaseService *CreateLexiconPackageDatabaseService(
       ActivePackage::Open(root, SupportedFormats());
   if (!candidate) return 0;
 
-  const string lexicon = candidate->pathForRole(kRoleLexiconDatabase);
-  string why = "not a V2 lexicon";
-  OVSQLiteDatabaseService *service = OVSQLiteDatabaseService::Create(lexicon);
-  string missingTable;
-  if (service && !ValidateChiaKeyPackageDatabase(service->connection(),
-                                                 &missingTable))
-    why = "missing table " + missingTable;
-  else if (service &&
-           Senshu::CheckPairedBigramStore(service->connection()->connection(),
-                                            lexicon, &why)) {
-    // before any module gets the connection
-    Senshu::ProtectLexiconFromWrites(service->connection()->connection());
+  string why;
+  OVSQLiteDatabaseService *service = CreateLexiconDatabaseService(
+      candidate->pathForRole(kRoleLexiconDatabase), &why);
+  if (service) {
     *package = candidate.release();
     return service;
   }
 
   NSLog(@"Falling back from lexicon package %s: %s", candidate->name().c_str(),
         why.c_str());
-  if (service) delete service;
   return 0;
 }
 
@@ -70,21 +81,12 @@ static OVSQLiteDatabaseService *CreateBundledPackageDatabaseService(
     const string &directory) {
   const string lexicon = OVPathHelper::PathCat(directory, "lexicon.db");
   if (!OVPathHelper::PathExists(lexicon)) return 0;
-  OVSQLiteDatabaseService *service = OVSQLiteDatabaseService::Create(lexicon);
-  string why = "not a V2 lexicon";
-  string missingTable;
-  if (service && !ValidateChiaKeyPackageDatabase(service->connection(),
-                                                 &missingTable))
-    why = "missing table " + missingTable;
-  else if (service &&
-           Senshu::CheckPairedBigramStore(service->connection()->connection(),
-                                            lexicon, &why)) {
-    Senshu::ProtectLexiconFromWrites(service->connection()->connection());
-    return service;
-  }
+  string why;
+  OVSQLiteDatabaseService *service =
+      CreateLexiconDatabaseService(lexicon, &why);
+  if (service) return service;
   NSLog(@"Cannot use the bundled lexicon package %s: %s", directory.c_str(),
         why.c_str());
-  if (service) delete service;
   return 0;
 }
 

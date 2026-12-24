@@ -3,6 +3,7 @@
 //
 
 #include "ChiaKeyCore/ChiaKeyCore.h"
+#include "ChiaKeyCore/LexiconDatabase.h"
 #include "ChiaKeyCore/LexiconPackage.h"
 
 #if defined(__APPLE__)
@@ -418,41 +419,24 @@ class Runtime::Impl {
     // written to. The connection kept afterwards cannot be read-only itself:
     // Smart Mandarin ATTACHes the learning database to it, and an attached
     // database inherits the read-only flag, which would fail every learning write.
-    {
-      std::unique_ptr<OVSQLiteDatabaseService> probe(
-          OVSQLiteDatabaseService::CreateReadOnly(paths.lexiconDatabasePath));
-      if (!probe) {
-        if (errorMessage) {
-          std::ostringstream stream;
-          stream << "failed to open lexicon database: "
-                 << paths.lexiconDatabasePath;
-          *errorMessage = stream.str();
-        }
-        return false;
-      }
-
-      // V1 lexicons are refused: every lexicon is a V2 package's, the
-      // bundled one included, and comes with its paired bigrams.ckb.
-      std::string missingTable;
-      if (!OpenVanilla::ValidateChiaKeyPackageDatabase(probe->connection(),
-                                                       &missingTable)) {
-        if (errorMessage) {
+    // V1 lexicons are refused: every lexicon is a V2 package's, the bundled
+    // one included, and comes with its paired bigrams.ckb.
+    LexiconOpenFailure failure;
+    if (!OpenLexiconDatabase(paths.lexiconDatabasePath, LexiconAccess::ReadOnly,
+                             &failure,
+                             packageLexicon ? LexiconChecks::TablesOnly
+                                            : LexiconChecks::All)) {
+      if (errorMessage) {
+        if (failure.reason == LexiconOpenFailure::MissingTable)
           *errorMessage = "lexicon database is missing the table '" +
-                          missingTable + "': " + paths.lexiconDatabasePath;
-        }
-        return false;
+                          failure.detail + "'";
+        else if (failure.reason == LexiconOpenFailure::UnusableBigramStore)
+          *errorMessage = "bundled lexicon package " + failure.detail;
+        else
+          *errorMessage = "failed to open lexicon database";
+        *errorMessage += ": " + paths.lexiconDatabasePath;
       }
-      std::string why;
-      if (!packageLexicon &&
-          !Senshu::CheckPairedBigramStore(probe->connection()->connection(),
-                                            paths.lexiconDatabasePath, &why)) {
-        if (errorMessage) {
-          *errorMessage =
-              "bundled lexicon package " + why + ": " + paths.lexiconDatabasePath;
-        }
-        return false;
-      }
-      packageLexicon = true;
+      return false;
     }
 
     database.reset(OVSQLiteDatabaseService::Create(paths.lexiconDatabasePath));
@@ -597,13 +581,7 @@ class Runtime::Impl {
     if (!candidate) return;
     const std::string lexicon =
         candidate->pathForRole(LexiconV2::kRoleLexiconDatabase);
-    std::unique_ptr<OVSQLiteDatabaseService> probe(
-        OVSQLiteDatabaseService::CreateReadOnly(lexicon));
-    if (!probe ||
-        !OpenVanilla::ValidateChiaKeyPackageDatabase(probe->connection()) ||
-        !Senshu::CheckPairedBigramStore(probe->connection()->connection(),
-                                          lexicon))
-      return;
+    if (!OpenLexiconDatabase(lexicon, LexiconAccess::ReadOnly)) return;
     package = std::move(candidate);
     packageLexicon = true;
     paths.lexiconDatabasePath = lexicon;
@@ -611,21 +589,17 @@ class Runtime::Impl {
 
   bool openStagedPackage(std::string* errorMessage) {
     const std::string lexicon = paths.stagedPackageLexiconPath;
-    std::string why = "cannot be opened";
-    std::unique_ptr<OVSQLiteDatabaseService> probe;
-    if (OVPathHelper::PathExists(lexicon))
-      probe.reset(OVSQLiteDatabaseService::CreateReadOnly(lexicon));
-    std::string missingTable;
-    if (probe && !OpenVanilla::ValidateChiaKeyPackageDatabase(
-                     probe->connection(), &missingTable))
-      why = "is missing the table '" + missingTable + "'";
-    else if (probe &&
-             Senshu::CheckPairedBigramStore(
-                 probe->connection()->connection(), lexicon, &why)) {
+    LexiconOpenFailure failure;
+    if (OpenLexiconDatabase(lexicon, LexiconAccess::ReadOnly, &failure)) {
       packageLexicon = true;
       paths.lexiconDatabasePath = lexicon;
       return true;
     }
+    std::string why = "cannot be opened";
+    if (failure.reason == LexiconOpenFailure::MissingTable)
+      why = "is missing the table '" + failure.detail + "'";
+    else if (failure.reason == LexiconOpenFailure::UnusableBigramStore)
+      why = failure.detail;
     if (errorMessage) *errorMessage = "staged package lexicon " + why + ": " + lexicon;
     return false;
   }

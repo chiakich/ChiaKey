@@ -1,6 +1,6 @@
 // Which lexicon a phrase editor ends up reading: an installed package when it
 // is usable, the bundled package otherwise, never a V1 database, and never a
-// write into the package.
+// write into the package. Also the shared OpenLexiconDatabase() underneath.
 //
 //   EditorLexiconTests <scratch directory>
 #include <sqlite3.h>
@@ -87,6 +87,110 @@ static bool InUse(const fs::path& package) {
 #endif
 }
 
+static bool Executes(sqlite3* db, const string& sql) {
+  return sqlite3_exec(db, sql.c_str(), 0, 0, 0) == SQLITE_OK;
+}
+
+// The function the macOS loader, the core and the editors open a lexicon with.
+static void TestOpenLexiconDatabase(const fs::path& base) {
+  using ChiaKey::LexiconAccess;
+  using ChiaKey::LexiconChecks;
+  using ChiaKey::LexiconOpenFailure;
+  using ChiaKey::OpenLexiconDatabase;
+
+  string error;
+  const string lexicon = LexiconPackageFixture::Install(
+      (base / "Shared").u8string(),
+      "INSERT INTO unigrams VALUES ('a', 'shared', -2.0, 0.0);", &error);
+  CHECK(!lexicon.empty());
+  if (lexicon.empty()) return;
+  const fs::path package = fs::u8path(lexicon).parent_path();
+  const string store = (package / "bigrams.ckb").u8string();
+  // so a refused write is the open mode's doing, not the file system's
+  LexiconPackageFixture::MakeWritable(lexicon);
+  LexiconPackageFixture::MakeWritable(store);
+  const string goodStore = ReadAll(store);
+  const string goodDatabase = ReadAll(lexicon);
+  const LexiconAccess modes[] = {LexiconAccess::ReadOnly,
+                                 LexiconAccess::WriteProtected};
+
+  LexiconOpenFailure failure;
+  for (LexiconAccess access : modes) {
+    failure.reason = LexiconOpenFailure::MissingTable;
+    failure.detail = "stale";
+    auto connection = OpenLexiconDatabase(lexicon, access, &failure);
+    CHECK(connection && failure.reason == LexiconOpenFailure::None &&
+          failure.detail.empty());
+    if (!connection) continue;
+    sqlite3* db = connection->connection();
+    CHECK(TextOf(db, "a") == "shared");
+    CHECK(!Executes(db, "DELETE FROM unigrams"));
+    CHECK(!Executes(db, "CREATE TABLE extra (key)"));
+  }
+  // the learning database attached to an engine's lexicon stays writable
+  {
+    const string learning = (base / "learning.db").u8string();
+    WriteDatabase(learning, "CREATE TABLE learned (key);");
+    auto connection =
+        OpenLexiconDatabase(lexicon, LexiconAccess::WriteProtected);
+    CHECK(connection);
+    if (connection) {
+      sqlite3* db = connection->connection();
+      CHECK(Executes(db, "ATTACH '" + learning + "' AS userdb"));
+      CHECK(Executes(db, "INSERT INTO userdb.learned VALUES ('x')"));
+      CHECK(!Executes(db, "INSERT INTO main.unigrams VALUES ('b','c',0,0)"));
+      CHECK(Executes(db, "DETACH userdb"));
+    }
+  }
+
+  // byte 8 starts the pairing id
+  string foreign = goodStore;
+  foreign[8] ^= 0x01;
+  CHECK(WriteAll(store, foreign));
+  for (LexiconAccess access : modes) {
+    CHECK(!OpenLexiconDatabase(lexicon, access, &failure));
+    CHECK(failure.reason == LexiconOpenFailure::UnusableBigramStore);
+    CHECK(failure.detail == "bigrams.ckb does not belong to this lexicon");
+    CHECK(!OpenLexiconDatabase(lexicon, access));
+  }
+  CHECK(OpenLexiconDatabase(lexicon, LexiconAccess::ReadOnly, &failure,
+                            LexiconChecks::TablesOnly));
+
+  fs::remove(fs::u8path(store));
+  for (LexiconAccess access : modes) {
+    CHECK(!OpenLexiconDatabase(lexicon, access, &failure));
+    CHECK(failure.reason == LexiconOpenFailure::UnusableBigramStore);
+    CHECK(!failure.detail.empty());
+  }
+  CHECK(WriteAll(store, goodStore));
+
+  // a lexicon.db without a table the engine requires, with either set of checks
+  WriteDatabase(lexicon, "DROP TABLE parameters;");
+  for (LexiconAccess access : modes) {
+    for (LexiconChecks checks : {LexiconChecks::All, LexiconChecks::TablesOnly}) {
+      CHECK(!OpenLexiconDatabase(lexicon, access, &failure, checks));
+      CHECK(failure.reason == LexiconOpenFailure::MissingTable);
+      CHECK(failure.detail == "parameters");
+    }
+  }
+
+  // not a database at all: SQLite only notices on the first query
+  const string garbage(4096, 'x');
+  CHECK(WriteAll(lexicon, garbage));
+  for (LexiconAccess access : modes) {
+    CHECK(!OpenLexiconDatabase(lexicon, access, &failure));
+    CHECK(failure.reason == LexiconOpenFailure::MissingTable);
+  }
+  CHECK(ReadAll(lexicon) == garbage);
+  CHECK(WriteAll(lexicon, goodDatabase));
+  CHECK(OpenLexiconDatabase(lexicon, LexiconAccess::ReadOnly));
+
+  const string absent = (base / "absent-lexicon.db").u8string();
+  CHECK(!OpenLexiconDatabase(absent, LexiconAccess::ReadOnly, &failure));
+  CHECK(failure.reason == LexiconOpenFailure::CannotOpen);
+  CHECK(!fs::exists(fs::u8path(absent)));
+}
+
 int main(int argc, char** argv) {
   if (argc < 2) {
     std::cerr << "usage: EditorLexiconTests <scratch directory>" << std::endl;
@@ -107,6 +211,8 @@ int main(int argc, char** argv) {
     std::cerr << "FAIL: bundled fixture package: " << error << std::endl;
     return 1;
   }
+
+  TestOpenLexiconDatabase(base);
 
   CHECK(!EditorLexicon::Open(root, ""));
   CHECK(!EditorLexicon::Open(root, missing));
