@@ -46,7 +46,7 @@ release notes 從 conventional commit messages 產生：win／mac scope 分平�
 使用 feat／fix／perf／revert 描述使用者變更，內部重構使用 refactor／chore。
 workflow 的 notes_macos／notes_windows 可補充 Markdown，無須額外 JSON 檔。
 
-`.github/workflows/core-msvc.yml` 在 `windows-latest` 上編譯核心並跑 smoke test，
+`.github/workflows/core-msvc.yml` 在 `windows-latest` 上編譯核心並跑 smoke test 與引擎測試，
 另一個 job 編譯 TSF 前端（DLL、圖示、設定程式）並跑 `chiakey_tsf_engine_test`。
 詞庫不在 git 裡，所以由一個 Ubuntu job 用 `Scripts/install-lexicon-release.sh` 下載並驗證
 V1 詞庫，再以 artifact 交給 Windows job；測試會把它轉成 V2 套件後使用。正式發行則附上
@@ -206,7 +206,6 @@ Windows Server 的原生 x64／Win32 CTest 可驗證引擎與更新／詞彙編�
 
 ## 尚未解決
 
-- 引擎測試（含學習並發測試）登記在 `ChiaKeyCore/CMakeLists.txt` 的 CTest，由 `core-msvc.yml` 的核心 job 執行；TSF 專案不重複登記。
 - 加詞寫入失敗時會顯示「該詞已經存在於資料庫中」。不再謊稱成功，但把寫入失敗
   說成已存在仍不對，需要讓 `addUserUnigram` 的回傳值多一種狀態。
 
