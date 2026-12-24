@@ -12,7 +12,7 @@ file for terms.
 
 // the popup's item tags index this list; Lexicon is the default
 static NSArray *TraditionalPunctuationWidthValues(void) {
-  return @[ @"Lexicon", @"Menu", @"FullWidth", @"HalfWidth" ];
+  return @[ @"Lexicon", @"Menu", @"FullWidth", @"HalfWidth", @"MixedWidth" ];
 }
 
 @implementation TakaoPhonetic

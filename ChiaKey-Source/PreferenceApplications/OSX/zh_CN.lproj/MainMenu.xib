@@ -652,6 +652,7 @@
                             <items>
                                 <menuItem title="中文标点全角、符号半角" state="on" id="punctuationWidthItem0"/>
                                 <menuItem title="全部使用全角标点" tag="1" id="punctuationWidthItem1"/>
+                                <menuItem title="除了逗号与句号外，使用半角标点" tag="4" id="punctuationWidthItemMixed"/>
                                 <menuItem title="全部使用半角标点" tag="2" id="punctuationWidthItem2"/>
                                 <menuItem title="记住每个符号选过的宽度" tag="3" id="punctuationWidthItem3"/>
                             </items>
@@ -762,9 +763,10 @@
                         <menu key="menu" title="OtherViews" id="traditionalPunctuationWidthMenu">
                             <items>
                                 <menuItem title="中文标点全角、符号半角" state="on" id="traditionalPunctuationWidthItem0"/>
-                                <menuItem title="弹出菜单" tag="1" id="traditionalPunctuationWidthItemMenu"/>
                                 <menuItem title="全部使用全角标点" tag="2" id="traditionalPunctuationWidthItem1"/>
+                                <menuItem title="除了逗号与句号外，使用半角标点" tag="4" id="traditionalPunctuationWidthItemMixed"/>
                                 <menuItem title="全部使用半角标点" tag="3" id="traditionalPunctuationWidthItem2"/>
+                                <menuItem title="弹出菜单" tag="1" id="traditionalPunctuationWidthItemMenu"/>
                             </items>
                         </menu>
                     </popUpButtonCell>
@@ -1074,14 +1076,15 @@
                 <popUpButton imageHugsTitle="YES" verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="755">
                     <rect key="frame" x="151" y="52" width="320" height="26"/>
                     <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                    <popUpButtonCell key="cell" type="push" title="全部使用全形標點" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" inset="2" selectedItem="758" id="756">
+                    <popUpButtonCell key="cell" type="push" title="全部使用全角标点" bezelStyle="rounded" alignment="left" lineBreakMode="truncatingTail" state="on" borderStyle="borderAndBezel" inset="2" selectedItem="758" id="756">
                         <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
                         <font key="font" metaFont="menu"/>
                         <menu key="menu" title="OtherViews" id="757">
                             <items>
-                                <menuItem title="全部使用全形標點" state="on" id="758"/>
-                                <menuItem title="除了逗號與句號外，使用半形標點" id="759"/>
-                                <menuItem title="全部使用半形標點" id="760"/>
+                                <menuItem title="中文标点全角、符号半角" tag="3" id="cangjieHalfWidthSymbolsItem"/>
+                                <menuItem title="全部使用全角标点" state="on" id="758"/>
+                                <menuItem title="除了逗号与句号外，使用半角标点" tag="1" id="759"/>
+                                <menuItem title="全部使用半角标点" tag="2" id="760"/>
                             </items>
                         </menu>
                     </popUpButtonCell>

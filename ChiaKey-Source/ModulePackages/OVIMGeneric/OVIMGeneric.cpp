@@ -32,6 +32,12 @@
 
 namespace OpenVanilla {
 
+// Not a table in the lexicon, which ships apart from the app: the symbols the
+// phonetic input methods type in half width under the same style, and | and \,
+// which those methods use for the enumeration comma.
+static const char kHalfWidthSymbolsTable[] = "Punctuations-cj-halfwidth-symbols";
+static const char kHalfWidthSymbols[] = "$%&*+-/=@^_|\\";
+
 const string OVIMGenericContext::keynameForKeyString(const string& keystr) {
   string result = m_module->m_dataTable->valueForProperty(
       OVKeynamePropertyHelper::KeynameToProperty(keystr));
@@ -208,7 +214,11 @@ bool OVIMGenericContext::compose(OVTextBuffer* readingText,
          iter != wcresults.end(); ++iter)
       rawResults.push_back((*iter).second);
   } else {
-    if (m_module->m_overrideTable) {
+    if (m_module->m_cfgUseOverrideTable == kHalfWidthSymbolsTable &&
+        queryString.size() == 1 &&
+        string(kHalfWidthSymbols).find(queryString) != string::npos) {
+      rawResults.push_back(queryString);
+    } else if (m_module->m_overrideTable) {
       rawResults = m_module->m_overrideTable->valuesForKey(queryString);
       if (!rawResults.size())
         rawResults = m_module->m_dataTable->valuesForKey(queryString);
@@ -918,7 +928,7 @@ void OVIMGeneric::loadConfig(OVKeyValueMap* moduleConfig,
   if (moduleConfig->hasKey("UseOverrideTable")) {
     string tableName = moduleConfig->stringValueForKey("UseOverrideTable");
 
-    if (!tableName.size()) {
+    if (!tableName.size() || tableName == kHalfWidthSymbolsTable) {
       if (m_overrideTable) {
         delete m_overrideTable;
         m_overrideTable = 0;

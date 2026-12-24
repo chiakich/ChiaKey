@@ -12,7 +12,8 @@ file for terms.
 
 // the popup's item tags index this list
 static NSArray *PunctuationWidthValues(void) {
-  return @[ @"Lexicon", @"FullWidth", @"HalfWidth", @"Remembered" ];
+  return @[ @"Lexicon", @"FullWidth", @"HalfWidth", @"Remembered",
+            @"MixedWidth" ];
 }
 
 // stands for no keys in the plist, which lets the engine choose

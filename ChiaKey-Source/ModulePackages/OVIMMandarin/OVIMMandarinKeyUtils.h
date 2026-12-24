@@ -201,6 +201,15 @@ inline string OVIMMandarinPunctuationInWidth(const vector<string>& candidates,
   return fullWidth ? OVIMMandarinFullWidthPunctuation(base) : string(1, base);
 }
 
+// Half width for everything but the comma and the period.
+inline string OVIMMandarinPunctuationInMixedWidth(
+    const vector<string>& candidates, char keyCharacter) {
+  const char base =
+      candidates.empty() ? 0 : OVIMMandarinPunctuationWidthBase(candidates[0]);
+  return OVIMMandarinPunctuationInWidth(candidates, keyCharacter,
+                                        base == ',' || base == '.');
+}
+
 inline vector<string> OVIMMandarinPunctuationQueriesForKey(
     const BopomofoKeyboardLayout* layout, const OVKey* key) {
   vector<string> results;

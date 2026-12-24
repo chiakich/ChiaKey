@@ -652,6 +652,7 @@
                             <items>
                                 <menuItem title="Full-width Chinese, half-width symbols" state="on" id="punctuationWidthItem0"/>
                                 <menuItem title="Full-width punctuation and symbols" tag="1" id="punctuationWidthItem1"/>
+                                <menuItem title="Half-width except comma and period" tag="4" id="punctuationWidthItemMixed"/>
                                 <menuItem title="Half-width punctuation and symbols" tag="2" id="punctuationWidthItem2"/>
                                 <menuItem title="Remember the width picked for each mark" tag="3" id="punctuationWidthItem3"/>
                             </items>
@@ -771,9 +772,10 @@
                         <menu key="menu" title="OtherViews" id="traditionalPunctuationWidthMenu">
                             <items>
                                 <menuItem title="Full-width Chinese, half-width symbols" state="on" id="traditionalPunctuationWidthItem0"/>
-                                <menuItem title="Show a list to pick from" tag="1" id="traditionalPunctuationWidthItemMenu"/>
                                 <menuItem title="Full-width punctuation and symbols" tag="2" id="traditionalPunctuationWidthItem1"/>
+                                <menuItem title="Half-width except comma and period" tag="4" id="traditionalPunctuationWidthItemMixed"/>
                                 <menuItem title="Half-width punctuation and symbols" tag="3" id="traditionalPunctuationWidthItem2"/>
+                                <menuItem title="Show a list to pick from" tag="1" id="traditionalPunctuationWidthItemMenu"/>
                             </items>
                         </menu>
                     </popUpButtonCell>
@@ -1079,9 +1081,10 @@
                         <font key="font" metaFont="menu"/>
                         <menu key="menu" title="OtherViews" id="757">
                             <items>
+                                <menuItem title="Full-width Chinese, half-width symbols" tag="3" id="cangjieHalfWidthSymbolsItem"/>
                                 <menuItem title="Use full-width punctuations." state="on" id="758"/>
-                                <menuItem title="Use half-width punctuations, but comma and period." id="759"/>
-                                <menuItem title="Use half-width punctuations." id="760"/>
+                                <menuItem title="Half-width except comma and period" tag="1" id="759"/>
+                                <menuItem title="Use half-width punctuations." tag="2" id="760"/>
                             </items>
                         </menu>
                     </popUpButtonCell>

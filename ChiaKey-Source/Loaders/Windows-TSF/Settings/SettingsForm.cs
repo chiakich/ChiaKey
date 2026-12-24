@@ -123,13 +123,14 @@ namespace ChiaKey.Settings
         private static readonly Choice[] PunctuationWidths = {
             new Choice("Lexicon", Ui.Text("中文標點全形、符號半形")),
             new Choice("FullWidth", Ui.Text("全部使用全形標點")),
+            new Choice("MixedWidth", Ui.Text("除了逗號與句號外，使用半形標點")),
             new Choice("HalfWidth", Ui.Text("全部使用半形標點")),
             new Choice("Remembered", Ui.Text("記住每個符號選過的寬度")),
         };
         // Lexicon, typing the first mark at once, is the default
         private static readonly Choice[] TraditionalPunctuationWidths = {
-            PunctuationWidths[0], new Choice("Menu", Ui.Text("跳出選單")),
-            PunctuationWidths[1], PunctuationWidths[2],
+            PunctuationWidths[0], PunctuationWidths[1], PunctuationWidths[2], PunctuationWidths[3],
+            new Choice("Menu", Ui.Text("跳出選單")),
         };
         private static readonly Choice[] HighlightColors = {
             new Choice("Purple", Ui.Text("紫色")),
@@ -176,6 +177,7 @@ namespace ChiaKey.Settings
         private UpdatePane updates;
 
         private static readonly Choice[] CangjiePunctuations = {
+            new Choice("Punctuations-cj-halfwidth-symbols", Ui.Text("中文標點全形、符號半形")),
             new Choice("", Ui.Text("全部使用全形標點")),
             new Choice("Punctuations-cj-mixedwidth-cin", Ui.Text("除了逗號與句號外，使用半形標點")),
             new Choice("Punctuations-cj-halfwidth-cin", Ui.Text("全部使用半形標點")),

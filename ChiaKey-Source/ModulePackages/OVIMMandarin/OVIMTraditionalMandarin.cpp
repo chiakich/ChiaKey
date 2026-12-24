@@ -298,7 +298,10 @@ bool OVIMTraditionalMandarinContext::queryAndCompose(
       width != "Menu") {
     // the query ends with the character the key typed
     const string typed =
-        width == "FullWidth" || width == "HalfWidth"
+        width == "MixedWidth"
+            ? OVIMMandarinPunctuationInMixedWidth(
+                  results, queryString[queryString.size() - 1])
+        : width == "FullWidth" || width == "HalfWidth"
             ? OVIMMandarinPunctuationInWidth(
                   results, queryString[queryString.size() - 1],
                   width == "FullWidth")

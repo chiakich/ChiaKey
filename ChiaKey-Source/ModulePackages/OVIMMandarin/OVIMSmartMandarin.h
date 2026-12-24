@@ -85,6 +85,7 @@ enum PunctuationWidth {
   kPunctuationWidthLexicon,
   kPunctuationWidthFull,
   kPunctuationWidthHalf,
+  kPunctuationWidthMixed,
   kPunctuationWidthRemembered
 };
 
@@ -141,6 +142,8 @@ class SenshuComposer {
             OVIMMandarinPunctuationWidthBase(text) !=
                 OVIMMandarinPunctuationWidthBase(texts[0]))
           text.clear();
+      } else if (m_punctuationWidth == kPunctuationWidthMixed) {
+        text = OVIMMandarinPunctuationInMixedWidth(texts, keyCharacter);
       } else {
         text = OVIMMandarinPunctuationInWidth(
             texts, keyCharacter, m_punctuationWidth == kPunctuationWidthFull);
