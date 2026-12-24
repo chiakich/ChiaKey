@@ -21,7 +21,7 @@
 #endif
 
 #include "LexiconPackage.h"
-#include "MJSRLexiconPairing.h"
+#include "LexiconPairing.h"
 
 namespace ChiaKey {
 

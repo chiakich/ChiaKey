@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE_DIR="$ROOT_DIR/ChiaKey-Source"
 HEADER_SHIMS="$SOURCE_DIR/Frameworks/HeaderShims"
-TESTS_DIR="$SOURCE_DIR/Frameworks/Manjusri/Tests"
+TESTS_DIR="$SOURCE_DIR/Frameworks/Senshu/Tests"
 TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/chiakey-user-phrase-import.XXXXXX")"
 
 trap 'rm -rf "$TMP_BASE"' EXIT
@@ -22,8 +22,8 @@ clang++ \
   -I"$SOURCE_DIR/Frameworks/PlainVanilla/Headers" \
   -I"$SOURCE_DIR/Frameworks/Formosa/Headers" \
   -I"$SOURCE_DIR/Frameworks/Minotaur/Headers" \
-  -I"$SOURCE_DIR/Frameworks/Manjusri/Headers" \
-  -I"$SOURCE_DIR/Frameworks/Manjusri/Source" \
+  -I"$SOURCE_DIR/Frameworks/Senshu/Headers" \
+  -I"$SOURCE_DIR/Frameworks/Senshu/Source" \
   "$TESTS_DIR/TestUserPhraseImport.cpp" \
   "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp" \
   "$SOURCE_DIR/Frameworks/Minotaur/Source/Minotaur.cpp" \

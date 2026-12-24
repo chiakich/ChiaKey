@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE_DIR="$ROOT_DIR/ChiaKey-Source"
 HEADER_SHIMS="$SOURCE_DIR/Frameworks/HeaderShims"
-MANJUSRI_DIR="$SOURCE_DIR/Frameworks/Manjusri"
+MANJUSRI_DIR="$SOURCE_DIR/Frameworks/Senshu"
 TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/chiakey-bigram-store.XXXXXX")"
 
 trap 'rm -rf "$TMP_BASE"' EXIT

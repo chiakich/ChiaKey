@@ -1,5 +1,5 @@
 //
-// MJSRBigramStoreFromLexicon.h
+// BigramStoreFromLexicon.h
 //
 // Copyright (c) 2026 Chiaki.C. All rights reserved.
 //

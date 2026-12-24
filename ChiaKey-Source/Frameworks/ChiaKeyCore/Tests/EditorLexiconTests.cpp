@@ -22,7 +22,7 @@
 
 #include "ChiaKeyCore/EditorLexicon.h"
 #include "LexiconPackageFixture.h"
-#include "MJSRUserPhrasePrior.h"
+#include "UserPhrasePrior.h"
 
 namespace fs = std::filesystem;
 using ChiaKey::EditorLexicon;

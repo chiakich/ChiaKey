@@ -40,7 +40,7 @@
 #endif
 
 #include "Mandarin.h"
-#include "Manjusri.h"
+#include "Senshu.h"
 
 namespace OpenVanilla {
 using namespace std;

@@ -21,7 +21,7 @@
 #include <string>
 
 #include "BPMFUserPhraseHelper.cpp"
-#include "MJSRExportCipher.h"
+#include "ExportCipher.h"
 
 using namespace std;
 using namespace Manjusri;

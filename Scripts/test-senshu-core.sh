@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE_DIR="$ROOT_DIR/ChiaKey-Source"
 HEADER_SHIMS="$SOURCE_DIR/Frameworks/HeaderShims"
-TESTS_DIR="$SOURCE_DIR/Frameworks/Manjusri/Tests"
+TESTS_DIR="$SOURCE_DIR/Frameworks/Senshu/Tests"
 TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/chiakey-manjusri-core.XXXXXX")"
 
 trap 'rm -rf "$TMP_BASE"' EXIT
@@ -23,7 +23,7 @@ build_and_run() {
     -I"$SOURCE_DIR/Frameworks/OpenVanilla/Headers" \
     -I"$SOURCE_DIR/Frameworks/PlainVanilla/Headers" \
     -I"$SOURCE_DIR/Frameworks/Formosa/Headers" \
-    -I"$SOURCE_DIR/Frameworks/Manjusri/Headers" \
+    -I"$SOURCE_DIR/Frameworks/Senshu/Headers" \
     "$TESTS_DIR/$name.cpp" \
     "$@" \
     -o "$bin"
@@ -31,18 +31,18 @@ build_and_run() {
   "$bin"
 }
 
-build_and_run TestNode "$SOURCE_DIR/Frameworks/Manjusri/Source/Node.cpp"
-build_and_run TestGraphForcedBreak "$SOURCE_DIR/Frameworks/Manjusri/Source/Node.cpp" \
+build_and_run TestNode "$SOURCE_DIR/Frameworks/Senshu/Source/Node.cpp"
+build_and_run TestGraphForcedBreak "$SOURCE_DIR/Frameworks/Senshu/Source/Node.cpp" \
   -DOV_USE_SQLITE -lsqlite3
-build_and_run TestGraphRemoveInsideWord "$SOURCE_DIR/Frameworks/Manjusri/Source/Node.cpp" \
+build_and_run TestGraphRemoveInsideWord "$SOURCE_DIR/Frameworks/Senshu/Source/Node.cpp" \
   -DOV_USE_SQLITE -lsqlite3
 build_and_run TestTraditionalCandidateOrder \
   -I"$SOURCE_DIR/ModulePackages/OVIMMandarin" -DOV_USE_SQLITE -lsqlite3
-build_and_run TestGraphBigramCandidates "$SOURCE_DIR/Frameworks/Manjusri/Source/Node.cpp" \
+build_and_run TestGraphBigramCandidates "$SOURCE_DIR/Frameworks/Senshu/Source/Node.cpp" \
   -DOV_USE_SQLITE -lsqlite3
-build_and_run TestGraphWalkRevisesEarlierText "$SOURCE_DIR/Frameworks/Manjusri/Source/Node.cpp" \
+build_and_run TestGraphWalkRevisesEarlierText "$SOURCE_DIR/Frameworks/Senshu/Source/Node.cpp" \
   -DOV_USE_SQLITE -lsqlite3
-build_and_run TestGraphWalkReuse "$SOURCE_DIR/Frameworks/Manjusri/Source/Node.cpp" \
+build_and_run TestGraphWalkReuse "$SOURCE_DIR/Frameworks/Senshu/Source/Node.cpp" \
   -DOV_USE_SQLITE -lsqlite3
 build_and_run TestMandarinSyllable "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp"
 

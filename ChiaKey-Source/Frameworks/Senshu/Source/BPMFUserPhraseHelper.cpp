@@ -8,8 +8,8 @@ file for terms.
 
 #include <cstring>
 
-#include "MJSRExportCipher.h"
-#include "MJSRLearningCacheTables.h"
+#include "ExportCipher.h"
+#include "LearningCacheTables.h"
 #include "Mandarin.h"
 #include "Minotaur.h"
 #include "StringVectorHelper.h"

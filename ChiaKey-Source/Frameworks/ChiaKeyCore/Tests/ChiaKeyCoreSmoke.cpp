@@ -9,11 +9,11 @@
 #include <ChiaKeyCore/UserPhraseStore.h>
 
 #include <sqlite3.h>
-#include "MJSRLearningCacheTables.h"
-#include "MJSRUserPhrasePrior.h"
+#include "LearningCacheTables.h"
+#include "UserPhrasePrior.h"
 #include "BigramStoreWriter.h"
 #include "LexiconPackageInternal.h"
-#include "MJSRBigramStoreFromLexicon.h"
+#include "BigramStoreFromLexicon.h"
 #include "LexiconPackageFixture.h"
 #include <sys/stat.h>
 

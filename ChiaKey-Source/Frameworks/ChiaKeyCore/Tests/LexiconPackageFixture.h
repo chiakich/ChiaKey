@@ -13,7 +13,7 @@
 
 #include "BigramStoreWriter.h"
 #include "LexiconPackageInternal.h"
-#include "MJSRBigramStoreFromLexicon.h"
+#include "BigramStoreFromLexicon.h"
 
 namespace LexiconPackageFixture {
 

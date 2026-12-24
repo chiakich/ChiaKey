@@ -9,7 +9,7 @@ file for terms.
 
 // What a hand-added phrase is worth, shared by the engine and both phrase
 // editors so a phrase scores the same however it was added. Header-only and on
-// plain sqlite3 for the same reason as MJSRLearningCacheTables.h.
+// plain sqlite3 for the same reason as LearningCacheTables.h.
 //
 // The value is the lexicon's 99th-percentile probability over real words.
 // Measured on the 18,425-sentence LINE gold set (2026-10-29): at the maximum

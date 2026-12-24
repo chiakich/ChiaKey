@@ -102,10 +102,10 @@ clang++ \
   -I"$SOURCE_DIR/Frameworks/OpenVanilla/Headers" \
   -I"$SOURCE_DIR/Frameworks/PlainVanilla/Headers" \
   -I"$SOURCE_DIR/Frameworks/Formosa/Headers" \
-  -I"$SOURCE_DIR/Frameworks/Manjusri/Headers" \
+  -I"$SOURCE_DIR/Frameworks/Senshu/Headers" \
   -I"$SOURCE_DIR/ModulePackages/OVIMMandarin" \
-  "$SOURCE_DIR/Frameworks/Manjusri/Tools/WalkerGoldSet.cpp" \
-  "$SOURCE_DIR/Frameworks/Manjusri/Source/Node.cpp" \
+  "$SOURCE_DIR/Frameworks/Senshu/Tools/WalkerGoldSet.cpp" \
+  "$SOURCE_DIR/Frameworks/Senshu/Source/Node.cpp" \
   "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp" \
   -lsqlite3 \
   -o "$BIN"

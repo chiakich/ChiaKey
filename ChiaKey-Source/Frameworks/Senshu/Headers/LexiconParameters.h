@@ -1,5 +1,5 @@
 //
-// MJSRLexiconParameters.h
+// LexiconParameters.h
 //
 // Copyright (c) 2026 Chiaki.C. All rights reserved.
 //
@@ -8,7 +8,7 @@
 #define MJSRLexiconParameters_h
 
 // Tuning values a V2 lexicon carries in its `parameters` table. Header-only and
-// on plain sqlite3, like MJSRUserPhrasePrior.h, so the editors can share it.
+// on plain sqlite3, like UserPhrasePrior.h, so the editors can share it.
 
 #include <sqlite3.h>
 

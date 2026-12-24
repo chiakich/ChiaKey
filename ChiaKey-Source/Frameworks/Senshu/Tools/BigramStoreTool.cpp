@@ -17,7 +17,7 @@
 
 #include "BigramStore.h"
 #include "BigramStoreWriter.h"
-#include "MJSRBigramStoreFromLexicon.h"
+#include "BigramStoreFromLexicon.h"
 
 using namespace std;
 using namespace Manjusri;

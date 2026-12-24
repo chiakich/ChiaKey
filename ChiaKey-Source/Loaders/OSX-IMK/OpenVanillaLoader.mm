@@ -8,7 +8,7 @@
 
 #import "BPMFUserPhraseHelper.h"
 #import "ChiaKeyCore/LexiconPackage.h"
-#import "MJSRLexiconPairing.h"
+#import "LexiconPairing.h"
 #import "CVCapsLockDelayOverride.h"
 #import "ChiaKeyServiceCoordination.h"
 #import "ChiaKeyUserPhraseCoordination.h"

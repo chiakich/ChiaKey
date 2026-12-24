@@ -23,9 +23,9 @@
 #import "ChiaKeyServiceCoordination.h"
 #import "ChiaKeyUserPhraseCoordination.h"
 #include "ChiaKeyCore/EditorLexicon.h"
-#include "MJSRExportCipher.h"
-#include "MJSRLearningCacheTables.h"
-#include "MJSRUserPhrasePrior.h"
+#include "ExportCipher.h"
+#include "LearningCacheTables.h"
+#include "UserPhrasePrior.h"
 #include "Mandarin.h"
 
 using Formosa::Mandarin::BPMF;

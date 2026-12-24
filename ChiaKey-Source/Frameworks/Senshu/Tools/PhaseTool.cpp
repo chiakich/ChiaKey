@@ -19,7 +19,7 @@ file for terms.
 #endif
 
 #include "LMDBHelper.h"
-#include "Manjusri.h"
+#include "Senshu.h"
 
 //#ifdef PHASETOOL_USE_SQLITE_CRYPTO
 // int sqlite3_key(

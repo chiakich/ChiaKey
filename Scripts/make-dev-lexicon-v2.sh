@@ -29,11 +29,11 @@ CONTEXT_TOOL="$(mktemp -t context-store-tool)"
 trap 'rm -f "$TOOL" "$CONTEXT_TOOL"' EXIT
 clang++ -std=c++17 -O2 -DOV_USE_SQLITE \
   -I"$SRC/Frameworks/HeaderShims" -I"$SRC/Frameworks/OpenVanilla/Headers" \
-  -I"$SRC/Frameworks/PlainVanilla/Headers" -I"$SRC/Frameworks/Manjusri/Headers" \
-  "$SRC/Frameworks/Manjusri/Tools/BigramStoreTool.cpp" -lsqlite3 -o "$TOOL"
+  -I"$SRC/Frameworks/PlainVanilla/Headers" -I"$SRC/Frameworks/Senshu/Headers" \
+  "$SRC/Frameworks/Senshu/Tools/BigramStoreTool.cpp" -lsqlite3 -o "$TOOL"
 if [[ "$FORMAT" == 3 ]]; then
-  clang++ -std=c++17 -O2 -I"$SRC/Frameworks/Manjusri/Headers" \
-    "$SRC/Frameworks/Manjusri/Tools/ContextStoreTool.cpp" -o "$CONTEXT_TOOL"
+  clang++ -std=c++17 -O2 -I"$SRC/Frameworks/Senshu/Headers" \
+    "$SRC/Frameworks/Senshu/Tools/ContextStoreTool.cpp" -o "$CONTEXT_TOOL"
 fi
 
 mkdir -p "$OUT_DIR"

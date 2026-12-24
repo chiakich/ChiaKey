@@ -21,10 +21,10 @@ file for terms.
 
 #include "BigramStore.h"
 #include "ContextStores.h"
-#include "MJSRLearningCacheTables.h"
-#include "MJSRLexiconPairing.h"
-#include "MJSRLexiconParameters.h"
-#include "MJSRUserPhrasePrior.h"
+#include "LearningCacheTables.h"
+#include "LexiconPairing.h"
+#include "LexiconParameters.h"
+#include "UserPhrasePrior.h"
 #include "OVDependency.h"
 #include "STLDependency.h"
 

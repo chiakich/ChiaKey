@@ -1,5 +1,5 @@
 //
-// MJSRLexiconPairing.h
+// LexiconPairing.h
 //
 // Copyright (c) 2026 ChiaKey contributors.
 //

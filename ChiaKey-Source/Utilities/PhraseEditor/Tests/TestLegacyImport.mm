@@ -18,7 +18,7 @@
 #include <string>
 
 #include "LexiconPackageFixture.h"
-#import "MJSRExportCipher.h"
+#import "ExportCipher.h"
 #import "Mandarin.h"
 #import "PEUserPhraseStore.h"
 

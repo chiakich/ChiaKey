@@ -11,9 +11,9 @@
 #include "OpenVanilla.h"
 #endif
 
-#include "MJSRExportCipher.h"
-#include "MJSRLearningCacheTables.h"
-#include "MJSRUserPhrasePrior.h"
+#include "ExportCipher.h"
+#include "LearningCacheTables.h"
+#include "UserPhrasePrior.h"
 #include "Mandarin.h"
 
 #include <sqlite3.h>

@@ -40,7 +40,7 @@
 #endif
 
 #include "Mandarin.h"
-#include "Manjusri.h"
+#include "Senshu.h"
 #include "OVAFAssociatedPhrase.h"
 #include "OVIMMandarinKeyUtils.h"
 

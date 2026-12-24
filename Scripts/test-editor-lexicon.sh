@@ -15,7 +15,7 @@ COMMON=(
   -I"$SOURCE_DIR/Frameworks/HeaderShims"
   -I"$CORE_DIR/Source"
   -I"$CORE_DIR/Tests"
-  -I"$SOURCE_DIR/Frameworks/Manjusri/Headers"
+  -I"$SOURCE_DIR/Frameworks/Senshu/Headers"
 )
 PACKAGE_SOURCES=(
   "$CORE_DIR/Source/LexiconPackageManifest.cpp"
