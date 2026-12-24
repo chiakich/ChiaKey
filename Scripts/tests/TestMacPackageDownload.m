@@ -51,6 +51,8 @@ static void SendAll(int fd, const char *bytes, size_t length) {
 }
 
 // /drop hangs up twice, /dead always, /missing is a 404, /wrong serves other bytes.
+// /late is dead five times, then wrong once;
+// /gone loses its first part to a 404, drops again, then is dead four times.
 static void *Serve(void *unused) {
   for (;;) {
     int fd = accept(gListener, NULL, NULL);
@@ -78,9 +80,16 @@ static void *Serve(void *unused) {
       NSUInteger rest = [gFile length] - from;
       NSUInteger count = rest;
       if ([name isEqual:@"/drop"] && seen < 3) count = 3000000;
-      if ([name isEqual:@"/dead"]) count = 0;
+      BOOL dead = [name isEqual:@"/dead"] ||
+                  ([name isEqual:@"/late"] && seen < 6) ||
+                  ([name isEqual:@"/gone"] && seen > 3 && seen < 8);
+      BOOL wrong = [name isEqual:@"/wrong"] ||
+                   ([name isEqual:@"/late"] && seen == 6);
+      if (dead) count = 0;
+      if ([name isEqual:@"/gone"] && seen == 1) count = 6000000;
+      if ([name isEqual:@"/gone"] && seen == 3) count = 3000000;
       NSString *status =
-          [name isEqual:@"/missing"]
+          [name isEqual:@"/missing"] || ([name isEqual:@"/gone"] && seen == 2)
               ? @"404 Not Found"
               : (from ? [NSString stringWithFormat:
                                       @"206 Partial Content\r\nContent-Range: "
@@ -95,10 +104,11 @@ static void *Serve(void *unused) {
                            @"Wed, 23 Dec 2026 09:48:17 GMT\r\nConnection: "
                            @"close\r\n\r\n",
                            status, (unsigned long)rest];
+      // without a header the system itself asks again
       if (![name isEqual:@"/dead"])
         SendAll(fd, [header UTF8String], strlen([header UTF8String]));
       NSData *body = gFile;
-      if ([name isEqual:@"/wrong"])
+      if (wrong)
         body = [NSMutableData dataWithLength:[gFile length]];
       SendAll(fd, (const char *)[body bytes] + from, count);
     }
@@ -214,6 +224,12 @@ int main(int argc, char **argv) {
     Check(Fetch(@"/wrong", nil, nil, &error) == nil && error &&
               [gRequests count] == 2,
           @"a file wrong at both sources is refused");
+    Check([Fetch(@"/late", nil, nil, &error) isEqual:gFile] &&
+              [gRequests count] == 7,
+          @"a wrong file after a run of drops leaves one more try");
+    Check([Fetch(@"/gone", nil, nil, &error) isEqual:gFile] &&
+              [gRequests count] == 8,
+          @"progress after starting over counts again");
     Check(Fetch(@"/dead", nil, nil, &error) == nil && error,
           @"a dead network is reported");
     printf("macOS package download checks passed\n");

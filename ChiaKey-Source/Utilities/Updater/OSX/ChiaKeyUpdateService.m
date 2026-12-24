@@ -1066,8 +1066,12 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
 
 - (void)_retryDownloadAfterError:(NSError *)error {
   int64_t before = [[_downloadedBytes objectForKey:_downloadURL] longLongValue];
-  int64_t gained = _taskBytes - before;
-  if (gained > 0)
+  // without resume data the next attempt starts over, so nothing was gained
+  BOOL resumable = [_resumeData objectForKey:_downloadURL] != nil;
+  int64_t gained = resumable ? _taskBytes - before : 0;
+  if (!resumable)
+    [_downloadedBytes removeObjectForKey:_downloadURL];
+  else if (gained > 0)
     [_downloadedBytes setObject:[NSNumber numberWithLongLong:_taskBytes]
                          forKey:_downloadURL];
 
@@ -1126,6 +1130,7 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
           ? [(NSHTTPURLResponse *)[downloadTask response] statusCode]
           : 0;
   if (statusCode >= 400) {
+    // the system has already discarded the part it refers to, even for a 503
     [_resumeData removeObjectForKey:_downloadURL];
     [self _retryDownloadAfterError:
               [self _errorWithDescription:@"The server returned an error."
@@ -1154,7 +1159,7 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
     // One source may hold a bad copy; give the other a chance.
     [fileManager removeItemAtURL:destinationURL error:nil];
     [_resumeData removeObjectForKey:_downloadURL];
-    _taskBytes = 0;
+    _stalledAttempts = 0;
     [self _retryDownloadAfterError:error];
     return;
   }
@@ -1178,7 +1183,12 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
 
   NSData *resumeData =
       [[error userInfo] objectForKey:NSURLSessionDownloadTaskResumeData];
-  if (resumeData)
+  NSInteger statusCode =
+      [[task response] isKindOfClass:[NSHTTPURLResponse class]]
+          ? [(NSHTTPURLResponse *)[task response] statusCode]
+          : 0;
+  // resuming an error page would join it to the package
+  if (resumeData && statusCode < 400)
     [_resumeData setObject:resumeData forKey:_downloadURL];
   else
     [_resumeData removeObjectForKey:_downloadURL];

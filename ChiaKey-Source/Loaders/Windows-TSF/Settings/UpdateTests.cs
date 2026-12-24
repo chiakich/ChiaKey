@@ -674,18 +674,39 @@ namespace ChiaKey.Settings
                 part.Data.Write(served, 0, served.Length);
             };
             Check(UpdateService.Hash(File.ReadAllBytes(service.DownloadApp(offer))) == offer.Sha256, "the mirror replaces a wrong file");
+
+            asked.Clear();
+            service.FetchPart = delegate(string url, PartialDownload part)
+            {
+                asked.Add(url);
+                if (asked.Count < UpdateService.StalledAttempts) throw new IOException("fixture drop");
+                byte[] served = asked.Count == UpdateService.StalledAttempts ? wrong : file;
+                part.Data.Write(served, 0, served.Length);
+            };
+            Check(UpdateService.Hash(File.ReadAllBytes(service.DownloadApp(offer))) == offer.Sha256,
+                "a wrong file after a run of drops still leaves the other source its turn");
+
+            asked.Clear();
+            service.FetchPart = delegate(string url, PartialDownload part)
+            {
+                asked.Add(url);
+                part.Resumed = true;
+                part.Data.Write(wrong, 0, wrong.Length);
+            };
+            Reject(delegate { service.DownloadApp(offer); }, "a wrong joined file was accepted");
+            Check(asked.Count == UpdateService.Mismatches, "wrong joined files are bounded");
         }
 
         // Runs the real HTTP code against a loopback server that hangs up partway.
         private static void TestDownloadTransport(string root)
         {
             byte[] file = InstallerBytes(400000);
-            foreach (bool ranges in new[] { true, false })
+            foreach (string mode in new[] { "ranges", "short", "whole" })
             {
                 List<string> requests = new List<string>();
                 TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
                 listener.Start();
-                bool honorsRanges = ranges;
+                bool ranges = mode != "whole", segments = mode == "short";
                 Thread server = new Thread(delegate()
                 {
                     try
@@ -701,13 +722,14 @@ namespace ChiaKey.Settings
                                 Match range = Regex.Match(head.ToString(), @"\r\nRange: bytes=(\d+)-\r\n");
                                 int count;
                                 lock (requests) { requests.Add(range.Groups[1].Value); count = requests.Count; }
-                                int from = honorsRanges && range.Success ? int.Parse(range.Groups[1].Value) : 0;
+                                int from = ranges && range.Success ? int.Parse(range.Groups[1].Value) : 0;
+                                int end = segments && from > 0 ? Math.Min(from + 100000, file.Length) : file.Length;
                                 string header = (from > 0
-                                    ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + from + "-" + (file.Length - 1) + "/" + file.Length + "\r\n"
-                                    : "HTTP/1.1 200 OK\r\n") + "Content-Length: " + (file.Length - from) + "\r\nConnection: close\r\n\r\n";
+                                    ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + from + "-" + (end - 1) + "/" + file.Length + "\r\n"
+                                    : "HTTP/1.1 200 OK\r\n") + "Content-Length: " + (end - from) + "\r\nConnection: close\r\n\r\n";
                                 byte[] bytes = Encoding.ASCII.GetBytes(header);
                                 stream.Write(bytes, 0, bytes.Length);
-                                stream.Write(file, from, count < 3 ? 100000 : file.Length - from);
+                                stream.Write(file, from, count < 3 ? 100000 : end - from);
                             }
                     }
                     // an unhandled error here would end the whole test run
@@ -722,13 +744,18 @@ namespace ChiaKey.Settings
                     UpdateOffer offer = Installer("http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port + "/setup.exe", file);
                     List<int> percents = new List<int>();
                     Check(UpdateService.Hash(File.ReadAllBytes(service.DownloadApp(offer, percents.Add))) == offer.Sha256,
-                        "a connection dropped twice still yields the whole file, ranges " + ranges);
+                        "a connection dropped twice still yields the whole file, " + mode);
                     Check(percents[percents.Count - 1] == 100 && percents.Contains(25), "progress follows the bytes received");
                     for (int i = 1; ranges && i < percents.Count; ++i)
                         Check(percents[i] > percents[i - 1], "a resumed download never steps back");
                     lock (requests)
-                        Check(requests.Count == 3 && requests[0] == "" && requests[1] == "100000" &&
+                        Check(requests.Count == (segments ? 4 : 3) && requests[0] == "" && requests[1] == "100000" &&
                             requests[2] == (ranges ? "200000" : "100000"), "resume offsets: " + string.Join(",", requests.ToArray()));
+                    lock (requests) requests.Clear();
+                    bool network = false;
+                    try { service.Fetch(offer.Url, 1024 * 1024); }
+                    catch (WebException) { network = true; }
+                    Check(network, "a list cut short counts as a network error");
                 }
                 finally { listener.Stop(); }
             }

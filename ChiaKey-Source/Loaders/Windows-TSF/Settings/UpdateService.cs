@@ -100,6 +100,8 @@ namespace ChiaKey.Settings
         // failures in a row that brought nothing new: each source three times, over
         // about a minute, to outlast a change of network
         internal const int StalledAttempts = 6;
+        // whole files of any kind that fail the hash
+        internal const int Mismatches = 4;
         // asks the desktop user about an app update the automatic pass found
         internal Action<UpdateOffer> PromptApp;
         // The TSF profile as Windows' input list names it: the language, then the text service
@@ -130,7 +132,9 @@ namespace ChiaKey.Settings
             Fetch = delegate(string url, long limit)
             {
                 PartialDownload whole = new PartialDownload(limit);
-                Download(url, whole, agent);
+                // callers retry or change source only for a network error
+                try { Download(url, whole, agent); }
+                catch (IOException error) { throw new WebException(error.Message, error); }
                 return whole.Bytes();
             };
             FetchPart = delegate(string url, PartialDownload part) { Download(url, part, agent); };
@@ -345,16 +349,23 @@ namespace ChiaKey.Settings
                             throw new InvalidDataException("更新下載重新導向至不允許的位置。");
                         current = next; continue;
                     }
+                    long expected = response.ContentLength;
                     if (part.Data.Length > 0)
                     {
                         string range = response.Headers["Content-Range"] ?? "";
                         if (response.StatusCode == HttpStatusCode.PartialContent &&
                             range.StartsWith("bytes " + part.Data.Length.ToString(CultureInfo.InvariantCulture) + "-", StringComparison.Ordinal))
+                        {
                             part.Resumed = true;
+                            if (expected >= 0) expected += part.Data.Length;
+                            // a server may send less than the rest of the file
+                            long total;
+                            if (long.TryParse(range.Substring(range.IndexOf('/') + 1), NumberStyles.None,
+                                CultureInfo.InvariantCulture, out total)) expected = total;
+                        }
                         else if (response.StatusCode == HttpStatusCode.OK) part.Restart();
                         else { part.Restart(); throw new IOException("Unexpected range: " + range); }
                     }
-                    long expected = response.ContentLength < 0 ? -1 : part.Data.Length + response.ContentLength;
                     if (expected > part.Limit) throw new InvalidDataException("更新檔案超過大小限制。");
                     // sized up front: growing by doubling held up to twice the file
                     if (expected > part.Data.Capacity) part.Data.Capacity = (int)expected;
@@ -612,7 +623,7 @@ namespace ChiaKey.Settings
             PartialDownload part = new PartialDownload(256L * 1024 * 1024) { Progress = progress };
             string url = offer.Url;
             Exception failure = null;
-            int attempts = 0, stalled = 0, wrong = 0;
+            int attempts = 0, stalled = 0, wrong = 0, mismatched = 0;
             while (attempts < DownloadAttempts && stalled < StalledAttempts)
             {
                 if (failure != null) Pause(1000 << stalled);
@@ -624,8 +635,9 @@ namespace ChiaKey.Settings
                     if (Hash(bytes) == offer.Sha256 && bytes.Length >= 2 && bytes[0] == 'M' && bytes[1] == 'Z') return bytes;
                     failure = new InvalidDataException("本體更新校驗失敗，未執行安裝器。");
                     // joined parts may just not fit together; only clean copies tell a bad file
-                    if (!part.Resumed && ++wrong == 2) throw failure;
+                    if ((!part.Resumed && ++wrong == 2) || ++mismatched == Mismatches) throw failure;
                     part.Restart();
+                    stalled = 0; // the other source still gets its turn
                 }
                 catch (WebException error)
                 {

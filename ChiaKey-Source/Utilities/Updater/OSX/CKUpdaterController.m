@@ -141,6 +141,7 @@ static BOOL CKFrontmostApplicationIsFullScreen(void) {
   if (fraction < 0.0) {
     [_progressIndicator setIndeterminate:YES];
     [_progressIndicator startAnimation:nil];
+    [_progressLabel setStringValue:[self _downloadingText]];
     return;
   }
 
