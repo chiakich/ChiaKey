@@ -2488,6 +2488,32 @@ int RunRuntimeSmoke(const std::string& repoRoot, const std::string& writableDir,
     }
   }
 
+  {
+    // The installed package is the first choice; when it is not used and no
+    // bundled lexicon is left, the message has to say why the package was not.
+    const std::string brokenRoot = writableDir + "/broken-package-root";
+    std::filesystem::create_directories(std::filesystem::u8path(brokenRoot + "/f2"));
+    std::ofstream(brokenRoot + "/f2/current.json", std::ios::trunc) << "not json";
+    ChiaKey::RuntimePaths badPaths = paths;
+    badPaths.lexiconDatabasePath.clear();
+    badPaths.lexiconPackageRoot = brokenRoot;
+    std::string badError;
+    if (ChiaKey::Runtime::Create(badPaths, ChiaKey::EngineConfig(), &badError)) {
+      return Fail("runtime was created with no usable lexicon");
+    }
+    if (badError.find("f2/current.json cannot be read") == std::string::npos) {
+      return Fail("expected why the package was not used, got: " + badError);
+    }
+    badPaths.lexiconDatabasePath = writableDir + "/missing-lexicon.db";
+    if (ChiaKey::Runtime::Create(badPaths, ChiaKey::EngineConfig(), &badError)) {
+      return Fail("runtime was created with a missing bundled lexicon");
+    }
+    if (badError.find("package not used: f2/current.json cannot be read") ==
+        std::string::npos) {
+      return Fail("expected why the package was not used, got: " + badError);
+    }
+  }
+
   std::shared_ptr<ChiaKey::Runtime> runtime =
       ChiaKey::Runtime::Create(paths, ChiaKey::EngineConfig(), &errorMessage);
   if (!runtime) return Fail("failed to create runtime: " + errorMessage);
@@ -3543,6 +3569,8 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     std::string error;
     auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
     if (!engine) return Fail("engine on a lexicon package: " + error);
+    if (!engine->runtime()->lexiconPackageFailure().empty())
+      return Fail("a reason was given for a package in use");
     if (engine->runtime()->lexiconPackageName().empty() ||
         engine->runtime()->lexiconPackageVersion() != "dev")
       return Fail("an installed package was not the lexicon in use");
@@ -3616,6 +3644,18 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     if (!engine || engine->runtime()->lexiconPackageName().empty())
       return Fail("the second package was not loaded: " + error);
   }
+  {
+    // the package passes its checks, but no engine starts without a writablePath
+    ChiaKey::RuntimePaths unwritable = paths;
+    unwritable.lexiconDatabasePath.clear();
+    unwritable.writablePath.clear();
+    std::string error;
+    if (ChiaKey::Runtime::Create(unwritable, ChiaKey::EngineConfig(), &error))
+      return Fail("a runtime was created without a writablePath");
+    if (error.find("did not start on it: writablePath is required") ==
+        std::string::npos)
+      return Fail("expected why no engine started on the package, got: " + error);
+  }
   if (ReadBytes(lexicon) != lexiconBefore)
     return Fail("the engine wrote into the package's lexicon.db");
   if (std::ifstream((lexicon + "-journal").c_str()).good())
@@ -3648,6 +3688,11 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     if (!runtime) return Fail("no fallback from an unpaired package: " + error);
     if (!runtime->lexiconPackageName().empty())
       return Fail("a package with a foreign bigram store was loaded");
+    const std::string why = runtime->lexiconPackageFailure();
+    if (why.find("bigrams.ckb") == std::string::npos)
+      return Fail("a fallback did not keep its reason, got: " + why);
+    if (why.find(root) != std::string::npos)
+      return Fail("the fallback reason names a path: " + why);
     auto engine = runtime->createEngine(&error);
     if (!engine) return Fail("no engine after falling back: " + error);
     runtime->setPrimaryInputMethod(ChiaKey::Runtime::SmartMandarinIdentifier());
@@ -3657,10 +3702,31 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
       return Fail("fallback lexicon composed: " +
                   engine->snapshot().composingText);
   }
+  {
+    ChiaKey::RuntimePaths noBundled = paths;
+    noBundled.lexiconDatabasePath.clear();
+    std::string error;
+    if (ChiaKey::Runtime::Create(noBundled, ChiaKey::EngineConfig(), &error))
+      return Fail("a runtime was created on an unpaired package alone");
+    if (error.find("package not used: package ") == std::string::npos ||
+        error.find("bigrams.ckb") == std::string::npos)
+      return Fail("expected why the unpaired package was not used, got: " + error);
+  }
   if (editorAdds("策詞") != LexiconUserPhrasePrior(lexiconDatabasePath))
     return Fail("the editor did not fall back with the engine");
   if (ReadBytes(lexicon) != lexiconBefore)
     return Fail("the editor wrote into the package's lexicon.db");
+
+  {
+    // nothing installed is the normal state of a new install, not a failure
+    ChiaKey::RuntimePaths empty = paths;
+    empty.lexiconPackageRoot = writableDir + "/no-package-root";
+    std::string error;
+    auto runtime =
+        ChiaKey::Runtime::Create(empty, ChiaKey::EngineConfig(), &error);
+    if (!runtime || !runtime->lexiconPackageFailure().empty())
+      return Fail("no installed package was reported as a failure: " + error);
+  }
 
   // Staged mode has no fallback: a bad package must fail its probes, not pass
   // them on the V1 lexicon. The store is still the foreign one here.

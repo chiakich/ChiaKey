@@ -391,7 +391,8 @@ class Runtime::Impl {
 
     if (paths.lexiconDatabasePath.empty()) {
       if (errorMessage)
-        *errorMessage = "no usable lexicon package and no bundled one";
+        *errorMessage = "no usable lexicon package and no bundled one" +
+                        packageFailureNote();
       return false;
     }
     if (paths.writablePath.empty()) {
@@ -405,7 +406,8 @@ class Runtime::Impl {
     if (!OVPathHelper::PathExists(paths.lexiconDatabasePath)) {
       if (errorMessage) {
         *errorMessage =
-            "lexicon database does not exist: " + paths.lexiconDatabasePath;
+            "lexicon database does not exist: " + paths.lexiconDatabasePath +
+            packageFailureNote();
       }
       return false;
     }
@@ -429,7 +431,7 @@ class Runtime::Impl {
           *errorMessage = "bundled lexicon package " + failure.detail;
         else
           *errorMessage = "failed to open lexicon database";
-        *errorMessage += ": " + paths.lexiconDatabasePath;
+        *errorMessage += ": " + paths.lexiconDatabasePath + packageFailureNote();
       }
       return false;
     }
@@ -565,18 +567,46 @@ class Runtime::Impl {
     }
   }
 
+  static std::string DescribeFailure(const LexiconOpenFailure& failure) {
+    if (failure.reason == LexiconOpenFailure::MissingTable)
+      return "is missing the table '" + failure.detail + "'";
+    if (failure.reason == LexiconOpenFailure::UnusableBigramStore)
+      return "has no usable bigrams.ckb (" + failure.detail + ")";
+    return "cannot be opened";
+  }
+
+  // for an error about the bundled lexicon, which is only the fallback
+  std::string packageFailureNote() const {
+    return packageFailure.empty()
+               ? std::string()
+               : " (package not used: " + packageFailure + ": " +
+                     packageFailureDetail + ")";
+  }
+
   // Anything wrong with the installed package leaves lexiconDatabasePath, the
   // bundled package, as it was: a bad download must never cost the user their
   // input method.
   void openLexiconPackage() {
+    const std::string root =
+        OVPathHelper::NormalizeByExpandingTilde(paths.lexiconPackageRoot);
+    std::string why;
     std::unique_ptr<LexiconV2::ActivePackage> candidate =
-        LexiconV2::ActivePackage::Open(
-            OVPathHelper::NormalizeByExpandingTilde(paths.lexiconPackageRoot),
-            LexiconV2::SupportedFormats());
-    if (!candidate) return;
+        LexiconV2::ActivePackage::Open(root, LexiconV2::SupportedFormats(), &why);
+    if (!candidate) {
+      noPackageInstalled = why == LexiconV2::ActivePackage::kNoneInstalled;
+      packageFailure = why;
+      packageFailureDetail = root;
+      return;
+    }
     const std::string lexicon =
         candidate->pathForRole(LexiconV2::kRoleLexiconDatabase);
-    if (!OpenLexiconDatabase(lexicon, LexiconAccess::ReadOnly)) return;
+    LexiconOpenFailure failure;
+    if (!OpenLexiconDatabase(lexicon, LexiconAccess::ReadOnly, &failure)) {
+      packageFailure = "package " + candidate->name() + ": lexicon.db " +
+                       DescribeFailure(failure);
+      packageFailureDetail = lexicon;
+      return;
+    }
     package = std::move(candidate);
     packageLexicon = true;
     paths.lexiconDatabasePath = lexicon;
@@ -590,12 +620,9 @@ class Runtime::Impl {
       paths.lexiconDatabasePath = lexicon;
       return true;
     }
-    std::string why = "cannot be opened";
-    if (failure.reason == LexiconOpenFailure::MissingTable)
-      why = "is missing the table '" + failure.detail + "'";
-    else if (failure.reason == LexiconOpenFailure::UnusableBigramStore)
-      why = failure.detail;
-    if (errorMessage) *errorMessage = "staged package lexicon " + why + ": " + lexicon;
+    if (errorMessage)
+      *errorMessage =
+          "staged package lexicon " + DescribeFailure(failure) + ": " + lexicon;
     return false;
   }
 
@@ -617,6 +644,11 @@ class Runtime::Impl {
 
   // Holds the package's in-use lock, so it has to outlive the database.
   std::unique_ptr<LexiconV2::ActivePackage> package;
+  // why the installed package was not used; empty when it was or none was asked for
+  std::string packageFailure;
+  // what may name the user's folders: for the caller's error, never for a log
+  std::string packageFailureDetail;
+  bool noPackageInstalled = false;
   // an installed or staged package: its bigram pairing is already checked
   bool packageLexicon = false;
   // order matters: the loader tears down its modules before the package
@@ -777,15 +809,22 @@ std::shared_ptr<Runtime> Runtime::Create(const RuntimePaths& paths,
                                          const EngineConfig& config,
                                          std::string* errorMessage) {
   std::unique_ptr<Impl> impl(new Impl);
-  if (impl->initialize(paths, config, errorMessage))
+  std::string firstError;
+  if (impl->initialize(paths, config, &firstError))
     return std::shared_ptr<Runtime>(new Runtime(std::move(impl)));
-  if (!impl->package) return std::shared_ptr<Runtime>();
+  if (!impl->package) {
+    if (errorMessage) *errorMessage = firstError;
+    return std::shared_ptr<Runtime>();
+  }
 
   // The installed package passed its checks and the engine still would not
   // start on it: try the bundled one.
   RuntimePaths withoutPackage = paths;
   withoutPackage.lexiconPackageRoot.clear();
+  const std::string name = impl->package->name();
   impl.reset(new Impl);
+  impl->packageFailure = "package " + name + ": the engine did not start on it";
+  impl->packageFailureDetail = firstError;
   if (!impl->initialize(withoutPackage, config, errorMessage))
     return std::shared_ptr<Runtime>();
   return std::shared_ptr<Runtime>(new Runtime(std::move(impl)));
@@ -948,6 +987,10 @@ std::string Runtime::lexiconPackageName() const {
 
 std::string Runtime::lexiconPackageVersion() const {
   return impl_->package ? impl_->package->manifest().version : std::string();
+}
+
+std::string Runtime::lexiconPackageFailure() const {
+  return impl_->noPackageInstalled ? std::string() : impl_->packageFailure;
 }
 
 std::string Runtime::userCannedMessagesPath() const {

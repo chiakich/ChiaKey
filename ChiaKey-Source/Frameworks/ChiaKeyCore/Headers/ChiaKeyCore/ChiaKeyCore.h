@@ -198,6 +198,9 @@ class Runtime : public std::enable_shared_from_this<Runtime> {
   std::string lexiconPackageName() const;
   // manifest version of that package, empty on the V1 lexicon
   std::string lexiconPackageVersion() const;
+  // Why the installed package was passed over for the bundled one; empty when
+  // it is in use or none is installed. Holds no paths, so a host may log it.
+  std::string lexiconPackageFailure() const;
 
   // Learning Smart Mandarin holds that no save has written yet: an editor
   // session or a busy database put the save off, and the next one writes it.

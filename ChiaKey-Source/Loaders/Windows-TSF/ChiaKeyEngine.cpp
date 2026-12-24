@@ -348,6 +348,8 @@ struct RuntimeHolder {
     std::string lexiconPackageState;
     // read before the runtime opens its lexicon: a switch in between then shows up as a change
     std::string pendingPackageState;
+    // the last reason traced: a runtime reopens often, with the same one each time
+    std::string tracedPackageFailure;
     std::string lexiconDatabasePath;
     bool explicitPaths = false;
     // what InitializeRuntime() was given, to open the runtime again after it was let go
@@ -400,7 +402,13 @@ std::shared_ptr<ChiaKey::Runtime> CreateRuntime(const ChiaKey::RuntimePaths& pat
     auto runtime = ChiaKey::Runtime::Create(
         paths, ReadEngineConfig(PreferencesPath(paths.writablePath)),
         error);
-    if (runtime) Holder().lexiconDatabasePath = paths.lexiconDatabasePath;
+    if (runtime) {
+        Holder().lexiconDatabasePath = paths.lexiconDatabasePath;
+        const std::string failure = runtime->lexiconPackageFailure();
+        if (!failure.empty() && failure != Holder().tracedPackageFailure)
+            Trace("using the bundled lexicon: %s", failure.c_str());
+        Holder().tracedPackageFailure = failure;
+    }
     return runtime;
 }
 
