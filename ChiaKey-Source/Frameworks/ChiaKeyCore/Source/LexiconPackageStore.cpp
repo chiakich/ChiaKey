@@ -717,6 +717,9 @@ std::string ActivePackage::pathForRole(const std::string& role) const {
   return file ? ToUTF8(impl_->directory / ToPath(file->name)) : std::string();
 }
 
+const char* const ActivePackage::kNoneInstalled =
+    "no lexicon package is installed";
+
 // true as well when access is denied, which exists() reports as absent
 static bool MayExist(const fs::path& path) {
   std::error_code ignored;
@@ -727,7 +730,7 @@ std::unique_ptr<ActivePackage> ActivePackage::Open(
     const std::string& root, const std::vector<int>& supportedFormats,
     std::string* error) {
   const std::vector<int> formats = DescendingFormats(supportedFormats);
-  std::string lastError = "no lexicon package is installed";
+  std::string lastError = kNoneInstalled;
   for (std::size_t i = 0; i < formats.size(); ++i) {
     const fs::path formatDirectory =
         ToPath(root) / FormatDirectoryName(formats[i]);

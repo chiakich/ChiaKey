@@ -3569,6 +3569,8 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     std::string error;
     auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
     if (!engine) return Fail("engine on a lexicon package: " + error);
+    if (!engine->runtime()->lexiconPackageFailure().empty())
+      return Fail("a reason was given for a package in use");
     if (engine->runtime()->lexiconPackageName().empty() ||
         engine->runtime()->lexiconPackageVersion() != "dev")
       return Fail("an installed package was not the lexicon in use");
@@ -3686,6 +3688,11 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     if (!runtime) return Fail("no fallback from an unpaired package: " + error);
     if (!runtime->lexiconPackageName().empty())
       return Fail("a package with a foreign bigram store was loaded");
+    const std::string why = runtime->lexiconPackageFailure();
+    if (why.find("bigrams.ckb") == std::string::npos)
+      return Fail("a fallback did not keep its reason, got: " + why);
+    if (why.find(root) != std::string::npos)
+      return Fail("the fallback reason names a path: " + why);
     auto engine = runtime->createEngine(&error);
     if (!engine) return Fail("no engine after falling back: " + error);
     runtime->setPrimaryInputMethod(ChiaKey::Runtime::SmartMandarinIdentifier());
@@ -3701,7 +3708,7 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     std::string error;
     if (ChiaKey::Runtime::Create(noBundled, ChiaKey::EngineConfig(), &error))
       return Fail("a runtime was created on an unpaired package alone");
-    if (error.find("package not used: package lexicon ") == std::string::npos ||
+    if (error.find("package not used: package ") == std::string::npos ||
         error.find("bigrams.ckb") == std::string::npos)
       return Fail("expected why the unpaired package was not used, got: " + error);
   }
@@ -3709,6 +3716,17 @@ int RunLexiconPackageSmoke(const std::string& repoRoot,
     return Fail("the editor did not fall back with the engine");
   if (ReadBytes(lexicon) != lexiconBefore)
     return Fail("the editor wrote into the package's lexicon.db");
+
+  {
+    // nothing installed is the normal state of a new install, not a failure
+    ChiaKey::RuntimePaths empty = paths;
+    empty.lexiconPackageRoot = writableDir + "/no-package-root";
+    std::string error;
+    auto runtime =
+        ChiaKey::Runtime::Create(empty, ChiaKey::EngineConfig(), &error);
+    if (!runtime || !runtime->lexiconPackageFailure().empty())
+      return Fail("no installed package was reported as a failure: " + error);
+  }
 
   // Staged mode has no fallback: a bad package must fail its probes, not pass
   // them on the V1 lexicon. The store is still the foreign one here.

@@ -65,6 +65,9 @@ int ManifestFormat(const std::string& bytes);
 // it lives, which is what keeps a cleanup from deleting the files.
 class ActivePackage {
  public:
+  // Open's error when nothing was ever installed, which is no failure
+  static const char* const kNoneInstalled;
+
   // Highest supported format with a usable package; null when there is none.
   // Writes nothing, so it is safe in hosts with no write access to root.
   static std::unique_ptr<ActivePackage> Open(
