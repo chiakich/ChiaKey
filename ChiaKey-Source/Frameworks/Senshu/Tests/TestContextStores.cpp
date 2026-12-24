@@ -2,9 +2,8 @@
 // checks what the walk does with them: a trigram can change the third word, a
 // character pair only scores a word pair the bigram store lacks, and neither
 // store is used unless it pairs with the lexicon.
-#include <sys/stat.h>
-
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -87,6 +86,8 @@ static void TestCharPairStore(const string& directory) {
   CHECK(store.lookup(0x4e59, 0x7532, score) && Near(score, -0.5, step));
   CHECK(store.lookup('a', 0x1f600, score) && Near(score, 3.0, step));
   CHECK(!store.lookup(0x7532, 0x7532, score));
+  // Windows refuses to overwrite a mapped file.
+  store.close();
 
   const string good = ReadFile(path);
   CharPairStore damaged;
@@ -102,6 +103,7 @@ static void TestCharPairStore(const string& directory) {
   WriteFile(path, bytes);
   CHECK(damaged.open(path, &error));
   CHECK(!damaged.verify(&error));
+  damaged.close();
   WriteFile(path, good);
 }
 
@@ -132,6 +134,8 @@ static void TestTrigramStore(const string& directory) {
   CHECK(store.prefix(b, a) == TrigramStore::c_none);
   CHECK(!store.lookup(store.prefix(b, c), c, score));
   CHECK(!store.lookup(TrigramStore::c_none, c, score));
+  // Windows refuses to overwrite a mapped file.
+  store.close();
 
   const string good = ReadFile(path);
   TrigramStore damaged;
@@ -145,6 +149,7 @@ static void TestTrigramStore(const string& directory) {
   WriteFile(path, bytes);
   CHECK(damaged.open(path, &error));
   CHECK(!damaged.verify(&error));
+  damaged.close();
   WriteFile(path, good);
 }
 
@@ -226,7 +231,7 @@ static string Walk(const string& directory, const char* parameters,
 }
 
 static void TestTrigramWalk(const string& directory) {
-  mkdir(directory.c_str(), 0700);
+  std::filesystem::create_directory(directory);
   WriteBigrams(directory, false);
   TrigramStoreWriter trigrams;
   CHECK(trigrams.add("甲", "乙", "戊", 1.0));
@@ -250,13 +255,13 @@ static void TestTrigramWalk(const string& directory) {
 }
 
 static void TestCharPairWalk(const string& directory) {
-  mkdir(directory.c_str(), 0700);
+  std::filesystem::create_directory(directory);
   CharPairStoreWriter chars;
   CHECK(chars.add("乙", "戊", 3.0));
   CHECK(chars.write(directory + "/chars.ckc", c_pairing));
   const char* const weights =
-      "INSERT INTO parameters VALUES('char_pair_weight', '0.15'), "
-      "('char_pair_unseen', '-1.5')";
+      "INSERT INTO parameters VALUES('char_pair_weight', '0.15'); "
+      "INSERT INTO parameters VALUES('char_pair_unseen', '-1.5')";
 
   string report;
   WriteBigrams(directory, false);

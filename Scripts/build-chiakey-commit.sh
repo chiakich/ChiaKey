@@ -21,7 +21,7 @@ build="$out/cmake"; root="$out/LexiconV2"; scratch="$out/scratch"
 resources="$repo/ChiaKey-Source"
 
 cmake -S "$resources/Frameworks/ChiaKeyCore" -B "$build" \
-  -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCHIAKEY_ENGINE_TESTS=OFF
 jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
 cmake --build "$build" --target chiakey_commit chiakey_lexicon_package_tool -j "$jobs"
 

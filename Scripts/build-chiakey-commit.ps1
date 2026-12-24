@@ -19,7 +19,7 @@ $root = Join-Path $Out "LexiconV2"
 $scratch = Join-Path $Out "scratch"
 $resources = Join-Path $repo "ChiaKey-Source"
 
-cmake -S (Join-Path $resources "Frameworks\ChiaKeyCore") -B $build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+cmake -S (Join-Path $resources "Frameworks\ChiaKeyCore") -B $build -DBUILD_TESTING=ON -DCHIAKEY_ENGINE_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 cmake --build $build --config Release --target chiakey_commit chiakey_lexicon_package_tool
 if ($LASTEXITCODE) { exit $LASTEXITCODE }

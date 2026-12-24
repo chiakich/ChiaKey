@@ -278,3 +278,107 @@ if(BUILD_TESTING)
             "searches; otherwise pass -DCHIAKEY_LEXICON_DATABASE=<path>.")
     endif()
 endif()
+
+# --- engine tests ------------------------------------------------------------
+
+# Off inside the TSF project: its release build also tests Win32, which no pull
+# request does, so a failure there would first show up during a release.
+option(CHIAKEY_ENGINE_TESTS "Build the engine tests in Frameworks/Senshu/Tests"
+       ${PROJECT_IS_TOP_LEVEL})
+if(BUILD_TESTING AND CHIAKEY_ENGINE_TESTS)
+    set(SENSHU_DIR "${CHIAKEY_SOURCE}/Frameworks/Senshu")
+
+    add_library(senshu_test_options INTERFACE)
+    # The tests use assert(), which Release builds otherwise drop.
+    target_compile_options(senshu_test_options INTERFACE
+        $<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>)
+    if(WIN32)
+        target_link_libraries(senshu_test_options INTERFACE chiakey_core)
+    else()
+        # The system SQLite, as in the macOS app; chiakey_core brings the bundled one.
+        find_package(SQLite3 REQUIRED)
+        target_compile_features(senshu_test_options INTERFACE cxx_std_17)
+        target_compile_definitions(senshu_test_options INTERFACE OV_USE_SQLITE)
+        target_include_directories(senshu_test_options INTERFACE
+            "$<$<BOOL:${APPLE}>:${CHIAKEY_SOURCE}/Frameworks/HeaderShims>"
+            "${CHIAKEY_SOURCE}/Frameworks/OpenVanilla/Headers"
+            "${CHIAKEY_SOURCE}/Frameworks/PlainVanilla/Headers"
+            "${CHIAKEY_SOURCE}/Frameworks/Formosa/Headers"
+            "${SENSHU_DIR}/Headers"
+            "${CHIAKEY_SOURCE}/ModulePackages/OVIMMandarin")
+        # CMake 4.3 deprecates the older of the two names.
+        if(TARGET SQLite3::SQLite3)
+            target_link_libraries(senshu_test_options INTERFACE SQLite3::SQLite3)
+        else()
+            target_link_libraries(senshu_test_options INTERFACE SQLite::SQLite3)
+        endif()
+    endif()
+
+    function(add_senshu_test name)
+        cmake_parse_arguments(PARSE_ARGV 1 arg "SANITIZE" "" "")
+        add_executable(${name} "${SENSHU_DIR}/Tests/${name}.cpp")
+        target_link_libraries(${name} PRIVATE senshu_test_options)
+        if(NOT WIN32)
+            target_sources(${name} PRIVATE
+                "${SENSHU_DIR}/Source/Node.cpp"
+                "${CHIAKEY_SOURCE}/Frameworks/Formosa/Source/Mandarin.cpp")
+        endif()
+        if(arg_SANITIZE AND NOT MSVC)
+            # Without no-recover, UBSan prints a finding and the test still passes.
+            set(sanitize -fsanitize=address,undefined -fno-sanitize-recover=undefined)
+            target_compile_options(${name} PRIVATE ${sanitize})
+            target_link_options(${name} PRIVATE ${sanitize})
+        endif()
+        # Fixture names repeat between tests, so each gets a directory of its own.
+        set(directory "${CMAKE_CURRENT_BINARY_DIR}/senshu-tests/${name}")
+        file(MAKE_DIRECTORY "${directory}")
+        add_test(NAME ${name} COMMAND ${name} "${directory}")
+        set_tests_properties(${name} PROPERTIES TIMEOUT 120)
+    endfunction()
+
+    add_senshu_test(TestNode)
+    add_senshu_test(TestGraphForcedBreak)
+    add_senshu_test(TestGraphRemoveInsideWord)
+    add_senshu_test(TestGraphBigramCandidates)
+    add_senshu_test(TestGraphWalkRevisesEarlierText)
+    add_senshu_test(TestGraphWalkReuse)
+    add_senshu_test(TestTraditionalCandidateOrder)
+    add_senshu_test(TestMandarinSyllable)
+    add_senshu_test(TestLearningStore)
+    add_senshu_test(TestLearnedPickSurvivesWalk)
+    add_senshu_test(TestLearningReversal)
+    add_senshu_test(TestRevisedWordCorrectionSticks)
+    add_senshu_test(TestPhraseCompletion)
+    add_senshu_test(TestBigramStore SANITIZE)
+    add_senshu_test(TestLexiconV2 SANITIZE)
+    add_senshu_test(TestContextStores SANITIZE)
+
+    if(NOT WIN32)
+        # unistd.h, and a SQLite newer than the bundled 3.6.11.
+        add_senshu_test(TestUserPhraseImport)
+        target_sources(TestUserPhraseImport PRIVATE
+            "${CHIAKEY_SOURCE}/Frameworks/Minotaur/Source/Minotaur.cpp")
+        target_include_directories(TestUserPhraseImport PRIVATE
+            "${CHIAKEY_SOURCE}/Frameworks/Minotaur/Headers"
+            "${SENSHU_DIR}/Source")
+        # Lowered so the test can cross it without 192 MiB of hex.
+        target_compile_definitions(TestUserPhraseImport PRIVATE
+            SENSHU_MAX_LEARNING_BLOB_SIZE=65536UL)
+        if(NOT APPLE)
+            target_link_libraries(TestUserPhraseImport PRIVATE OpenSSL::Crypto)
+        endif()
+    endif()
+
+    if(APPLE)
+        # The typing logs exist only in macOS dev-install builds.
+        foreach(name TestTypingRepair TestSentenceLog)
+            add_senshu_test(${name})
+            target_compile_definitions(${name} PRIVATE CHIAKEY_DEV_LOGGING=1)
+        endforeach()
+    else()
+        message(STATUS "Not registered, macOS only: TestTypingRepair, TestSentenceLog")
+    endif()
+    if(WIN32)
+        message(STATUS "Not registered, POSIX only: TestUserPhraseImport")
+    endif()
+endif()

@@ -93,7 +93,7 @@ jobs:
           path: lexicon
 
       - name: Install build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libcurl4-openssl-dev
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev libcurl4-openssl-dev libsqlite3-dev
 
       - name: Configure
         run: |
