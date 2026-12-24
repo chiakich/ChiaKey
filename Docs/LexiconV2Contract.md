@@ -343,7 +343,7 @@ Windows 是背景更新程式（`ChiaKeySettings.exe`）。Windows 上載入引�
 引擎不得寫入套件內的檔案，套件目錄內不得出現 journal 或其他寫入。
 詞庫連線本身無法以唯讀開啟（學習資料庫 ATTACH 在它上面，會繼承唯讀旗標），
 所以引擎在 V2 詞庫的連線上裝一個 SQLite authorizer，拒絕所有對主資料庫的寫入
-（`MJSRLexiconPairing.h` 的 `ProtectLexiconFromWrites`）；ATTACH 的學習資料庫不受影響。
+（`LexiconPairing.h` 的 `ProtectLexiconFromWrites`）；ATTACH 的學習資料庫不受影響。
 載入器在開啟套件連線時就裝上，早於任何模組拿到連線。它擋不到 `VACUUM`、`ANALYZE`
 與部分 `PRAGMA`，目前沒有任何程式在詞庫連線上執行這些。
 此外安裝者把套件的資料檔設為唯讀，SQLite 以讀寫要求開啟唯讀檔案時會自動改為唯讀，
@@ -558,7 +558,7 @@ Windows 在 `{app}\<版本>\LexiconV2\`，內容只有 manifest、簽章與 mani
 `char_pair_weight` 0 到 1（預設 0）、`char_pair_unseen` -3 到 0（預設 -1.5）、
 `trigram_weight` 0 到 2（預設 0）、
 `max_phrase_syllables` 4 到 12 的整數（預設 8，與 V1 相同）
-（`MJSRLexiconParameters.h`）。引擎以 `parameters` 表是否存在判定 V2。
+（`LexiconParameters.h`）。引擎以 `parameters` 表是否存在判定 V2。
 `max_phrase_syllables` 同時決定組詞圖的最長詞、補全查詢的最長詞，
 以及補全前綴的最長長度（上限減一，因為補全至少要多一個音節）。
 設成小於 8 時，使用者既有的較長加詞會從組詞與補全中消失（編輯器不限長度，仍可加入），

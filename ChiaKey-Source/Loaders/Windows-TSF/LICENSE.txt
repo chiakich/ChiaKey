@@ -26,4 +26,4 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 The ChiaKey engine it links (ChiaKeyCore, OpenVanilla, PlainVanilla, Formosa,
-Manjusri and the Mandarin modules) keeps its own license; see ../../../LICENSE.
+Senshu and the Mandarin modules) keeps its own license; see ../../../LICENSE.

@@ -209,10 +209,10 @@ Scripts/eval-walker-goldset.sh --gold goldset.tsv --user-db ~/Library/Applicatio
 
 gold set 是從本機語料現算的，不要 commit 進 repo：語料可能包含個人對話內容。
 
-驗證 Manjusri 的 graph/node 查找（NodeSet 定位、前驅、重疊）與 Bopomofo 音節／鍵盤佈局（標準、倚天、倚天 26、許氏）往返轉換。自帶測資，不需要詞庫：
+驗證 Senshu 引擎的 graph/node 查找（NodeSet 定位、前驅、重疊）與 Bopomofo 音節／鍵盤佈局（標準、倚天、倚天 26、許氏）往返轉換。自帶測資，不需要詞庫：
 
 ```sh
-Scripts/test-manjusri-core.sh
+Scripts/test-senshu-core.sh
 ```
 
 iOS app + keyboard extension 可放在獨立 repo，並透過 `ChiaKeyCore` 接入共用輸入核心。若有對應的 iOS host project，請在該 repo 執行它自己的 Xcode build 驗證腳本。
@@ -338,7 +338,7 @@ artifacts/release/
 - `ChiaKey-Source/Frameworks/OpenVanilla/`：OpenVanilla framework source。
 - `ChiaKey-Source/Frameworks/PlainVanilla/`：PlainVanilla bridge / loader policy。
 - `ChiaKey-Source/Frameworks/Formosa/`：注音 syllable、鍵盤 layout 與 reading buffer。
-- `ChiaKey-Source/Frameworks/Manjusri/`：SQLite-backed language model。
+- `ChiaKey-Source/Frameworks/Senshu/`：SQLite-backed language model，衍生自 Yahoo! KeyKey 的 Manjusri。
 - `ChiaKey-Source/ModulePackages/OVIMMandarin/`：智慧注音 OpenVanilla module。
 - `ChiaKey-Source/Loaders/OSX-IMK/`：目前發佈中的 macOS InputMethodKit host。
 - `ChiaKey-Source/Loaders/Windows-TSF/`：Windows TSF host、候選／符號視窗、設定與更新程式。

@@ -2,8 +2,8 @@
 
 最後更新：2026-12-24
 
-本文檢視整個 repo 的分層、重複與殘留，每項都在程式碼中查證過。行號以 main `8a1f9c9` 為準。
-這裡只列建議，尚未動工；引擎改名是另一件獨立的工作，見文末〈引擎改名〉。
+本文檢視整個 repo 的分層、重複與殘留，每項都在程式碼中查證過。行號以 main `8a1f9c9` 為準，
+引擎的路徑與名稱已換成改名後的 Senshu。這裡只列建議，尚未動工；引擎改名已另外完成，見文末〈引擎改名〉。
 
 ## 結論
 
@@ -22,7 +22,7 @@
 | Host | `Loaders/OSX-IMK` | `Loaders/Windows-TSF` |
 | 組裝 | `OpenVanillaLoader.mm` 自己組 `PVLoader` | `ChiaKeyCore::Runtime` 組 `PVLoader` |
 | Module | 靜態 6 個 package，外加 4 個 bundle | 靜態 3 個 package |
-| 引擎 | `OVIMMandarin` + `Frameworks/Manjusri` + `Formosa` | 相同 |
+| 引擎 | `OVIMMandarin` + `Frameworks/Senshu` + `Formosa` | 相同 |
 | 建置 | `Takao.xcodeproj` | CMake |
 
 macOS app 只從 `ChiaKeyCore` 編入 `LexiconPackageManifest`、`LexiconPackageSignature`、`LexiconPackageStore`
@@ -35,10 +35,10 @@ macOS app 只從 `ChiaKeyCore` 編入 `LexiconPackageManifest`、`LexiconPackage
 ### 1. 引擎測試不在 CI（價值高、風險低）
 
 - PR 只跑 `core-msvc.yml`，內容是 `ChiaKeyCore` 與 TSF 的 CTest。
-- 下列腳本在 `.github/` 裡完全沒有被引用，只能手動跑：`test-manjusri-core.sh`、`test-learning-store.sh`、
+- 下列腳本在 `.github/` 裡完全沒有被引用，只能手動跑：`test-senshu-core.sh`、`test-learning-store.sh`、
   `test-bigram-store.sh`、`test-user-phrase-import.sh`、`test-legacy-import.sh`、`test-phrase-editor-import.sh`、
   `test-temporary-english-session.sh`。
-- `Frameworks/Manjusri/Tests` 的 19 個測試中，只有 `TestPhraseCompletion` 進了 CI
+- `Frameworks/Senshu/Tests` 的 19 個測試中，只有 `TestPhraseCompletion` 進了 CI
   （`Loaders/Windows-TSF/CMakeLists.txt:354`）。
 - macOS app 也不會在 PR 上建置，要到發版才編譯（`release-macos.yml`）。`symbol-metadata.yml:3` 說明了原因：
   GitHub 的 macOS runner 常常排不到。
@@ -51,7 +51,7 @@ Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 
 | 位置 | 使用者 |
 | --- | --- |
-| `Manjusri/Source/BPMFUserPhraseHelper.cpp:130` | macOS CLI 與 loader |
+| `Senshu/Source/BPMFUserPhraseHelper.cpp:130` | macOS CLI 與 loader |
 | `PhraseEditor/OSX/PEUserPhraseStore.mm:1055` 起 | macOS 詞彙編輯器與偏好設定 |
 | `ChiaKeyCore/Source/UserPhraseStore.cpp:783` 起 | Windows 詞彙編輯器 |
 
@@ -92,7 +92,7 @@ Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 
 ### 5. 組字器放在 module 的 header 裡（價值中、風險中）
 
-- `ManjusriComposer` 約 600 行，全部寫在 `ModulePackages/OVIMMandarin/OVIMSmartMandarin.h:91`，
+- `SenshuComposer` 約 600 行，全部寫在 `ModulePackages/OVIMMandarin/OVIMSmartMandarin.h:91`，
   但它只操作 `Graph` 與 `LanguageModel`，屬於引擎。
 - 結果是引擎反過來依賴上層：引擎的 6 個測試與 `Tools/WalkerGoldSet.cpp:51` 都要 include `OVIMMandarin` 的 header。
 - `OVIMMandarin` 的 `handleKey` 長達 825 行（`OVIMSmartMandarin.cpp:480`–`1304`），混合了按鍵解析、標點、選字與加詞。
@@ -148,11 +148,11 @@ macOS 可改用核心版本。
 - `ModulePackages`：`OVAFHomophoneLookup`、`OVIMAlphanumeric`、`OVIMEsperanto`、`OVIMTibetan`、`OVIMUnicodeHEX`、
   `OVIMUppercase`、`OVOFAntiZhuyinwen`、`OVOFEscape`、`StaticPack`、`BasicInputMethod`，合計約 3,600 行。
 - `Loaders/CrossPlatform/OVLoaderUserPersistence.cpp`，與同名 `.mm` 逐位元組相同，只有 `.mm` 在 Xcode 裡。
-- `Frameworks/Graphene`、`Manjusri/Headers/MandarinAlias.h`（只有賦值敘述的片段）、`Manjusri/Tools/*.rb`。
+- `Frameworks/Graphene`、`Senshu/Headers/MandarinAlias.h`（只有賦值敘述的片段）、`Senshu/Tools/*.rb`。
 - `Utilities/` 的 `SelectionDiff.rb`、`uuid.rb`、`uniq.pl`、`encodecstr.rb`、`reform-auto-complete.pl`、`count-lines-of-code.sh`、
   `readlog.rb`。
 - `ExternalLibraries/zlib` 約 39,000 行。沒有任何建置檔引用這個目錄，macOS 連結的是系統 `libz`。
-- Xcode 的 `ManjusriBuilder`、`PhraseTool`、`ModuleSign`、`TestOpenVanilla`、`UnitTest++` 都不在 `Takao-All` 的相依鏈裡，
+- Xcode 的 `SenshuBuilder`、`PhraseTool`、`ModuleSign`、`TestOpenVanilla`、`UnitTest++` 都不在 `Takao-All` 的相依鏈裡，
   平常不會被編譯。
 
 建議分批刪除，每批一個 commit。`OVIMTibetan` 之類的輸入法若想保留，至少要納入建置。
@@ -193,25 +193,33 @@ macOS 可改用核心版本。
 
 ## 引擎改名
 
-### 可以改的內部名稱
+引擎原名 Manjusri，2026-12-24 改名為 Senshu（千秋）。這次只改名稱，不改行為。原作者的著作權聲明都保留。
 
-目錄 `Frameworks/Manjusri`、`HeaderShims/Manjusri`、`Manjusri` namespace、`Manjusri.h`、六個 `MJSR*.h`、`ManjusriComposer`、
-`ManjusriBuilder`、`libManjusri.a` 與 Xcode target、`Scripts/test-manjusri-core.sh`，以及 `MANJUSRI_*`、`MJSR_MAX_*` macro。
+### 改了什麼
 
-### 不能改的名稱
+| 原名 | 新名 |
+| --- | --- |
+| `Frameworks/Manjusri`、`HeaderShims/Manjusri` | `Frameworks/Senshu`、`HeaderShims/Senshu` |
+| `Manjusri` namespace、`Manjusri.h` | `Senshu`、`Senshu.h` |
+| `MJSR*.h`（六個） | 去掉 `MJSR`，例如 `UserPhrasePrior.h` |
+| `ManjusriComposer`、`ManjusriBuilder`、`libManjusri.a` | `SenshuComposer`、`SenshuBuilder`、`libSenshu.a` |
+| `MANJUSRI_*`、`MJSR_MAX_*` | `SENSHU_*`、`SENSHU_MAX_*` |
+| `Scripts/test-manjusri-core.sh` | `Scripts/test-senshu-core.sh` |
+
+### 刻意保留的舊名稱
 
 | 名稱 | 原因 |
 | --- | --- |
-| `MJSR version 1.0.0` | 匯出檔的檔頭，與 Yahoo! 奇摩輸入法互通 |
-| `"mjsrexport"` | 解開舊匯出檔的金鑰。常數名稱可改，值不能改 |
+| `MJSR version 1.0.0`，以及提到 MJSR 格式的註解與文件 | 匯出檔的檔頭，與 Yahoo! 奇摩輸入法互通 |
+| `"mjsrexport"` | 解開舊匯出檔的金鑰，只有常數名稱改為 `SENSHU_EXPORT_KEY` |
 | `Manjusri-bpmf-cin` | 舊資料庫的資料表名稱 |
-| `ACKNOWLEDGEMENTS` 與檔頭的著作權聲明 | 原作者的出處 |
+| `ACKNOWLEDGEMENTS`、`CONTRIBUTING.md` 的 Manjusri | 說明引擎的出處 |
 
 資料庫的表名與欄名都不含舊名稱，不受影響。
 
 ### 其他 repo
 
-- **`ChiaKey-Lexicon-V2/tools/package.sh:14`** 直接引用 `Frameworks/Manjusri`，預設指向旁邊的 `../ChiaKey`。
+- **`ChiaKey-Lexicon-V2/tools/package.sh:14`** 直接引用舊路徑 `Frameworks/Manjusri`，預設指向旁邊的 `../ChiaKey`。
   改名合併後，本機建置會失敗，必須同時更新。它的 CI 用 `engine.lock` 固定引擎版本，更新 lock 時才會遇到。
 - `ChiaKey-iOS` 的 Xcode 專案引用 `Vendor/ChiaKey/.../Manjusri`。更新它的 submodule 時才需要跟著改。
 - `ChiaKey-Lexicon` 只在文件與註解提到，不影響執行。
@@ -228,11 +236,12 @@ macOS 可改用核心版本。
 
 `feat/bigram-store` 的內容已在 main，檢視當時沒有未 commit 的修改。
 
-建議在選字研究開始改引擎之前合併改名。若研究先動工，就等它合併後，再於最新的 main 重做改名。
+建議在選字研究開始改引擎之前合併這個分支。若研究先動工，就等它合併後，再於最新的 main 重做改名。
 
 ## 驗證範圍
 
 - 重複與殘留的結論來自讀程式碼與搜尋引用，沒有逐項實際移除後再建置。
 - 改名前的基準：macOS Release build 成功，14 支測試腳本以 2026 年 6 月的 V1 詞庫通過；`test-core-smoke.sh`
   在該詞庫下因缺少聯想詞而失敗，改用較新的 V1 詞庫後通過。
+- 改名後：同一組 15 支測試腳本（使用較新的 V1 詞庫）與 macOS Release build 都通過。
 - 沒有建置 Windows 與 iOS。

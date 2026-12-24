@@ -28,7 +28,7 @@ iOS KeyboardExtension / UIKit
   -> ObjC++ / Swift bridge in the iOS host repo
   -> ChiaKeyCore
   -> OVIMMandarin
-  -> Formosa + Manjusri + SQLite ChiaKeySource.db
+  -> Formosa + Senshu + SQLite ChiaKeySource.db
 ```
 
 `ChiaKeyCore` 的公開 header 不暴露 OpenVanilla 型別。iOS host 只需要：
@@ -88,7 +88,7 @@ Scripts/test-ios-core-syntax.sh
 snapshot。
 
 `test-ios-core-syntax.sh` 會用 iPhoneOS SDK syntax-check `ChiaKeyCore` facade、
-C ABI bridge、OVIMMandarin、Formosa 與 Manjusri source，確保主 repo 的共用核心
+C ABI bridge、OVIMMandarin、Formosa 與 Senshu source，確保主 repo 的共用核心
 仍能被 iOS toolchain 解析。
 
 iOS app/extension build 請在對應的 iOS host repo 執行：
