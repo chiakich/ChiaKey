@@ -50,10 +50,10 @@ static OVSQLiteDatabaseService *CreateLexiconPackageDatabaseService(
                                                  &missingTable))
     why = "missing table " + missingTable;
   else if (service &&
-           Manjusri::CheckPairedBigramStore(service->connection()->connection(),
+           Senshu::CheckPairedBigramStore(service->connection()->connection(),
                                             lexicon, &why)) {
     // before any module gets the connection
-    Manjusri::ProtectLexiconFromWrites(service->connection()->connection());
+    Senshu::ProtectLexiconFromWrites(service->connection()->connection());
     *package = candidate.release();
     return service;
   }
@@ -77,9 +77,9 @@ static OVSQLiteDatabaseService *CreateBundledPackageDatabaseService(
                                                  &missingTable))
     why = "missing table " + missingTable;
   else if (service &&
-           Manjusri::CheckPairedBigramStore(service->connection()->connection(),
+           Senshu::CheckPairedBigramStore(service->connection()->connection(),
                                             lexicon, &why)) {
-    Manjusri::ProtectLexiconFromWrites(service->connection()->connection());
+    Senshu::ProtectLexiconFromWrites(service->connection()->connection());
     return service;
   }
   NSLog(@"Cannot use the bundled lexicon package %s: %s", directory.c_str(),

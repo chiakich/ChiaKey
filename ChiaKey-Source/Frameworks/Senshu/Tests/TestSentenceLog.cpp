@@ -14,7 +14,7 @@
 #include "OVIMSmartMandarin.h"
 
 using namespace std;
-using namespace Manjusri;
+using namespace Senshu;
 using namespace OpenVanilla;
 
 static int failures = 0;
@@ -43,7 +43,7 @@ static OVSQLiteConnection* BuildFixture(const string& path) {
   return db;
 }
 
-static void Start(ManjusriComposer& composer, const vector<string>& readings) {
+static void Start(SenshuComposer& composer, const vector<string>& readings) {
   composer.clear();
   for (size_t i = 0; i < readings.size(); i++)
     composer.insertAt(i + 1, readings[i]);
@@ -87,7 +87,7 @@ int main(int argc, char** argv) {
   {
     SentenceLogTracker tracker;
     tracker.setSink(&records);
-    ManjusriComposer composer(lm);
+    SenshuComposer composer(lm);
     Start(composer, vector<string>({"R1", "R2"}));
     CHECK(Texts(composer.onScreenWords()) == "PN");
 
@@ -116,7 +116,7 @@ int main(int argc, char** argv) {
     records.clear();
     SentenceLogTracker tracker;
     tracker.setSink(&records);
-    ManjusriComposer composer(lm);
+    SenshuComposer composer(lm);
     Start(composer, vector<string>({"R0", "R1", "R2"}));
     SentenceWord head = composer.onScreenWords()[0];
     pair<bool, string> shifted = composer.shift();
@@ -139,7 +139,7 @@ int main(int argc, char** argv) {
   {
     records.clear();
     SentenceLogTracker tracker;
-    ManjusriComposer composer(lm);
+    SenshuComposer composer(lm);
     Start(composer, vector<string>({"R1"}));
     tracker.committed(composer.onScreenWords());
     CHECK(records.empty());

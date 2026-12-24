@@ -4,8 +4,8 @@ Copyrights licensed under the New BSD License. See the accompanying LICENSE
 file for terms.
 */
 
-#ifndef MJSRLearningCacheTables_h
-#define MJSRLearningCacheTables_h
+#ifndef Senshu_LearningCacheTables_h
+#define Senshu_LearningCacheTables_h
 
 // The learning tables an export block carries. Header-only and free of
 // OpenVanilla so both importers -- the C++ one in BPMFUserPhraseHelper and the
@@ -15,7 +15,7 @@ file for terms.
 
 #include <stddef.h>
 
-namespace Manjusri {
+namespace Senshu {
 
 struct LearningCacheTable {
   const char* name;
@@ -47,6 +47,6 @@ static const LearningCacheTable kLearningCacheTables[] = {
 static const size_t kLearningCacheTableCount =
     sizeof(kLearningCacheTables) / sizeof(kLearningCacheTables[0]);
 
-}  // namespace Manjusri
+}  // namespace Senshu
 
 #endif

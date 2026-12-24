@@ -10,7 +10,7 @@ file for terms.
 #include <set>
 #include <vector>
 
-namespace Manjusri {
+namespace Senshu {
 using namespace std;
 
 typedef double Score;
@@ -19,6 +19,6 @@ typedef pair<Location, string> LocationStringPair;
 typedef pair<string, Score> StringScorePair;
 typedef vector<StringScorePair> StringScorePairVector;
 typedef map<string, Score> StringScoreMap;
-};  // namespace Manjusri
+};  // namespace Senshu
 
 #endif

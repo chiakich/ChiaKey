@@ -1,4 +1,4 @@
-// Checks for importing a KeyKey/Manjusri user phrase export, in particular the
+// Checks for importing a KeyKey MJSR user phrase export, in particular the
 // <database> block that carries the bigram and candidate-override caches.
 //
 // Old Yahoo! KeyKey builds encrypted that block with SQLite SEE; ChiaKey has no
@@ -24,7 +24,7 @@
 #include "ExportCipher.h"
 
 using namespace std;
-using namespace Manjusri;
+using namespace Senshu;
 
 static int failures = 0;
 static string g_tempDir = "/tmp";
@@ -177,7 +177,7 @@ static string BuildCacheDatabaseFileWithSQL(const string& sql) {
 // CTR is symmetric, so this is the same keystream walk.
 static string EncryptCacheDatabase(const string& plain) {
   unsigned char key[16];
-  const char* phrase = MANJUSRI_EXPORT_KEY;
+  const char* phrase = SENSHU_EXPORT_KEY;
   size_t phraseSize = strlen(phrase);
   for (size_t i = 0; i < sizeof(key); ++i)
     key[i] = (unsigned char)phrase[i % phraseSize];
@@ -600,11 +600,11 @@ static void TestOversizedFileIsRefused() {
 
 // An oversized block costs the caller that block, not the phrases before it.
 static void TestOversizedLearningBlockIsSkipped() {
-#if MJSR_MAX_LEARNING_BLOB_SIZE > (1UL * 1024 * 1024)
+#if SENSHU_MAX_LEARNING_BLOB_SIZE > (1UL * 1024 * 1024)
   // Crossing the shipping limit needs ~192 MB of hex; the suite's build lowers
   // it (see Scripts/test-user-phrase-import.sh).
   cout << "  (skipping the learning-block limit test: build with "
-          "-DMJSR_MAX_LEARNING_BLOB_SIZE lowered to run it)"
+          "-DSENSHU_MAX_LEARNING_BLOB_SIZE lowered to run it)"
        << endl;
   return;
 #endif
@@ -625,7 +625,7 @@ static void TestOversizedLearningBlockIsSkipped() {
   }
   string block = BuildCacheDatabaseFileWithSQL(sql);
   // The importer measures the decoded size, which is what this block is.
-  CHECK(block.size() > MJSR_MAX_LEARNING_BLOB_SIZE);
+  CHECK(block.size() > SENSHU_MAX_LEARNING_BLOB_SIZE);
   string path = WriteExportFile("oversized-block-export.txt", block);
 
   OVSQLiteConnection* db = OpenUserDB(TempPath("import-oversized-block.db"));

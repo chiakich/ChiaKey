@@ -2,8 +2,8 @@
 // scores (chars.ckc) and word trigram bonuses (trigrams.ckt).
 // Format: Docs/LexiconV2Contract.md.
 
-#ifndef Manjusri_ContextStores_h
-#define Manjusri_ContextStores_h
+#ifndef Senshu_ContextStores_h
+#define Senshu_ContextStores_h
 
 #include <stdint.h>
 #include <string.h>
@@ -13,7 +13,7 @@
 
 #include "MappedFile.h"
 
-namespace Manjusri {
+namespace Senshu {
 
 class ContextStoreBase {
  public:
@@ -450,6 +450,6 @@ struct ContextScoring {
   }
 };
 
-}  // namespace Manjusri
+}  // namespace Senshu
 
 #endif

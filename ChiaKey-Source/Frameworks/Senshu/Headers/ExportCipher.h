@@ -4,8 +4,8 @@ Copyrights licensed under the New BSD License. See the accompanying LICENSE
 file for terms.
 */
 
-#ifndef MJSRExportCipher_h
-#define MJSRExportCipher_h
+#ifndef Senshu_ExportCipher_h
+#define Senshu_ExportCipher_h
 
 // Reading the <database> block of a user phrase export. Header-only and free
 // of OpenVanilla so both importers -- the C++ one in BPMFUserPhraseHelper and
@@ -16,9 +16,9 @@ file for terms.
 
 // The passphrase Yahoo! KeyKey passed to SQLite SEE. Never hand it to
 // ATTACH ... KEY: macOS's libsqlite3 has a codec and would really encrypt.
-#define MANJUSRI_EXPORT_KEY "mjsrexport"
+#define SENSHU_EXPORT_KEY "mjsrexport"
 
-namespace Manjusri {
+namespace Senshu {
 
 static const char kSQLiteHeader[] = "SQLite format 3";
 static const size_t kSQLiteHeaderSize = 16;  // includes the trailing NUL
@@ -128,7 +128,7 @@ class AES128Encryptor {
 };
 
 // Yahoo! KeyKey encrypted the exported cache database with SQLite SEE under the
-// fixed key MANJUSRI_EXPORT_KEY. We ship no SEE codec (the KEY clause on ATTACH
+// fixed key SENSHU_EXPORT_KEY. We ship no SEE codec (the KEY clause on ATTACH
 // is a no-op here), so the block is decrypted in software instead. The scheme,
 // recovered from real KeyKey export files:
 //
@@ -162,7 +162,7 @@ inline bool DecryptExportDatabase(std::string& data) {
   if (data.size() % pageSize) return false;
 
   unsigned char key[16];
-  const char* phrase = MANJUSRI_EXPORT_KEY;
+  const char* phrase = SENSHU_EXPORT_KEY;
   size_t phraseSize = strlen(phrase);
   if (!phraseSize) return false;
   for (size_t i = 0; i < sizeof(key); ++i) {
@@ -204,6 +204,6 @@ inline bool DecryptExportDatabase(std::string& data) {
   return true;
 }
 
-}  // namespace Manjusri
+}  // namespace Senshu
 
 #endif

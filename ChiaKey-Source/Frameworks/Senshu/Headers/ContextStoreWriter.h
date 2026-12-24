@@ -1,8 +1,8 @@
 // Writes chars.ckc and trigrams.ckt. Tools and tests only: the engine never
 // writes a store.
 
-#ifndef Manjusri_ContextStoreWriter_h
-#define Manjusri_ContextStoreWriter_h
+#ifndef Senshu_ContextStoreWriter_h
+#define Senshu_ContextStoreWriter_h
 
 #include <stdint.h>
 #include <stdio.h>
@@ -17,7 +17,7 @@
 
 #include "ContextStores.h"
 
-namespace Manjusri {
+namespace Senshu {
 
 class ContextStoreWriterBase {
  public:
@@ -255,6 +255,6 @@ class TrigramStoreWriter : public ContextStoreWriterBase {
   TripleMap m_triples;
 };
 
-}  // namespace Manjusri
+}  // namespace Senshu
 
 #endif

@@ -22,7 +22,7 @@
 #include "ContextStores.h"
 
 using namespace std;
-using namespace Manjusri;
+using namespace Senshu;
 
 namespace {
 

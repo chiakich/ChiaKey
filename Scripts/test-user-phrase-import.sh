@@ -16,7 +16,7 @@ trap 'rm -rf "$TMP_BASE"' EXIT
 clang++ \
   -std=c++17 \
   -DOV_USE_SQLITE \
-  -DMJSR_MAX_LEARNING_BLOB_SIZE=65536UL \
+  -DSENSHU_MAX_LEARNING_BLOB_SIZE=65536UL \
   -I"$HEADER_SHIMS" \
   -I"$SOURCE_DIR/Frameworks/OpenVanilla/Headers" \
   -I"$SOURCE_DIR/Frameworks/PlainVanilla/Headers" \

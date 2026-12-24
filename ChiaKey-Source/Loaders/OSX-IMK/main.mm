@@ -374,7 +374,7 @@ int main(int argc, char *argv[]) {
           ChiaKeyPhraseEditorDidBeginEditingNotification);
 
       OVSQLiteConnection *db = ChiaKeyOpenUserPhraseDBForCLI();
-      bool ok = db && Manjusri::BPMFUserPhraseHelper::Import(db, arg);
+      bool ok = db && Senshu::BPMFUserPhraseHelper::Import(db, arg);
       if (db) delete db;
 
       ChiaKeyTouchCoordinationFile(ChiaKeyUserPhraseDirtyFlagPath(dir));
@@ -391,7 +391,7 @@ int main(int argc, char *argv[]) {
       }
     } else if (cmd == "export") {
       OVSQLiteConnection *db = ChiaKeyOpenUserPhraseDBForCLI();
-      bool ok = db && Manjusri::BPMFUserPhraseHelper::Export(db, arg);
+      bool ok = db && Senshu::BPMFUserPhraseHelper::Export(db, arg);
       if (db) delete db;
 
       if (ok) {

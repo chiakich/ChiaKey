@@ -223,7 +223,7 @@ static void WriteDatabase(const fs::path& path, const PackageSpec& spec) {
 }
 
 static void WriteStore(const fs::path& path) {
-  Manjusri::BigramStoreWriter writer;
+  Senshu::BigramStoreWriter writer;
   writer.addEntry("!", "");
   writer.addEntry("a", "甲");
   writer.addEntry("b", "乙");
@@ -235,9 +235,9 @@ static void WriteStore(const fs::path& path) {
 
 static void WriteContextStores(const fs::path& directory,
                                const string& pairing) {
-  Manjusri::CharPairStoreWriter chars;
+  Senshu::CharPairStoreWriter chars;
   CHECK(chars.add("甲", "乙", 1.0));
-  Manjusri::TrigramStoreWriter trigrams;
+  Senshu::TrigramStoreWriter trigrams;
   CHECK(trigrams.add("甲", "乙", "丙", 0.5));
   string error;
   CHECK(chars.write((directory / "chars.ckc").u8string(), pairing, &error));
@@ -1247,10 +1247,10 @@ static void TestCleanupWhileMapped(const fs::path& base, bool handleOpen) {
   const string first = store.packages()[0];
   const fs::path old = store.formatDirectory() / "packages" / first;
   const fs::path oldStore = old / "bigrams.ckb";
-  std::unique_ptr<Manjusri::BigramStore> held;
+  std::unique_ptr<Senshu::BigramStore> held;
   std::unique_ptr<BareView> bare;
   if (handleOpen) {
-    held.reset(new Manjusri::BigramStore);
+    held.reset(new Senshu::BigramStore);
     CHECK(held->open(oldStore.u8string()));
   } else {
     bare.reset(new BareView(oldStore));

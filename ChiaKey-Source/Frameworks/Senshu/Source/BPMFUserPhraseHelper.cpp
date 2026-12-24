@@ -20,7 +20,7 @@ file for terms.
 // int sqlite3_rekey(sqlite3 *db, const void *pKey, int nKey);
 //#endif
 
-namespace Manjusri {
+namespace Senshu {
 
 using namespace Formosa::Mandarin;
 
@@ -28,15 +28,15 @@ namespace {
 
 // As in the phrase editor's importer: the file is read whole and copied
 // several times over. Overridable for the tests.
-#ifndef MJSR_MAX_IMPORT_FILE_SIZE
-#define MJSR_MAX_IMPORT_FILE_SIZE (256ULL * 1024 * 1024)
+#ifndef SENSHU_MAX_IMPORT_FILE_SIZE
+#define SENSHU_MAX_IMPORT_FILE_SIZE (256ULL * 1024 * 1024)
 #endif
-#ifndef MJSR_MAX_LEARNING_BLOB_SIZE
-#define MJSR_MAX_LEARNING_BLOB_SIZE (96UL * 1024 * 1024)
+#ifndef SENSHU_MAX_LEARNING_BLOB_SIZE
+#define SENSHU_MAX_LEARNING_BLOB_SIZE (96UL * 1024 * 1024)
 #endif
 
-const unsigned long long kMaxImportFileSize = MJSR_MAX_IMPORT_FILE_SIZE;
-const size_t kMaxLearningBlobSize = MJSR_MAX_LEARNING_BLOB_SIZE;
+const unsigned long long kMaxImportFileSize = SENSHU_MAX_IMPORT_FILE_SIZE;
+const size_t kMaxLearningBlobSize = SENSHU_MAX_LEARNING_BLOB_SIZE;
 
 bool TableExists(OVSQLiteConnection* db, const char* schema,
                  const char* table) {
@@ -375,4 +375,4 @@ OVSQLiteConnection* BPMFUserPhraseHelper::OpenUserPhraseDB(
   return userDB;
 }
 
-};  // namespace Manjusri
+};  // namespace Senshu

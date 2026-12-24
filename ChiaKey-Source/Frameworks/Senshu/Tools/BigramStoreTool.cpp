@@ -20,7 +20,7 @@
 #include "BigramStoreFromLexicon.h"
 
 using namespace std;
-using namespace Manjusri;
+using namespace Senshu;
 
 namespace {
 

@@ -15,7 +15,7 @@ file for terms.
 
 #include "Node.h"
 
-namespace Manjusri {
+namespace Senshu {
 using namespace std;
 
 typedef pair<StringScorePair, NodeSet::const_iterator>
@@ -1668,6 +1668,6 @@ inline bool Graph::toggleForcedBreakAt(size_t atIndex, StringFilter* filter) {
   rebuild(filter);
   return true;
 }
-};  // namespace Manjusri
+};  // namespace Senshu
 
 #endif

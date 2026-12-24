@@ -65,7 +65,7 @@ class EditorLexicon {
     // the engine refuses a lexicon on the same three counts
     if (!connection ||
         !OpenVanilla::ValidateChiaKeyPackageDatabase(connection.get()) ||
-        !Manjusri::CheckPairedBigramStore(connection->connection(), path))
+        !Senshu::CheckPairedBigramStore(connection->connection(), path))
       return false;
     connection_ = std::move(connection);
     path_ = path;

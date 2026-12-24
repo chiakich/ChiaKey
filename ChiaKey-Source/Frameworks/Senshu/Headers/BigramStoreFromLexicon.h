@@ -4,8 +4,8 @@
 // Copyright (c) 2026 Chiaki.C. All rights reserved.
 //
 
-#ifndef MJSRBigramStoreFromLexicon_h
-#define MJSRBigramStoreFromLexicon_h
+#ifndef Senshu_BigramStoreFromLexicon_h
+#define Senshu_BigramStoreFromLexicon_h
 
 // Fills a BigramStoreWriter from a lexicon that still keeps its bigrams in
 // SQLite. Shared by BigramStoreTool and the core smoke test, which builds its
@@ -19,7 +19,7 @@
 
 #include "BigramStoreWriter.h"
 
-namespace Manjusri {
+namespace Senshu {
 
 class LexiconReadings {
  public:
@@ -110,6 +110,6 @@ inline bool AddBigramsFromLexicon(sqlite3* db, BigramStoreWriter& writer,
   return true;
 }
 
-}  // namespace Manjusri
+}  // namespace Senshu
 
 #endif

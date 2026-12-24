@@ -4,8 +4,8 @@
 // Copyright (c) 2026 Chiaki.C. All rights reserved.
 //
 
-#ifndef MJSRLexiconParameters_h
-#define MJSRLexiconParameters_h
+#ifndef Senshu_LexiconParameters_h
+#define Senshu_LexiconParameters_h
 
 // Tuning values a V2 lexicon carries in its `parameters` table. Header-only and
 // on plain sqlite3, like UserPhrasePrior.h, so the editors can share it.
@@ -14,7 +14,7 @@
 
 #include <string>
 
-namespace Manjusri {
+namespace Senshu {
 
 struct LexiconParameters {
   // True for a V2 lexicon: scores are log10 of real probabilities.
@@ -128,6 +128,6 @@ inline LexiconParameters ReadLexiconParameters(sqlite3* db,
   return parameters;
 }
 
-}  // namespace Manjusri
+}  // namespace Senshu
 
 #endif

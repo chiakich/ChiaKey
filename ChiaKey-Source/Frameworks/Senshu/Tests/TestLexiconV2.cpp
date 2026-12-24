@@ -11,7 +11,7 @@
 #include "Node.h"
 
 using namespace OpenVanilla;
-using namespace Manjusri;
+using namespace Senshu;
 
 static int failures = 0;
 #define CHECK(condition) do { if (!(condition)) { \

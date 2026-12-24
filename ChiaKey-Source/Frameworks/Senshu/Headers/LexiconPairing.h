@@ -4,8 +4,8 @@
 // Copyright (c) 2026 ChiaKey contributors.
 //
 
-#ifndef MJSRLexiconPairing_h
-#define MJSRLexiconPairing_h
+#ifndef Senshu_LexiconPairing_h
+#define Senshu_LexiconPairing_h
 
 // What ties a V2 lexicon.db to the bigrams.ckb built with it, and what keeps
 // the engine from writing into an installed package. On plain sqlite3 so a
@@ -18,7 +18,7 @@
 
 #include "BigramStore.h"
 
-namespace Manjusri {
+namespace Senshu {
 
 // A file of the package that sits beside its lexicon.db.
 inline std::string PackageSiblingPath(const std::string& lexiconPath,
@@ -115,6 +115,6 @@ inline void ProtectLexiconFromWrites(sqlite3* db) {
   if (db) sqlite3_set_authorizer(db, DenyLexiconWrite, NULL);
 }
 
-}  // namespace Manjusri
+}  // namespace Senshu
 
 #endif

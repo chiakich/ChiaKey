@@ -10,7 +10,7 @@ file for terms.
 #include "LanguageModel.h"
 #include "StringVectorHelper.h"
 
-namespace Manjusri {
+namespace Senshu {
 using namespace std;
 
 class Node {
@@ -746,6 +746,6 @@ inline ostream& operator<<(ostream& stream, const StringScorePairVector& vec) {
   return stream;
 }
 
-};  // namespace Manjusri
+};  // namespace Senshu
 
 #endif

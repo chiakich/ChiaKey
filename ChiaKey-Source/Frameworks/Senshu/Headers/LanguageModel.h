@@ -28,9 +28,9 @@ file for terms.
 #include "OVDependency.h"
 #include "STLDependency.h"
 
-#define MANJUSRI_USE_CACHE
+#define SENSHU_USE_CACHE
 
-namespace Manjusri {
+namespace Senshu {
 using namespace std;
 using namespace OpenVanilla;
 
@@ -1722,7 +1722,7 @@ inline const BigramVector LanguageModel::lookUpBigrams(
 
   bool haveLexiconResults = false;
 
-#ifdef MANJUSRI_USE_CACHE
+#ifdef SENSHU_USE_CACHE
   map<string, BigramVector>::iterator citer = m_bigramCache.find(queryString);
   if (citer != m_bigramCache.end()) {
     m_cachedQueryCount++;
@@ -1765,7 +1765,7 @@ inline const BigramVector LanguageModel::lookUpBigrams(
     // directly, and everything downstream reads only element 0.
     stable_sort(results.begin(), results.end(), GramCompare<Bigram>());
 
-#ifdef MANJUSRI_USE_CACHE
+#ifdef SENSHU_USE_CACHE
     // cache the lexicon's own answer; the learned entry is merged per call
     // because its score moves as the user keeps picking it
     m_bigramCache.forcePush(queryString, results);
@@ -1864,7 +1864,7 @@ inline const UnigramVector LanguageModel::findUnigrams(
 
   if (!m_selectUnigram) return UnigramVector();
 
-#ifdef MANJUSRI_USE_CACHE
+#ifdef SENSHU_USE_CACHE
   map<string, UnigramVector>::iterator citer = m_unigramCache.find(queryString);
   if (citer != m_unigramCache.end()) {
     m_cachedQueryCount++;
@@ -1939,7 +1939,7 @@ inline const UnigramVector LanguageModel::findUnigrams(
     }
   }
 
-#ifdef MANJUSRI_USE_CACHE
+#ifdef SENSHU_USE_CACHE
   m_unigramCache.forcePush(queryString, results);
 #endif
 
@@ -2152,6 +2152,6 @@ inline bool LanguageModel::flushUserCache() {
   noteUserLearningWritten();
   return true;
 }
-};  // namespace Manjusri
+};  // namespace Senshu
 
 #endif

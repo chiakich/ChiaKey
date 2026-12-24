@@ -22,14 +22,14 @@ file for terms.
 using namespace std;
 using namespace OpenVanilla;
 using namespace Formosa::Mandarin;
-using namespace Manjusri;
+using namespace Senshu;
 
 int main(int argc, char* argv[]) {
   bool cfgCombineQueryString = false;
   string cfgExternalTableName = "Manjusri-bpmf-cin";
 
   if (argc < 2) {
-    cerr << "usage: ManjusriBuilder lm [external-db] [user-phrase-db]" << endl;
+    cerr << "usage: SenshuBuilder lm [external-db] [user-phrase-db]" << endl;
     return 1;
   }
 
@@ -87,7 +87,7 @@ int main(int argc, char* argv[]) {
   Graph graph(lm);
 
   while (!cin.eof()) {
-    cout << "manjusri> ";
+    cout << "senshu> ";
     string line;
     getline(cin, line);
 

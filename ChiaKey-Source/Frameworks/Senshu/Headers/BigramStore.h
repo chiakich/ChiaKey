@@ -1,8 +1,8 @@
 // Read-only memory-mapped bigram store (bigrams.ckb).
 // Format: Docs/LexiconV2Contract.md.
 
-#ifndef Manjusri_BigramStore_h
-#define Manjusri_BigramStore_h
+#ifndef Senshu_BigramStore_h
+#define Senshu_BigramStore_h
 
 #include <stdint.h>
 #include <string.h>
@@ -13,7 +13,7 @@
 
 #include "MappedFile.h"
 
-namespace Manjusri {
+namespace Senshu {
 
 class BigramStore {
  public:
@@ -320,6 +320,6 @@ class BigramStore {
   BigramStore& operator=(const BigramStore&);
 };
 
-}  // namespace Manjusri
+}  // namespace Senshu
 
 #endif

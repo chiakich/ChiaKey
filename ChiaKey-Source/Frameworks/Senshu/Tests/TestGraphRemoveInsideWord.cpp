@@ -6,7 +6,7 @@
 #include "LanguageModel.h"
 
 using namespace std;
-using namespace Manjusri;
+using namespace Senshu;
 
 int main() {
   OVSQLiteConnection* db = OVSQLiteConnection::Open(":memory:");

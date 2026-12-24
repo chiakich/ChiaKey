@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE_DIR="$ROOT_DIR/ChiaKey-Source"
 HEADER_SHIMS="$SOURCE_DIR/Frameworks/HeaderShims"
 TESTS_DIR="$SOURCE_DIR/Frameworks/Senshu/Tests"
-TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/chiakey-manjusri-core.XXXXXX")"
+TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/chiakey-senshu-core.XXXXXX")"
 
 trap 'rm -rf "$TMP_BASE"' EXIT
 
@@ -46,4 +46,4 @@ build_and_run TestGraphWalkReuse "$SOURCE_DIR/Frameworks/Senshu/Source/Node.cpp"
   -DOV_USE_SQLITE -lsqlite3
 build_and_run TestMandarinSyllable "$SOURCE_DIR/Frameworks/Formosa/Source/Mandarin.cpp"
 
-echo "Manjusri core tests passed."
+echo "Senshu core tests passed."

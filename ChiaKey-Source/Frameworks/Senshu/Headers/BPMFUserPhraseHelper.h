@@ -17,7 +17,7 @@ file for terms.
 #include "OpenVanilla.h"
 #endif
 
-namespace Manjusri {
+namespace Senshu {
 using namespace OpenVanilla;
 
 class BPMFUserPhraseHelper {
@@ -31,6 +31,6 @@ class BPMFUserPhraseHelper {
 
   static const string BPMFString(const string& absString);
 };
-};  // namespace Manjusri
+};  // namespace Senshu
 
 #endif

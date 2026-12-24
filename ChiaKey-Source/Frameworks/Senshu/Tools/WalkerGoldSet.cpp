@@ -1,7 +1,7 @@
 //
 // WalkerGoldSet.cpp
 //
-// Top-1 accuracy harness for the Manjusri walker: turns plain sentences into
+// Top-1 accuracy harness for the Senshu walker: turns plain sentences into
 // (reading sequence -> expected text) pairs and reports how often the walk
 // reproduces the sentence. Needed before touching anything that changes
 // ranking, because a scoring tweak that helps one sentence usually hurts
@@ -19,7 +19,7 @@
 //
 //   eval   replays each row through the real Graph and LanguageModel.
 //
-//   replay drives ManjusriComposer exactly as the IME does, correcting whatever
+//   replay drives SenshuComposer exactly as the IME does, correcting whatever
 //          the walk got wrong and letting the real learning path record it, so
 //          the cost of a weighting scheme is measured in manual selections over
 //          a stream of typing rather than in one-shot accuracy. This is the mode
@@ -46,12 +46,12 @@
 
 #include "Graph.h"
 #include "LanguageModel.h"
-// ManjusriComposer is the layer the IME drives, so replay mode uses it directly
+// SenshuComposer is the layer the IME drives, so replay mode uses it directly
 // rather than reimplementing candidate selection and its learning side effects.
 #include "OVIMSmartMandarin.h"
 
 using namespace std;
-using namespace Manjusri;
+using namespace Senshu;
 using namespace OpenVanilla;
 
 namespace {
@@ -1290,7 +1290,7 @@ int Replay(const vector<string>& args) {
       vector<string> expectedChars =
           OVUTF8Helper::SplitStringByCodePoint(row.expected);
 
-      ManjusriComposer composer(&lm);
+      SenshuComposer composer(&lm);
       composer.clear();
       for (size_t r = 0; r < row.readings.size(); r++)
         composer.insertAt(r + 1, row.readings[r]);

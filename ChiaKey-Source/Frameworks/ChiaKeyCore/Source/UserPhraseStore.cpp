@@ -462,7 +462,7 @@ class UserPhraseStore::Impl {
   // the engine's value, so a phrase scores the same wherever it was added
   double userPhrasePrior() {
     if (userPhrasePriorProbability == 0.0)
-      userPhrasePriorProbability = Manjusri::UserPhrasePriorProbability(lexicon, "unigrams");
+      userPhrasePriorProbability = Senshu::UserPhrasePriorProbability(lexicon, "unigrams");
     return userPhrasePriorProbability;
   }
 
@@ -550,8 +550,8 @@ class UserPhraseStore::Impl {
     if (!attached) return false;
 
     bool ok = execute("BEGIN");
-    for (std::size_t index = 0; ok && index < Manjusri::kLearningCacheTableCount; ++index) {
-      const Manjusri::LearningCacheTable& table = Manjusri::kLearningCacheTables[index];
+    for (std::size_t index = 0; ok && index < Senshu::kLearningCacheTableCount; ++index) {
+      const Senshu::LearningCacheTable& table = Senshu::kLearningCacheTables[index];
       // an older file has nothing for the newer stores; keep what is here
       if (!tableExists("export", table.name)) continue;
       if (!tableExists("main", table.name)) {
@@ -755,8 +755,8 @@ bool UserPhraseStore::exportTo(const std::string& path) const {
   const bool attached = impl_->execute(sql);
   sqlite3_free(sql);
   if (attached) {
-    for (std::size_t index = 0; index < Manjusri::kLearningCacheTableCount; ++index) {
-      const Manjusri::LearningCacheTable& table = Manjusri::kLearningCacheTables[index];
+    for (std::size_t index = 0; index < Senshu::kLearningCacheTableCount; ++index) {
+      const Senshu::LearningCacheTable& table = Senshu::kLearningCacheTables[index];
       char* create =
           sqlite3_mprintf("CREATE TABLE export.%s (%s)", table.name, table.columns);
       impl_->execute(create);
@@ -834,15 +834,15 @@ bool UserPhraseStore::importFrom(const std::string& path, bool* learningDataRest
     return false;
   }
   // backups made before the p99 prior carry the old placeholder weights
-  if (Manjusri::UserPhrasePriorsNeedMigration(impl_->user, "user_unigrams"))
-    Manjusri::MigrateUserPhrasePriors(impl_->user, "user_unigrams", impl_->userPhrasePrior());
+  if (Senshu::UserPhrasePriorsNeedMigration(impl_->user, "user_unigrams"))
+    Senshu::MigrateUserPhrasePriors(impl_->user, "user_unigrams", impl_->userPhrasePrior());
 
   // a block too large is reported; one we cannot read costs only the learning
   bool restored = !blobTooLarge;
   if (sawDatabase) {
     std::string blob = HexDecode(hex);
     // Yahoo! KeyKey's blocks are encrypted, ours are not; anything else is dropped
-    if (!Manjusri::DecryptExportDatabase(blob)) blob.clear();
+    if (!Senshu::DecryptExportDatabase(blob)) blob.clear();
     if (!blob.empty()) {
       restored = false;
       const std::string temporary = OpenVanilla::OVDirectoryHelper::GenerateTempFilename();

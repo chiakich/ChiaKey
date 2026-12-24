@@ -13,7 +13,7 @@
 #include "LanguageModel.h"
 
 using namespace std;
-using namespace Manjusri;
+using namespace Senshu;
 
 static int failures = 0;
 
@@ -73,7 +73,7 @@ static const string WalkTextThree(LanguageModel* lm) {
   return FastPathAsString(path);
 }
 
-// Mirrors ManjusriComposer: the graph seeds BOS/EOS itself, so readings start
+// Mirrors SenshuComposer: the graph seeds BOS/EOS itself, so readings start
 // at index 1.
 static const string WalkText(LanguageModel* lm) {
   Graph graph(lm);

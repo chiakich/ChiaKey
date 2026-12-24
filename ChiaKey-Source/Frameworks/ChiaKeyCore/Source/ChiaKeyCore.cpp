@@ -444,7 +444,7 @@ class Runtime::Impl {
       }
       std::string why;
       if (!packageLexicon &&
-          !Manjusri::CheckPairedBigramStore(probe->connection()->connection(),
+          !Senshu::CheckPairedBigramStore(probe->connection()->connection(),
                                             paths.lexiconDatabasePath, &why)) {
         if (errorMessage) {
           *errorMessage =
@@ -466,7 +466,7 @@ class Runtime::Impl {
       return false;
     }
     // before any module gets the connection
-    Manjusri::ProtectLexiconFromWrites(database->connection()->connection());
+    Senshu::ProtectLexiconFromWrites(database->connection()->connection());
 
     policy.reset(new CorePolicy(paths.writablePath));
     // An unwritable path would otherwise surface much later as the loader
@@ -579,7 +579,7 @@ class Runtime::Impl {
       prefetcher = std::thread([this, files] {
         for (const std::string& file : files) {
           if (stopPrefetch) break;
-          Manjusri::MappedFile::Prefetch(file, &stopPrefetch);
+          Senshu::MappedFile::Prefetch(file, &stopPrefetch);
         }
       });
     } catch (const std::system_error&) {
@@ -601,7 +601,7 @@ class Runtime::Impl {
         OVSQLiteDatabaseService::CreateReadOnly(lexicon));
     if (!probe ||
         !OpenVanilla::ValidateChiaKeyPackageDatabase(probe->connection()) ||
-        !Manjusri::CheckPairedBigramStore(probe->connection()->connection(),
+        !Senshu::CheckPairedBigramStore(probe->connection()->connection(),
                                           lexicon))
       return;
     package = std::move(candidate);
@@ -620,7 +620,7 @@ class Runtime::Impl {
                      probe->connection(), &missingTable))
       why = "is missing the table '" + missingTable + "'";
     else if (probe &&
-             Manjusri::CheckPairedBigramStore(
+             Senshu::CheckPairedBigramStore(
                  probe->connection()->connection(), lexicon, &why)) {
       packageLexicon = true;
       paths.lexiconDatabasePath = lexicon;

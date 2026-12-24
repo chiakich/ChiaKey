@@ -10,7 +10,7 @@ file for terms.
 #include <string>
 #include <vector>
 
-namespace Manjusri {
+namespace Senshu {
 using namespace std;
 
 typedef vector<string> StringVector;
@@ -91,6 +91,6 @@ inline const string StringVectorHelper::Join(StringVector::const_iterator begin,
   }
   return result;
 }
-};  // namespace Manjusri
+};  // namespace Senshu
 
 #endif

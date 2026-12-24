@@ -4,8 +4,8 @@ Copyrights licensed under the New BSD License. See the accompanying LICENSE
 file for terms.
 */
 
-#ifndef MJSRUserPhrasePrior_h
-#define MJSRUserPhrasePrior_h
+#ifndef Senshu_UserPhrasePrior_h
+#define Senshu_UserPhrasePrior_h
 
 // What a hand-added phrase is worth, shared by the engine and both phrase
 // editors so a phrase scores the same however it was added. Header-only and on
@@ -25,7 +25,7 @@ file for terms.
 #include <string>
 #include <vector>
 
-namespace Manjusri {
+namespace Senshu {
 
 // What a lexicon with no real words (test fixtures) falls back to; also the
 // value the editors used to write.
@@ -116,6 +116,6 @@ inline bool MigrateUserPhrasePriors(sqlite3* db, const std::string& userTable,
   return ok;
 }
 
-}  // namespace Manjusri
+}  // namespace Senshu
 
 #endif

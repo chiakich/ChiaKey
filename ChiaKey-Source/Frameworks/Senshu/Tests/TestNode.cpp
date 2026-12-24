@@ -9,7 +9,7 @@
 #include "Graph.h"
 
 using namespace std;
-using namespace Manjusri;
+using namespace Senshu;
 
 static int failures = 0;
 

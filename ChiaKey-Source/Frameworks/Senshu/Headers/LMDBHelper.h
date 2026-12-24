@@ -19,7 +19,7 @@ file for terms.
 
 #include "BPMFUserPhraseHelper.h"
 
-namespace Manjusri {
+namespace Senshu {
 using namespace OpenVanilla;
 
 class LMDBHelper {
@@ -347,6 +347,6 @@ class LMDBHelper {
   double m_maxUnigramProbability;
   double m_minUnigramProbability;
 };
-};  // namespace Manjusri
+};  // namespace Senshu
 
 #endif

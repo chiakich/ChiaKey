@@ -45,7 +45,7 @@
 namespace OpenVanilla {
 using namespace std;
 using namespace Formosa::Mandarin;
-using namespace Manjusri;
+using namespace Senshu;
 
 class OVAFHomophone;
 

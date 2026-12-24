@@ -78,7 +78,7 @@ class OVIMSmartMandarinStringFilter : public StringFilter {
 
 OVIMSmartMandarinContext::OVIMSmartMandarinContext(OVIMSmartMandarin* module)
     : m_module(module),
-      m_manjusri(module->m_LM),
+      m_senshu(module->m_LM),
       m_cursor(0),
       m_BPMFReading(0),
       m_markMode(false),
@@ -97,8 +97,8 @@ OVIMSmartMandarinContext::currentKeyboardLayout() {
 void OVIMSmartMandarinContext::startSession(OVLoaderService* loaderService) {
   m_BPMFReading.setKeyboardLayout(currentKeyboardLayout());
   m_BPMFReading.clear();
-  m_manjusri.clear();
-  m_cursor = m_manjusri.cursorLeftBound();
+  m_senshu.clear();
+  m_cursor = m_senshu.cursorLeftBound();
   m_markMode = false;
   m_markCursor = m_cursor;
   m_completions.clear();
@@ -147,8 +147,8 @@ void OVIMSmartMandarinContext::clear(OVLoaderService* loaderService) {
 
   m_BPMFReading.setKeyboardLayout(currentKeyboardLayout());
   m_BPMFReading.clear();
-  m_manjusri.clear();
-  m_cursor = m_manjusri.cursorLeftBound();
+  m_senshu.clear();
+  m_cursor = m_senshu.cursorLeftBound();
   m_markMode = false;
   m_markCursor = m_cursor;
   m_completions.clear();
@@ -191,15 +191,15 @@ void OVIMSmartMandarinContext::refreshPhraseCompletion(
   m_completions.clear();
   m_completionShiftCyclePending = false;
   if (!m_phraseCompletionEnabled || m_markMode ||
-      m_cursor != m_manjusri.cursorRightBound() ||
+      m_cursor != m_senshu.cursorRightBound() ||
       composingText->isEmpty()) return;
-  string text = m_manjusri.composedString() + m_BPMFReading.composedString();
+  string text = m_senshu.composedString() + m_BPMFReading.composedString();
   if (text == m_completionDismissedText) return;
   m_completionDismissedText.clear();
   OVIMSmartMandarinStringFilter filter(
       m_module->m_cfgUseCharactersSupportedByEncoding,
       loaderService->encodingService());
-  m_completions = m_manjusri.phraseCompletions(&filter, m_BPMFReading.syllable());
+  m_completions = m_senshu.phraseCompletions(&filter, m_BPMFReading.syllable());
   if (m_completions.empty()) return;
   OVOneDimensionalCandidatePanel* panel =
       candidateService->useHorizontalCandidatePanel();
@@ -228,9 +228,9 @@ void OVIMSmartMandarinContext::refreshPhraseCompletion(
 
 void OVIMSmartMandarinContext::refreshComposingText(
     OVTextBuffer* composingText) {
-  composingText->setText(m_manjusri.composedString());
-  composingText->setCursorPosition(m_cursor - m_manjusri.cursorLeftBound());
-  composingText->setWordSegments(m_manjusri.wordSegments());
+  composingText->setText(m_senshu.composedString());
+  composingText->setCursorPosition(m_cursor - m_senshu.cursorLeftBound());
+  composingText->setWordSegments(m_senshu.wordSegments());
   composingText->updateDisplay();
 }
 
@@ -240,8 +240,8 @@ bool OVIMSmartMandarinContext::addUserUnigram(
   bool secureInputMode = loaderService->secureInputMode();
   pair<bool, string> result =
       secureInputMode ? pair<bool, string>(
-                            false, m_manjusri.currentlyMarkedUnigram(from, to))
-                      : m_manjusri.addUserUnigram(from, to);
+                            false, m_senshu.currentlyMarkedUnigram(from, to))
+                      : m_senshu.addUserUnigram(from, to);
   string& current = result.second;
 
   composingText->clear();
@@ -310,14 +310,14 @@ bool OVIMSmartMandarinContext::addUserUnigram(
 bool OVIMSmartMandarinContext::retonePreviousSyllable(
     char keyCode, StringFilter* filter, OVLoaderService* loaderService) {
   if (!m_module->m_cfgToneKeyReplacesPreviousTone || !m_BPMFReading.isEmpty() ||
-      m_cursor <= m_manjusri.cursorLeftBound())
+      m_cursor <= m_senshu.cursorLeftBound())
     return false;
 
   BopomofoReadingBuffer probe(m_BPMFReading);
   probe.combineKey(keyCode);
   if (!probe.hasToneMarkerOnly()) return false;
 
-  const string previous = m_manjusri.queryBlockAt(m_cursor - 1);
+  const string previous = m_senshu.queryBlockAt(m_cursor - 1);
   // readings are two-character blocks; punctuation and passthru are longer
   if (previous.size() != 2) return false;
   const BPMF syllable = BPMF::FromAbsoluteOrderString(previous);
@@ -337,11 +337,11 @@ bool OVIMSmartMandarinContext::retonePreviousSyllable(
   }
 
   // removing the block drops the break before it; put it back
-  const bool brokeBefore = m_manjusri.hasForcedBreakAt(m_cursor - 1);
-  m_manjusri.deleteAt(m_cursor - 1, filter);
-  if (!m_manjusri.insertAt(m_cursor - 1, qstring, filter))
-    m_manjusri.insertAt(m_cursor - 1, previous, filter);
-  if (brokeBefore) m_manjusri.restoreForcedBreakAt(m_cursor - 1);
+  const bool brokeBefore = m_senshu.hasForcedBreakAt(m_cursor - 1);
+  m_senshu.deleteAt(m_cursor - 1, filter);
+  if (!m_senshu.insertAt(m_cursor - 1, qstring, filter))
+    m_senshu.insertAt(m_cursor - 1, previous, filter);
+  if (brokeBefore) m_senshu.restoreForcedBreakAt(m_cursor - 1);
   // the tracker's last syllable is no longer on screen
   CHIAKEY_TYPING_LOG(m_typingRepairTracker.interrupt();)
   return true;
@@ -408,10 +408,10 @@ bool OVIMSmartMandarinContext::handleComposeByComponentsKey(
   vector<string> readings;
   // the longest run first: 木木木 means 森 before its last two mean 林
   for (size_t blocks = 4; blocks >= 2; --blocks) {
-    if (m_cursor < m_manjusri.cursorLeftBound() + blocks) continue;
+    if (m_cursor < m_senshu.cursorLeftBound() + blocks) continue;
     string query;
     for (size_t i = m_cursor - blocks; i < m_cursor; ++i) {
-      const string block = m_manjusri.queryBlockAt(i);
+      const string block = m_senshu.queryBlockAt(i);
       // readings are two-character blocks; punctuation and passthru are longer
       if (block.size() != 2) {
         query.clear();
@@ -468,7 +468,7 @@ bool OVIMSmartMandarinContext::handleQuickUserUnigramKey(
   }
 
   const size_t phraseLength = keyString[0] - '0';
-  if (m_cursor < m_manjusri.cursorLeftBound() + phraseLength) {
+  if (m_cursor < m_senshu.cursorLeftBound() + phraseLength) {
     loaderService->beep();
     return true;
   }
@@ -665,10 +665,10 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
 
   if (backtickQuery.size()) {
     bool composingBufferEmpty = composingText->isEmpty();
-    if (m_manjusri.insertAt(m_cursor, backtickQuery, &filter)) {
+    if (m_senshu.insertAt(m_cursor, backtickQuery, &filter)) {
       m_cursor++;
       if (composingBufferEmpty) {
-        m_manjusri.update();
+        m_senshu.update();
         shouldCommit = true;
       }
     } else {
@@ -714,19 +714,19 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
       else if (key->keyCode() == OVKeyCode::Left)
         m_cursor--;
       else if (key->keyCode() == OVKeyCode::Home)
-        m_cursor = m_manjusri.cursorLeftBound();
+        m_cursor = m_senshu.cursorLeftBound();
       else if (key->keyCode() == OVKeyCode::End)
-        m_cursor = m_manjusri.cursorRightBound();
+        m_cursor = m_senshu.cursorRightBound();
 
       if (m_markCursor > m_cursor && m_markCursor - m_cursor > 6)
         m_cursor = m_markCursor - 6;
       if (m_markCursor < m_cursor && m_markCursor - m_cursor < -6)
         m_cursor = m_markCursor + 6;
 
-      if (m_cursor < m_manjusri.cursorLeftBound())
-        m_cursor = m_manjusri.cursorLeftBound();
-      if (m_cursor > m_manjusri.cursorRightBound())
-        m_cursor = m_manjusri.cursorRightBound();
+      if (m_cursor < m_senshu.cursorLeftBound())
+        m_cursor = m_senshu.cursorLeftBound();
+      if (m_cursor > m_senshu.cursorRightBound())
+        m_cursor = m_senshu.cursorRightBound();
 
       size_t from = m_markCursor;
       size_t to = m_cursor;
@@ -734,17 +734,17 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
       if (from > to) swap(from, to);
 
       composingText->clear();
-      composingText->setText(m_manjusri.composedString());
-      composingText->setCursorPosition(m_cursor - m_manjusri.cursorLeftBound());
+      composingText->setText(m_senshu.composedString());
+      composingText->setCursorPosition(m_cursor - m_senshu.cursorLeftBound());
 
       if (!(to - from)) {
         m_markMode = false;
         loaderService->beep();
       } else {
-        string current = m_manjusri.currentlyMarkedUnigram(from, to);
+        string current = m_senshu.currentlyMarkedUnigram(from, to);
 
-        from -= m_manjusri.cursorLeftBound();
-        to -= m_manjusri.cursorLeftBound();
+        from -= m_senshu.cursorLeftBound();
+        to -= m_senshu.cursorLeftBound();
         composingText->setHighlightMark(
             OVTextBuffer::RangePair(from, to - from));
 
@@ -788,9 +788,9 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
                          key->keyCode() == OVKeyCode::Right)) {
         m_markMode = false;
         composingText->clear();
-        composingText->setText(m_manjusri.composedString());
+        composingText->setText(m_senshu.composedString());
         composingText->setCursorPosition(m_cursor -
-                                         m_manjusri.cursorLeftBound());
+                                         m_senshu.cursorLeftBound());
         composingText->updateDisplay();
         return true;
       }
@@ -836,13 +836,13 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
           if (composingText->isEmpty()) return false;
 
           if (key->keyCode() == OVKeyCode::Home) {
-            if (m_cursor > m_manjusri.cursorLeftBound())
-              m_cursor = m_manjusri.cursorLeftBound();
+            if (m_cursor > m_senshu.cursorLeftBound())
+              m_cursor = m_senshu.cursorLeftBound();
             else
               loaderService->beep();
           } else {
-            if (m_cursor < m_manjusri.cursorRightBound())
-              m_cursor = m_manjusri.cursorRightBound();
+            if (m_cursor < m_senshu.cursorRightBound())
+              m_cursor = m_senshu.cursorRightBound();
             else
               loaderService->beep();
           }
@@ -856,12 +856,12 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
           if (composingText->isEmpty()) return false;
 
           if (key->keyCode() == OVKeyCode::Left) {
-            if (m_cursor > m_manjusri.cursorLeftBound())
+            if (m_cursor > m_senshu.cursorLeftBound())
               m_cursor--;
             else
               loaderService->beep();
           } else {
-            if (m_cursor < m_manjusri.cursorRightBound())
+            if (m_cursor < m_senshu.cursorRightBound())
               m_cursor++;
             else
               loaderService->beep();
@@ -876,7 +876,7 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
         } else {
           if (composingText->isEmpty()) return false;
 
-          if (!m_manjusri.toggleForcedBreakAt(m_cursor, &filter)) {
+          if (!m_senshu.toggleForcedBreakAt(m_cursor, &filter)) {
             loaderService->beep();
           }
         }
@@ -901,14 +901,14 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
 
             size_t candidateCursor = m_cursor;
             if (!m_module->m_cfgCandidateCursorAtEndOfTargetBlock &&
-                candidateCursor == m_manjusri.cursorRightBound())
+                candidateCursor == m_senshu.cursorRightBound())
               candidateCursor--;
 
             if (m_module->m_cfgCandidateCursorAtEndOfTargetBlock &&
-                candidateCursor == m_manjusri.cursorLeftBound())
+                candidateCursor == m_senshu.cursorLeftBound())
               candidateCursor++;
 
-            vector<string> candidates = m_manjusri.collectCandidates(
+            vector<string> candidates = m_senshu.collectCandidates(
                 candidateCursor,
                 m_module->m_cfgCandidateCursorAtEndOfTargetBlock);
 
@@ -939,7 +939,7 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
               return true;
             } else {
               CHIAKEY_TYPING_LOG(m_sentenceLogTracker.discarded();)
-              m_manjusri.clear();
+              m_senshu.clear();
             }
           } else {
             return false;
@@ -953,8 +953,8 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
           m_BPMFReading.backspace();
         } else {
           if (!composingText->isEmpty()) {
-            if (m_cursor > m_manjusri.cursorLeftBound()) {
-              m_manjusri.backspaceAt(m_cursor, &filter);
+            if (m_cursor > m_senshu.cursorLeftBound()) {
+              m_senshu.backspaceAt(m_cursor, &filter);
               m_cursor--;
               CHIAKEY_TYPING_LOG(m_typingRepairTracker.composedBackspace(true);)
             } else {
@@ -974,8 +974,8 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
           return true;
         } else {
           if (!composingText->isEmpty()) {
-            if (m_cursor < m_manjusri.cursorRightBound()) {
-              m_manjusri.deleteAt(m_cursor, &filter);
+            if (m_cursor < m_senshu.cursorRightBound()) {
+              m_senshu.deleteAt(m_cursor, &filter);
             } else {
               loaderService->beep();
             }
@@ -1052,9 +1052,9 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
               loaderService->beep();
 #endif
             } else {
-              if (m_manjusri.insertAt(m_cursor, queryString, &filter)) {
+              if (m_senshu.insertAt(m_cursor, queryString, &filter)) {
                 m_cursor++;
-                m_manjusri.update();
+                m_senshu.update();
 
                 UnigramVector univec =
                     m_module->m_LM->findUnigrams(queryString, true, &filter);
@@ -1123,14 +1123,14 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
             } else {
               string inserted;
               if (prefix == "_punctuation_") {
-                m_manjusri.setPunctuationWidth(m_module->m_cfgPunctuationWidth);
+                m_senshu.setPunctuationWidth(m_module->m_cfgPunctuationWidth);
                 // the query ends with the character the key typed
-                inserted = m_manjusri.insertPunctuationAt(
+                inserted = m_senshu.insertPunctuationAt(
                     m_cursor, punctuation, punctuation[punctuation.size() - 1],
                     &filter);
                 // keeps prefix so it stays composing like the lexicon's form
                 if (inserted.size()) punctuation = inserted;
-              } else if (m_manjusri.insertAt(m_cursor, punctuation, &filter)) {
+              } else if (m_senshu.insertAt(m_cursor, punctuation, &filter)) {
                 inserted = punctuation;
               }
 
@@ -1140,8 +1140,8 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
                 UnigramVector univec =
                     m_module->m_LM->findUnigrams(punctuation, true, &filter);
                 if (composingBufferEmpty && univec.size() == 1) {
-                  m_manjusri.update();
-                  m_manjusri.logStats(loaderService);
+                  m_senshu.update();
+                  m_senshu.logStats(loaderService);
 
                   if (prefix != "_punctuation_") shouldCommit = true;
                 }
@@ -1155,17 +1155,17 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
   }
 
   if (shouldCommit) {
-    CHIAKEY_TYPING_LOG(m_sentenceLogTracker.committed(m_manjusri.onScreenWords());
+    CHIAKEY_TYPING_LOG(m_sentenceLogTracker.committed(m_senshu.onScreenWords());
                        m_module->flushSentenceLog(true);)
-    vector<string> textSegments = m_manjusri.composedStringAsTextSegments();
+    vector<string> textSegments = m_senshu.composedStringAsTextSegments();
     for (vector<string>::const_iterator tsiter = textSegments.begin();
          tsiter != textSegments.end(); ++tsiter) {
       composingText->setText(*tsiter);
       composingText->commitAsTextSegment();
     }
 
-    m_manjusri.clear();
-    m_cursor = m_manjusri.cursorLeftBound();
+    m_senshu.clear();
+    m_cursor = m_senshu.cursorLeftBound();
     m_markMode = false;
     m_markCursor = m_cursor;
     return true;
@@ -1180,7 +1180,7 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
                         string(" ");
     }
 
-    if (m_manjusri.insertAt(m_cursor, BPMFQueryString, &filter)) {
+    if (m_senshu.insertAt(m_cursor, BPMFQueryString, &filter)) {
       m_cursor++;
 #if CHIAKEY_TYPING_LOGS
       if (trackTypingRepairs) {
@@ -1195,7 +1195,7 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
       m_BPMFReading.clear();
     }
     // @pinyin
-    // if (m_manjusri.insertAt(m_cursor, key->receivedString())) {
+    // if (m_senshu.insertAt(m_cursor, key->receivedString())) {
     //     m_cursor++;
     // }
     // @pinyin
@@ -1207,18 +1207,18 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
   // m_cursor << endl;
 
   if (!readingOnly) {
-    m_manjusri.update();
-    m_manjusri.logStats(loaderService);
+    m_senshu.update();
+    m_senshu.logStats(loaderService);
 
-    if (m_cursor < m_manjusri.cursorLeftBound())
-      m_cursor = m_manjusri.cursorLeftBound();
+    if (m_cursor < m_senshu.cursorLeftBound())
+      m_cursor = m_senshu.cursorLeftBound();
 
-    if (m_cursor > m_manjusri.cursorRightBound())
-      m_cursor = m_manjusri.cursorRightBound();
+    if (m_cursor > m_senshu.cursorRightBound())
+      m_cursor = m_senshu.cursorRightBound();
 
 #if CHIAKEY_TYPING_LOGS
     // deleted down to nothing: whatever comes next is another sentence
-    if (m_manjusri.cursorRightBound() <= m_manjusri.cursorLeftBound() &&
+    if (m_senshu.cursorRightBound() <= m_senshu.cursorLeftBound() &&
         m_BPMFReading.isEmpty())
       m_sentenceLogTracker.discarded();
 #endif
@@ -1231,9 +1231,9 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
   composingText->clear();
 
   // loaderService->logger(OVIMMANDARIN_IDENTIFIER) << "Cursor bound: " <<
-  // m_manjusri.cursorRightBound() << endl;
+  // m_senshu.cursorRightBound() << endl;
   if (m_BPMFReading.isEmpty() &&
-      m_manjusri.cursorRightBound() >
+      m_senshu.cursorRightBound() >
           (m_module->m_cfgComposingTextBufferSize + 1) /* 31 */) {
     // loaderService->logger(OVIMMANDARIN_IDENTIFIER) << "popping" << endl;
 
@@ -1247,9 +1247,9 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
     do {
       continuePop = false;
 #if CHIAKEY_TYPING_LOGS
-      const SentenceWords before = m_manjusri.onScreenWords();
+      const SentenceWords before = m_senshu.onScreenWords();
 #endif
-      pair<bool, string> shifted = m_manjusri.shift();
+      pair<bool, string> shifted = m_senshu.shift();
       if (!shifted.first) break;
       popped += shifted.second;
 #if CHIAKEY_TYPING_LOGS
@@ -1259,17 +1259,17 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
         m_sentenceLogTracker.shifted(head);
       }
 #endif
-      if (m_cursor != m_manjusri.cursorLeftBound()) {
+      if (m_cursor != m_senshu.cursorLeftBound()) {
         const size_t shiftedLength =
             OVUTF8Helper::SplitStringByCodePoint(shifted.second).size();
-        const size_t cursorOffset = m_cursor - m_manjusri.cursorLeftBound();
-        m_cursor = shiftedLength >= cursorOffset ? m_manjusri.cursorLeftBound()
+        const size_t cursorOffset = m_cursor - m_senshu.cursorLeftBound();
+        m_cursor = shiftedLength >= cursorOffset ? m_senshu.cursorLeftBound()
                                                  : m_cursor - shiftedLength;
       }
-      m_manjusri.update();
-      m_manjusri.logStats(loaderService);
+      m_senshu.update();
+      m_senshu.logStats(loaderService);
 
-      nextComposed = m_manjusri.composedString();
+      nextComposed = m_senshu.composedString();
       if (nextComposed.size()) {
         if (nextComposed[0] == ' ') {
           continuePop = true;
@@ -1281,15 +1281,15 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
     composingText->commitAsTextSegment();
   }
 
-  vector<pair<size_t, size_t> > wordsegs = m_manjusri.wordSegments();
+  vector<pair<size_t, size_t> > wordsegs = m_senshu.wordSegments();
   // for (vector<pair<size_t, size_t> >::iterator vpiter = wordsegs.begin() ;
   // vpiter != wordsegs.end() ; ++vpiter) {
   //     cerr << "word seg: (" << (*vpiter).first << ", " << (*vpiter).second <<
   //     ")" << endl;
   // }
 
-  composingText->setText(m_manjusri.composedString());
-  composingText->setCursorPosition(m_cursor - m_manjusri.cursorLeftBound());
+  composingText->setText(m_senshu.composedString());
+  composingText->setCursorPosition(m_cursor - m_senshu.cursorLeftBound());
   composingText->setWordSegments(wordsegs);
   composingText->updateDisplay();
 
@@ -1309,7 +1309,7 @@ void OVIMSmartMandarinContext::candidateCanceled(
   m_compositions.clear();
   if (!m_completions.empty()) {
     m_completionDismissedText =
-        m_manjusri.composedString() + m_BPMFReading.composedString();
+        m_senshu.composedString() + m_BPMFReading.composedString();
     m_completions.clear();
     m_completionShiftCyclePending = false;
   }
@@ -1328,7 +1328,7 @@ bool OVIMSmartMandarinContext::candidateSelected(
     const vector<ComponentComposition> compositions = m_compositions;
     m_compositions.clear();
     if (index < compositions.size() && m_cursor >= compositions[index].blocks &&
-        m_manjusri.composeBlocks(m_cursor - compositions[index].blocks,
+        m_senshu.composeBlocks(m_cursor - compositions[index].blocks,
                                  compositions[index], &filter)) {
       m_cursor -= compositions[index].blocks - 1;
       refreshComposingText(composingText);
@@ -1346,11 +1346,11 @@ bool OVIMSmartMandarinContext::candidateSelected(
         loaderService->encodingService());
 #if CHIAKEY_TYPING_LOGS
     updateSentenceLogSink(loaderService);
-    m_sentenceLogTracker.beforePick(m_manjusri.onScreenWords());
-    const size_t pickedAt = m_cursor - m_manjusri.cursorLeftBound();
+    m_sentenceLogTracker.beforePick(m_senshu.onScreenWords());
+    const size_t pickedAt = m_cursor - m_senshu.cursorLeftBound();
 #endif
     if (index < m_completions.size() &&
-        m_manjusri.acceptPhraseCompletion(m_completions[index], &filter)) {
+        m_senshu.acceptPhraseCompletion(m_completions[index], &filter)) {
 #if CHIAKEY_TYPING_LOGS
       m_sentenceLogTracker.picked("completion", pickedAt, index,
                                   m_completions[index].phrase.current);
@@ -1358,7 +1358,7 @@ bool OVIMSmartMandarinContext::candidateSelected(
       m_BPMFReading.clear();
       readingText->clear();
       readingText->updateDisplay();
-      m_cursor = m_manjusri.cursorRightBound();
+      m_cursor = m_senshu.cursorRightBound();
       refreshComposingText(composingText);
     } else {
       loaderService->beep();
@@ -1373,29 +1373,29 @@ bool OVIMSmartMandarinContext::candidateSelected(
   if (updateTypingRepairSink(loaderService))
     m_typingRepairTracker.candidatePicked(index);
   updateSentenceLogSink(loaderService);
-  m_sentenceLogTracker.beforePick(m_manjusri.onScreenWords());
+  m_sentenceLogTracker.beforePick(m_senshu.onScreenWords());
   m_sentenceLogTracker.picked("candidate",
-                              m_cursor - m_manjusri.cursorLeftBound(), index,
+                              m_cursor - m_senshu.cursorLeftBound(), index,
                               text);
 #endif
-  m_manjusri.setPunctuationWidth(m_module->m_cfgPunctuationWidth);
+  m_senshu.setPunctuationWidth(m_module->m_cfgPunctuationWidth);
   size_t newCursorPosition =
-      m_manjusri.chooseCandidate(index, true, !loaderService->secureInputMode());
-  composingText->setText(m_manjusri.composedString());
+      m_senshu.chooseCandidate(index, true, !loaderService->secureInputMode());
+  composingText->setText(m_senshu.composedString());
 
   // if it's New Phonetic style, we move the cursor
   if (!m_module->m_cfgCandidateCursorAtEndOfTargetBlock) {
     m_cursor = newCursorPosition;
   }
 
-  if (m_cursor < m_manjusri.cursorLeftBound())
-    m_cursor = m_manjusri.cursorLeftBound();
+  if (m_cursor < m_senshu.cursorLeftBound())
+    m_cursor = m_senshu.cursorLeftBound();
 
-  if (m_cursor > m_manjusri.cursorRightBound())
-    m_cursor = m_manjusri.cursorRightBound();
+  if (m_cursor > m_senshu.cursorRightBound())
+    m_cursor = m_senshu.cursorRightBound();
 
-  composingText->setCursorPosition(m_cursor - m_manjusri.cursorLeftBound());
-  vector<pair<size_t, size_t> > wordsegs = m_manjusri.wordSegments();
+  composingText->setCursorPosition(m_cursor - m_senshu.cursorLeftBound());
+  vector<pair<size_t, size_t> > wordsegs = m_senshu.wordSegments();
   composingText->setWordSegments(wordsegs);
 
   composingText->updateDisplay();
@@ -1429,10 +1429,10 @@ bool OVIMSmartMandarinContext::candidateNonPanelKeyReceived(
         loaderService->encodingService());
 #if CHIAKEY_TYPING_LOGS
     updateSentenceLogSink(loaderService);
-    m_sentenceLogTracker.beforePick(m_manjusri.onScreenWords());
-    const size_t pickedAt = m_cursor - m_manjusri.cursorLeftBound();
+    m_sentenceLogTracker.beforePick(m_senshu.onScreenWords());
+    const size_t pickedAt = m_cursor - m_senshu.cursorLeftBound();
 #endif
-    if (!m_manjusri.acceptPhraseCompletion(completion, &filter)) {
+    if (!m_senshu.acceptPhraseCompletion(completion, &filter)) {
       loaderService->beep();
       return true;
     }
@@ -1443,7 +1443,7 @@ bool OVIMSmartMandarinContext::candidateNonPanelKeyReceived(
     m_BPMFReading.clear();
     readingText->clear();
     readingText->updateDisplay();
-    m_cursor = m_manjusri.cursorRightBound();
+    m_cursor = m_senshu.cursorRightBound();
     refreshComposingText(composingText);
     // Commit through the usual key path so text segments and output filters
     // behave exactly as they do for Enter.
@@ -1468,7 +1468,7 @@ bool OVIMSmartMandarinContext::candidateNonPanelKeyReceived(
   m_completionShiftCyclePending = false;
   if (key->keyCode() == OVKeyCode::Right)
     m_completionDismissedText =
-        m_manjusri.composedString() + m_BPMFReading.composedString();
+        m_senshu.composedString() + m_BPMFReading.composedString();
   OVKey forwardedKey = *key;
   handleKey(&forwardedKey, readingText, composingText, candidateService,
             loaderService);

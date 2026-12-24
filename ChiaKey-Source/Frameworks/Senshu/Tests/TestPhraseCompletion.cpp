@@ -4,7 +4,7 @@
 #include "OVIMSmartMandarin.h"
 
 using namespace OpenVanilla;
-using namespace Manjusri;
+using namespace Senshu;
 using namespace Formosa::Mandarin;
 
 static int failures = 0;
@@ -59,7 +59,7 @@ int main() {
   {
     LanguageModel lm(db, 0, true, false, false);
     Node::SetUNK(lm.UNKUnigram().probability, lm.UNKUnigram().backoff);
-    ManjusriComposer composer(&lm);
+    SenshuComposer composer(&lm);
     composer.clear();
     CHECK(composer.insertAt(1, readings[0]));
     composer.update();
@@ -113,7 +113,7 @@ int main() {
               (yan + suan + fa).c_str());
   {
     LanguageModel lm(db, 0, true, false, false);
-    ManjusriComposer composer(&lm);
+    SenshuComposer composer(&lm);
     composer.clear();
     CHECK(composer.phraseCompletions().empty());
     CHECK(composer.insertAt(1, yan));
@@ -164,7 +164,7 @@ int main() {
   db->execute("INSERT INTO unigrams VALUES(%Q, '工農', -2, 0)", (gong + nong).c_str());
   {
     LanguageModel lm(db, 0, true, false, false);
-    ManjusriComposer composer(&lm);
+    SenshuComposer composer(&lm);
     composer.clear();
     CHECK(composer.insertAt(1, gong));
     composer.update();

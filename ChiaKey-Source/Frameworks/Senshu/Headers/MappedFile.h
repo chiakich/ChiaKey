@@ -1,7 +1,7 @@
 // A read-only memory mapping of a whole file, for the package's stores.
 
-#ifndef Manjusri_MappedFile_h
-#define Manjusri_MappedFile_h
+#ifndef Senshu_MappedFile_h
+#define Senshu_MappedFile_h
 
 #include <stdint.h>
 #include <string.h>
@@ -22,7 +22,7 @@
 #include <unistd.h>
 #endif
 
-namespace Manjusri {
+namespace Senshu {
 
 class MappedFile {
  public:
@@ -229,6 +229,6 @@ class MappedFile {
   MappedFile& operator=(const MappedFile&);
 };
 
-}  // namespace Manjusri
+}  // namespace Senshu
 
 #endif

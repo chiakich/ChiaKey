@@ -1,8 +1,8 @@
 // Writes bigrams.ckb. Tools and tests only: the engine never writes a store,
 // and release stores come from the lexicon builder.
 
-#ifndef Manjusri_BigramStoreWriter_h
-#define Manjusri_BigramStoreWriter_h
+#ifndef Senshu_BigramStoreWriter_h
+#define Senshu_BigramStoreWriter_h
 
 #include <stdint.h>
 #include <stdio.h>
@@ -17,7 +17,7 @@
 
 #include "BigramStore.h"
 
-namespace Manjusri {
+namespace Senshu {
 
 class BigramStoreWriter {
  public:
@@ -172,6 +172,6 @@ class BigramStoreWriter {
   std::vector<std::pair<uint64_t, uint16_t> > m_rows;
 };
 
-}  // namespace Manjusri
+}  // namespace Senshu
 
 #endif

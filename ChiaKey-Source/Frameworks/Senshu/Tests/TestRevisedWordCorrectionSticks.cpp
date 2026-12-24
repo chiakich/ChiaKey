@@ -9,7 +9,7 @@
 #include "OVIMSmartMandarin.h"
 
 using namespace std;
-using namespace Manjusri;
+using namespace Senshu;
 using namespace OpenVanilla;
 
 static int failures = 0;
@@ -83,7 +83,7 @@ static OVSQLiteConnection* BuildFixture(const string& path) {
   return db;
 }
 
-static bool Pick(ManjusriComposer& composer, size_t word, const string& want) {
+static bool Pick(SenshuComposer& composer, size_t word, const string& want) {
   vector<string> candidates =
       composer.collectCandidates(composer.cursorLeftBound() + word, false);
   for (size_t i = 0; i < candidates.size(); i++)
@@ -94,7 +94,7 @@ static bool Pick(ManjusriComposer& composer, size_t word, const string& want) {
   return false;
 }
 
-static void Start(ManjusriComposer& composer, const vector<string>& readings) {
+static void Start(SenshuComposer& composer, const vector<string>& readings) {
   composer.clear();
   for (size_t i = 0; i < readings.size(); i++)
     composer.insertAt(i + 1, readings[i]);
@@ -102,7 +102,7 @@ static void Start(ManjusriComposer& composer, const vector<string>& readings) {
 }
 
 static const string Type(LanguageModel* lm, const string& want) {
-  ManjusriComposer composer(lm);
+  SenshuComposer composer(lm);
   Start(composer, vector<string>({"R1", "R2"}));
 
   const string got = composer.composedString();
@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
         new LanguageModel(db, 0, false, false, false, true, true);
     Node::SetUNK(lm->UNKUnigram().probability, lm->UNKUnigram().backoff);
 
-    ManjusriComposer composer(lm);
+    SenshuComposer composer(lm);
     Start(composer, vector<string>({"R1", "R2"}));
     CHECK(composer.composedString() == "QN");
     CHECK(Pick(composer, 1, "N"));
@@ -166,7 +166,7 @@ int main(int argc, char** argv) {
         new LanguageModel(db, 0, false, false, false, true, true);
     Node::SetUNK(lm->UNKUnigram().probability, lm->UNKUnigram().backoff);
 
-    ManjusriComposer composer(lm);
+    SenshuComposer composer(lm);
     Start(composer, vector<string>({"R0", "R1", "R2"}));
     CHECK(composer.composedString() == "AQN");
     pair<bool, string> shifted = composer.shift();
@@ -187,7 +187,7 @@ int main(int argc, char** argv) {
         new LanguageModel(db, 0, false, false, false, true, true);
     Node::SetUNK(lm->UNKUnigram().probability, lm->UNKUnigram().backoff);
 
-    ManjusriComposer composer(lm);
+    SenshuComposer composer(lm);
     Start(composer, vector<string>({"S1", "S2", "S3"}));
     CHECK(composer.composedString() == "abc");
     CHECK(Pick(composer, 2, "c"));
@@ -205,7 +205,7 @@ int main(int argc, char** argv) {
         new LanguageModel(db, 0, false, false, false, true, true);
     Node::SetUNK(lm->UNKUnigram().probability, lm->UNKUnigram().backoff);
 
-    ManjusriComposer composer(lm);
+    SenshuComposer composer(lm);
     Start(composer, vector<string>({"T1", "T2", "T3"}));
     CHECK(composer.composedString() == "XYz");
     CHECK(Pick(composer, 2, "z"));
@@ -224,13 +224,13 @@ int main(int argc, char** argv) {
     Node::SetUNK(lm->UNKUnigram().probability, lm->UNKUnigram().backoff);
 
     {
-      ManjusriComposer composer(lm);
+      SenshuComposer composer(lm);
       Start(composer, vector<string>({"U2", "R1"}));
       CHECK(composer.composedString() == "vP");
       CHECK(Pick(composer, 1, "Q"));
     }
 
-    ManjusriComposer composer(lm);
+    SenshuComposer composer(lm);
     Start(composer, vector<string>({"U1", "U2", "R1"}));
     CHECK(composer.composedString() == "UVQ");
     CHECK(Pick(composer, 2, "P"));
@@ -249,7 +249,7 @@ int main(int argc, char** argv) {
         new LanguageModel(db, 0, false, false, false, true, true);
     Node::SetUNK(lm->UNKUnigram().probability, lm->UNKUnigram().backoff);
 
-    ManjusriComposer composer(lm);
+    SenshuComposer composer(lm);
     Start(composer, vector<string>({"R1"}));
     CHECK(composer.composedString() == "P");
     CHECK(Pick(composer, 0, "Q"));
@@ -257,7 +257,7 @@ int main(int argc, char** argv) {
     composer.update();
     CHECK(composer.composedString() == "Qz");
 
-    ManjusriComposer later(lm);
+    SenshuComposer later(lm);
     Start(later, vector<string>({"R1", "T3"}));
     CHECK(later.composedString() == "Qz");
     Start(later, vector<string>({"R1"}));

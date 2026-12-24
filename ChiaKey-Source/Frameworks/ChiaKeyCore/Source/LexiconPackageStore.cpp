@@ -662,7 +662,7 @@ bool VerifyPackageStructure(const fs::path& directory, const Manifest& manifest,
   std::string pairingHex;
   {
     // scoped: the mapping must be gone before the directory is renamed
-    Manjusri::BigramStore bigrams;
+    Senshu::BigramStore bigrams;
     std::string detail;
     if (!bigrams.open(ToUTF8(directory / ToPath(store->name)), &detail))
       return Fail(error, "bigrams.ckb: " + detail);
@@ -670,8 +670,8 @@ bool VerifyPackageStructure(const fs::path& directory, const Manifest& manifest,
     pairingHex = ToHex(bigrams.pairingID());
   }
   if (manifest.format >= 3) {
-    Manjusri::CharPairStore chars;
-    Manjusri::TrigramStore trigrams;
+    Senshu::CharPairStore chars;
+    Senshu::TrigramStore trigrams;
     if (!VerifyContextStore(directory, manifest, kRoleCharPairStore, chars,
                             pairingHex, error) ||
         !VerifyContextStore(directory, manifest, kRoleTrigramStore, trigrams,

@@ -1,4 +1,4 @@
-// The learn/forget decision, driven through ManjusriComposer the way the IME
+// The learn/forget decision, driven through SenshuComposer the way the IME
 // drives it.
 //
 // Both call sites ask Node whether the user's pick is what the lexicon would
@@ -20,7 +20,7 @@
 #include "OVIMSmartMandarin.h"
 
 using namespace std;
-using namespace Manjusri;
+using namespace Senshu;
 using namespace OpenVanilla;
 
 static int failures = 0;
@@ -76,7 +76,7 @@ static OVSQLiteConnection* BuildFixture(const string& path) {
 // already what came out. Returns what the walk produced before any correction.
 static const string Type(LanguageModel* lm, const vector<string>& readings,
                          const string& want) {
-  ManjusriComposer composer(lm);
+  SenshuComposer composer(lm);
   composer.clear();
   for (size_t i = 0; i < readings.size(); i++)
     composer.insertAt(i + 1, readings[i]);

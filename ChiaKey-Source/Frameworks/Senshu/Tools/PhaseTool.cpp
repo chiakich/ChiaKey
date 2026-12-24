@@ -35,7 +35,7 @@ file for terms.
 
 using namespace std;
 using namespace OpenVanilla;
-using namespace Manjusri;
+using namespace Senshu;
 
 int main(int argc, char* argv[]) {
   if (argc < 2) {
@@ -211,5 +211,5 @@ int main(int argc, char* argv[]) {
   return 0;
 }
 
-// to quiet Manjusri down
+// to quiet Senshu down
 pair<char*, size_t> ObtenirUserDonneCle() { return pair<char*, size_t>(0, 0); }
