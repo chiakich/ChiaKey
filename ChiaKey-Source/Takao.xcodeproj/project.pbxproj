@@ -1083,7 +1083,6 @@
 		6AED2FB40D8BCF4300E6D3F8 /* Version.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = Version.cpp; path = Frameworks/CareService/Source/Version.cpp; sourceTree = "<group>"; };
 		6AED2FB60D8BCF5600E6D3F8 /* SystemInfo.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = SystemInfo.mm; path = Frameworks/CareService/Source/OSX/SystemInfo.mm; sourceTree = "<group>"; };
 		6AED2FB70D8BCF5600E6D3F8 /* UUIDHelper.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; name = UUIDHelper.mm; path = Frameworks/CareService/Source/OSX/UUIDHelper.mm; sourceTree = "<group>"; };
-		6AF6B7890DD08DE400A0C8FD /* libz.1.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.1.tbd; path = /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/lib/libz.1.tbd; sourceTree = "<absolute>"; };
 		6AFC445010623A6A000CECB4 /* LFUtilities.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = LFUtilities.h; path = Frameworks/LFExtensions/LFUtilities.h; sourceTree = "<group>"; };
 		99F5CC77DBCF0A4984CDCD15 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = Info.plist; path = Utilities/Updater/OSX/Info.plist; sourceTree = "<group>"; };
 		9B8937348231D70AD9393A57 /* Updater.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Updater.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1501,7 +1500,6 @@
 		6A2D55F80D5D886600E710D6 /* Senshu */ = {
 			isa = PBXGroup;
 			children = (
-				6A428A390D74069500ABCDA1 /* Tools */,
 				6A2D56150D5D88AD00E710D6 /* Headers */,
 				6A2D561E0D5D88AD00E710D6 /* Source */,
 			);
@@ -1560,13 +1558,6 @@
 				6A7FF87E0D71F89F001EA93C /* OVAFEvalPackage.h */,
 			);
 			name = EvalPackage;
-			sourceTree = "<group>";
-		};
-		6A428A390D74069500ABCDA1 /* Tools */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			name = Tools;
 			sourceTree = "<group>";
 		};
 		6A476ED70D5C48AB00C6C744 = {
@@ -1851,7 +1842,6 @@
 				D455A7FF106267A200CC2B47 /* Security.framework */,
 				CE00000000000000000000BB /* Contacts.framework */,
 				6A7E657E0E1BB2F30071ED92 /* libSystem.B.tbd */,
-				6AF6B7890DD08DE400A0C8FD /* libz.1.tbd */,
 				D4F7DB130D9B8F3E00AA67B9 /* Carbon.framework */,
 				6A4773830D5C622A00C6C744 /* AudioToolbox.framework */,
 				6A4773760D5C621400C6C744 /* AppKit.framework */,
