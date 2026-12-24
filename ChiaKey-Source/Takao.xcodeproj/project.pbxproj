@@ -310,6 +310,7 @@
 		CE00000000000000000000C2 /* ExportCipher.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000C1 /* ExportCipher.h */; };
 		CE00000000000000000000D2 /* LearningCacheTables.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000D1 /* LearningCacheTables.h */; };
 		CE00000000000000000000F2 /* UserPhrasePrior.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000F1 /* UserPhrasePrior.h */; };
+		CE0000000000000000000112 /* UserPhraseArchive.h in Headers */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000111 /* UserPhraseArchive.h */; };
 		CE00000000000000B16A0012 /* LexiconParameters.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0011 /* LexiconParameters.h */; };
 		CE00000000000000B16A0002 /* BigramStore.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0001 /* BigramStore.h */; };
 		CE00000000000000B16A0054 /* ContextStores.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0053 /* ContextStores.h */; };
@@ -319,6 +320,7 @@
 		CE00000000000000000000C3 /* ExportCipher.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000C1 /* ExportCipher.h */; };
 		CE00000000000000000000D3 /* LearningCacheTables.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000D1 /* LearningCacheTables.h */; };
 		CE00000000000000000000F3 /* UserPhrasePrior.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000000000F1 /* UserPhrasePrior.h */; };
+		CE0000000000000000000113 /* UserPhraseArchive.h in Headers */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000111 /* UserPhraseArchive.h */; };
 		CE00000000000000B16A0013 /* LexiconParameters.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0011 /* LexiconParameters.h */; };
 		CE00000000000000B16A0003 /* BigramStore.h in Headers */ = {isa = PBXBuildFile; fileRef = CE00000000000000B16A0001 /* BigramStore.h */; };
 		6AC80D921095CFAC00F0B8F0 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6AC80D901095CFAC00F0B8F0 /* InfoPlist.strings */; };
@@ -906,6 +908,7 @@
 		CE00000000000000000000C1 /* ExportCipher.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ExportCipher.h; sourceTree = "<group>"; };
 		CE00000000000000000000D1 /* LearningCacheTables.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = LearningCacheTables.h; sourceTree = "<group>"; };
 		CE00000000000000000000F1 /* UserPhrasePrior.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = UserPhrasePrior.h; sourceTree = "<group>"; };
+		CE0000000000000000000111 /* UserPhraseArchive.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = UserPhraseArchive.h; sourceTree = "<group>"; };
 		CE00000000000000B16A0011 /* LexiconParameters.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = LexiconParameters.h; sourceTree = "<group>"; };
 		CE00000000000000B16A0041 /* LexiconPackageManifest.cpp */ = {isa = PBXFileReference; fileEncoding = 4; explicitFileType = sourcecode.cpp.objcpp; name = LexiconPackageManifest.cpp; path = "Frameworks/ChiaKeyCore/Source/LexiconPackageManifest.cpp"; sourceTree = "<group>"; };
 		CE00000000000000B16A0042 /* LexiconPackageSignature.cpp */ = {isa = PBXFileReference; fileEncoding = 4; explicitFileType = sourcecode.cpp.objcpp; name = LexiconPackageSignature.cpp; path = "Frameworks/ChiaKeyCore/Source/LexiconPackageSignature.cpp"; sourceTree = "<group>"; };
@@ -1604,6 +1607,7 @@
 				CE00000000000000000000C1 /* ExportCipher.h */,
 				CE00000000000000000000D1 /* LearningCacheTables.h */,
 				CE00000000000000000000F1 /* UserPhrasePrior.h */,
+				CE0000000000000000000111 /* UserPhraseArchive.h */,
 				CE00000000000000B16A0011 /* LexiconParameters.h */,
 				CE00000000000000B16A0021 /* LexiconPairing.h */,
 				CE00000000000000B16A0001 /* BigramStore.h */,
@@ -2615,6 +2619,7 @@
 				CE00000000000000000000C2 /* ExportCipher.h in Headers */,
 				CE00000000000000000000D2 /* LearningCacheTables.h in Headers */,
 				CE00000000000000000000F2 /* UserPhrasePrior.h in Headers */,
+				CE0000000000000000000112 /* UserPhraseArchive.h in Headers */,
 				CE00000000000000B16A0012 /* LexiconParameters.h in Headers */,
 				CE00000000000000B16A0022 /* LexiconPairing.h in Headers */,
 				CE00000000000000B16A0002 /* BigramStore.h in Headers */,
@@ -2825,6 +2830,7 @@
 				CE00000000000000000000C3 /* ExportCipher.h in Headers */,
 				CE00000000000000000000D3 /* LearningCacheTables.h in Headers */,
 				CE00000000000000000000F3 /* UserPhrasePrior.h in Headers */,
+				CE0000000000000000000113 /* UserPhraseArchive.h in Headers */,
 				CE00000000000000B16A0013 /* LexiconParameters.h in Headers */,
 				CE00000000000000B16A0023 /* LexiconPairing.h in Headers */,
 				CE00000000000000B16A0003 /* BigramStore.h in Headers */,
