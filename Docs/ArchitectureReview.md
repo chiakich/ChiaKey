@@ -147,22 +147,15 @@ macOS 可改用核心版本。
 `BPMFUserPhraseHelper.cpp:242` 還借用 `Minotaur` 的十六進位解碼，要先換掉（第 2 項完成後自然消失）。
 移除前請確認沒有使用者仍在用舊的簽章模組。`ACKNOWLEDGEMENTS` 的出處要保留。
 
-### 11. 沒有被建置的程式碼（價值低、風險低）
+### 11. 沒有被建置的程式碼（已處理）
 
-以下的程式碼都不會編進產品。刪除前要先處理註明的引用：
+2026-12-24 已刪除：10 個沒有納入建置的 `ModulePackages` 模組、重複的 `OVLoaderUserPersistence.cpp`、`Frameworks/Graphene`、
+沒有被引用的 Ruby／Perl 腳本、`ExternalLibraries/zlib`，以及只處理 V1 資料庫的 `SenshuBuilder` 與 `PhraseTool`。
 
-- `ModulePackages`：`OVAFHomophoneLookup`、`OVIMAlphanumeric`、`OVIMEsperanto`、`OVIMTibetan`、`OVIMUnicodeHEX`、
-  `OVIMUppercase`、`OVOFAntiZhuyinwen`、`OVOFEscape`、`StaticPack`、`BasicInputMethod`，合計約 3,600 行。
-- `Loaders/CrossPlatform/OVLoaderUserPersistence.cpp`，與同名 `.mm` 逐位元組相同，只有 `.mm` 在 Xcode 裡。
-- `Frameworks/Graphene`、`Senshu/Tools/*.rb`。
-- `Utilities/` 的 `SelectionDiff.rb`、`uuid.rb`、`uniq.pl`、`encodecstr.rb`、`reform-auto-complete.pl`、`count-lines-of-code.sh`、
-  `readlog.rb`。
-- `ExternalLibraries/zlib` 約 39,000 行。沒有建置檔編譯它，macOS 連結的是系統 `libz`。
-  但 `build-release-package.sh:140` 與 `dev-install-local.sh:219` 會複製它的 `README`，直接刪除會讓打包失敗。
-- Xcode 的 `SenshuBuilder`、`PhraseTool`、`ModuleSign`、`TestOpenVanilla`、`UnitTest++` 都不在 `Takao-All` 的相依鏈裡，
-  平常不會被編譯。`UnitTest++` 的 `COPYING` 同樣會被這兩支腳本複製（`build-release-package.sh:138`）。
+刻意保留：
 
-建議分批刪除，每批一個 commit。`OVIMTibetan` 之類的輸入法若想保留，至少要納入建置。
+- `TestOpenVanilla` 與 `UnitTest++`：是 OpenVanilla 的單元測試，只是不在 `Takao-All` 的相依鏈裡。
+- `ModuleSign`：與簽章模組機制一起決定（第 10 項）。
 
 ### 12. 文件互相矛盾（價值中、風險低）
 
