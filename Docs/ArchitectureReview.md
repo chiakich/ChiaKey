@@ -34,7 +34,7 @@ macOS app 只從 `ChiaKeyCore` 編入 `LexiconPackageManifest`、`LexiconPackage
 
 ### 1. 引擎測試不在 CI（價值高、風險低）
 
-- PR 只跑 `core-msvc.yml`，內容是 `ChiaKeyCore` 與 TSF 的 CTest。
+- PR 上的程式檢查只有 `core-msvc.yml`（另有只檢查說明文字的 `pr-notes.yml`），內容是 `ChiaKeyCore` 與 TSF 的 CTest。
 - 下列腳本在 `.github/` 裡完全沒有被引用，只能手動跑：`test-senshu-core.sh`、`test-learning-store.sh`、
   `test-bigram-store.sh`、`test-user-phrase-import.sh`、`test-legacy-import.sh`、`test-phrase-editor-import.sh`、
   `test-temporary-english-session.sh`。
@@ -113,7 +113,8 @@ Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 
 - 核心的 16 個檔案在 `core-build-settings.sh:14`、`ChiaKeyCore/CMakeLists.txt:71`、`test-ios-core-syntax.sh:35` 各列一次。
   `test-ios-core-syntax.sh:23` 的註解自己寫著要手動同步。
-- 另外 7 支測試腳本各自列出 include 路徑與 `Node.cpp`。
+- 另外 4 支腳本（`test-senshu-core.sh`、`test-learning-store.sh`、`test-bigram-store.sh`、`eval-walker-goldset.sh`）
+  各自列出 `Node.cpp`，還有多支測試自行列出 include 路徑。
 - 模組識別字也重複：Xcode、CMake、shell 各一份。`CMakeLists.txt:99` 的註解說明了風險，寫錯仍可編譯，
   但執行時查不到資料。
 
@@ -143,17 +144,18 @@ macOS 可改用核心版本。
 
 ### 11. 沒有被建置的程式碼（價值低、風險低）
 
-以下都不在 Xcode、CMake 或任何腳本裡：
+以下的程式碼都不會編進產品。刪除前要先處理註明的引用：
 
 - `ModulePackages`：`OVAFHomophoneLookup`、`OVIMAlphanumeric`、`OVIMEsperanto`、`OVIMTibetan`、`OVIMUnicodeHEX`、
   `OVIMUppercase`、`OVOFAntiZhuyinwen`、`OVOFEscape`、`StaticPack`、`BasicInputMethod`，合計約 3,600 行。
 - `Loaders/CrossPlatform/OVLoaderUserPersistence.cpp`，與同名 `.mm` 逐位元組相同，只有 `.mm` 在 Xcode 裡。
-- `Frameworks/Graphene`、`Senshu/Headers/MandarinAlias.h`（只有賦值敘述的片段）、`Senshu/Tools/*.rb`。
+- `Frameworks/Graphene`、`Senshu/Headers/MandarinAlias.h`（只有賦值敘述的片段，但列在 Xcode 的 Headers 裡，要一併移除）、`Senshu/Tools/*.rb`。
 - `Utilities/` 的 `SelectionDiff.rb`、`uuid.rb`、`uniq.pl`、`encodecstr.rb`、`reform-auto-complete.pl`、`count-lines-of-code.sh`、
   `readlog.rb`。
-- `ExternalLibraries/zlib` 約 39,000 行。沒有任何建置檔引用這個目錄，macOS 連結的是系統 `libz`。
+- `ExternalLibraries/zlib` 約 39,000 行。沒有建置檔編譯它，macOS 連結的是系統 `libz`。
+  但 `build-release-package.sh:140` 與 `dev-install-local.sh:219` 會複製它的 `README`，直接刪除會讓打包失敗。
 - Xcode 的 `SenshuBuilder`、`PhraseTool`、`ModuleSign`、`TestOpenVanilla`、`UnitTest++` 都不在 `Takao-All` 的相依鏈裡，
-  平常不會被編譯。
+  平常不會被編譯。`UnitTest++` 的 `COPYING` 同樣會被這兩支腳本複製（`build-release-package.sh:138`）。
 
 建議分批刪除，每批一個 commit。`OVIMTibetan` 之類的輸入法若想保留，至少要納入建置。
 
