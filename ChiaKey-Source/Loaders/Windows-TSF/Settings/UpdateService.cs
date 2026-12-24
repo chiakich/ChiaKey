@@ -637,7 +637,7 @@ namespace ChiaKey.Settings
                     // joined parts may just not fit together; only clean copies tell a bad file
                     if ((!part.Resumed && ++wrong == 2) || ++mismatched == Mismatches) throw failure;
                     part.Restart();
-                    stalled = 0; // the other source still gets its turn
+                    attempts = stalled = 0; // the other source still gets its turn
                 }
                 catch (WebException error)
                 {

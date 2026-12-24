@@ -52,7 +52,8 @@ static void SendAll(int fd, const char *bytes, size_t length) {
 
 // /drop hangs up twice, /dead always, /missing is a 404, /wrong serves other bytes.
 // /late is dead five times, then wrong once;
-// /gone loses its first part to a 404, drops again, then is dead four times.
+// /gone loses its first part to a 404, drops again, then is dead four times;
+// /drip hangs up 19 times after a little, then ends wrong once.
 static void *Serve(void *unused) {
   for (;;) {
     int fd = accept(gListener, NULL, NULL);
@@ -84,7 +85,9 @@ static void *Serve(void *unused) {
                   ([name isEqual:@"/late"] && seen < 6) ||
                   ([name isEqual:@"/gone"] && seen > 3 && seen < 8);
       BOOL wrong = [name isEqual:@"/wrong"] ||
-                   ([name isEqual:@"/late"] && seen == 6);
+                   ([name isEqual:@"/late"] && seen == 6) ||
+                   ([name isEqual:@"/drip"] && seen == 20);
+      if ([name isEqual:@"/drip"] && seen < 20) count = 200000;
       if (dead) count = 0;
       if ([name isEqual:@"/gone"] && seen == 1) count = 6000000;
       if ([name isEqual:@"/gone"] && seen == 3) count = 3000000;
@@ -227,6 +230,9 @@ int main(int argc, char **argv) {
     Check([Fetch(@"/late", nil, nil, &error) isEqual:gFile] &&
               [gRequests count] == 7,
           @"a wrong file after a run of drops leaves one more try");
+    Check([Fetch(@"/drip", nil, nil, &error) isEqual:gFile] &&
+              [gRequests count] == 21,
+          @"a wrong file on the last attempt leaves one more try");
     Check([Fetch(@"/gone", nil, nil, &error) isEqual:gFile] &&
               [gRequests count] == 8,
           @"progress after starting over counts again");

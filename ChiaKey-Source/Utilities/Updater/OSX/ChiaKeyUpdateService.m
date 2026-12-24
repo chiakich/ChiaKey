@@ -1159,7 +1159,7 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
     // One source may hold a bad copy; give the other a chance.
     [fileManager removeItemAtURL:destinationURL error:nil];
     [_resumeData removeObjectForKey:_downloadURL];
-    _stalledAttempts = 0;
+    _downloadAttempts = _stalledAttempts = 0;
     [self _retryDownloadAfterError:error];
     return;
   }

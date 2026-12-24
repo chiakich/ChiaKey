@@ -690,6 +690,19 @@ namespace ChiaKey.Settings
             service.FetchPart = delegate(string url, PartialDownload part)
             {
                 asked.Add(url);
+                if (asked.Count < UpdateService.DownloadAttempts) { part.Data.WriteByte(0); throw new IOException("fixture drop"); }
+                byte[] served = url == cdn ? wrong : file;
+                part.Restart();
+                part.Data.Write(served, 0, served.Length);
+            };
+            Check(UpdateService.Hash(File.ReadAllBytes(service.DownloadApp(offer))) == offer.Sha256 &&
+                asked.Count == UpdateService.DownloadAttempts + 1 && asked[asked.Count - 1] == github,
+                "a wrong file on the last attempt still leaves the mirror its turn");
+
+            asked.Clear();
+            service.FetchPart = delegate(string url, PartialDownload part)
+            {
+                asked.Add(url);
                 part.Resumed = true;
                 part.Data.Write(wrong, 0, wrong.Length);
             };
