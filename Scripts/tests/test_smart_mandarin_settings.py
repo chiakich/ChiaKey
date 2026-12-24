@@ -10,7 +10,7 @@ HEADER = SOURCE / "ModulePackages/OVIMMandarin/OVIMSmartMandarinSettings.h"
 WINDOWS = SOURCE / "Loaders/Windows-TSF/Settings/SettingsForm.cs"
 MAC = SOURCE / "PreferenceApplications/OSX/TakaoSmartPhonetic.m"
 
-# The macOS app shows and saves the keys the panel would use anyway.
+# Saved explicitly, so it also replaces the module's own keys for Hsu and ETen26.
 MAC_DEFAULTS_THAT_DIFFER = {"CandidateSelectionKeys": "12345678"}
 
 # SettingsForm.cs goes through helpers shared with the other input methods.

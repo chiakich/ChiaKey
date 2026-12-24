@@ -135,7 +135,8 @@ C++ 的三處可共用一份鍵名與預設值。C# 與 Objective-C 用測試比
 `Scripts/tests/test_smart_mandarin_settings.py` 比對 C# 與 Objective-C，已登記在 `ChiaKeyCore` 的 CTest，PR 會執行。
 鍵名各處一致，預設值有兩處不同，維持原狀：
 
-- macOS 偏好設定的 `CandidateSelectionKeys` 預設為 `12345678`，其他地方是空字串（使用面板自己的選字鍵）。
+- macOS 偏好設定的 `CandidateSelectionKeys` 預設為 `12345678`，其他地方是空字串，由 module 依鍵盤配置決定
+  （許氏為 `asdfzxcv`，倚天 26 鍵為 `asdfjkl;`）。因此開過偏好設定後，這兩種配置的選字鍵會變成數字。
 - Windows 上 module 建構子的 `ShowCandidateListWithSpace`、`ClearComposingTextWithEsc` 初始值與其他地方相反。
   `ChiaKeyCore` 在載入 module 前就會寫入這兩個鍵，所以不影響使用者。
 
@@ -149,7 +150,10 @@ macOS 可改用核心版本。
 
 | 情況 | macOS | `ChiaKeyCore`（Windows） |
 | --- | --- | --- |
-| 沒有名稱或沒有內容的分類、不是 dictionary 的項目 | 保留 | 略過 |
+| 沒有內容的分類、空的按鈕或訊息 | 保留 | 略過 |
+| 沒有 `Name` 或不是 dictionary 的分類 | 合併時保留，符號視窗載入時會丟出例外 | 略過 |
+| 訊息裡的 `\n` 兩個字元 | 不轉換 | 轉成換行 |
+| `IsSymbolButtonList` 為 `1` | 不算 | 視為 true |
 | `UserCannedMessages.txt` 用 CRLF 換行 | 每行留著 `\r` | 去掉 `\r` |
 | 只有 `Name`、沒有 `Text` 的訊息 | 送出 `Name` | 略過 |
 | 同時有 `Messages` 與 `IsSymbolButtonList` 的分類 | 顯示訊息清單 | 顯示符號按鈕 |

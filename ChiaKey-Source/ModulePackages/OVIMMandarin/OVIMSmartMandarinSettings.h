@@ -17,7 +17,7 @@ namespace SmartMandarinSettings {
 constexpr char kKeyboardLayoutKey[] = "KeyboardLayout";
 constexpr char kKeyboardLayoutDefault[] = "Standard";
 
-// empty leaves the panel's own keys
+// empty lets the keyboard layout decide
 constexpr char kCandidateSelectionKeysKey[] = "CandidateSelectionKeys";
 constexpr char kCandidateSelectionKeysDefault[] = "";
 
