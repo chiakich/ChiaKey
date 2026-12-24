@@ -54,6 +54,9 @@ Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 
 ### 2. MJSR 匯入匯出有三份實作，行為已不同（價值高、風險中）
 
+**2026-12-24 已處理**（[chiakich/ChiaKey#188](https://github.com/chiakich/ChiaKey/pull/188)）：三處都改用 `Senshu/Headers/UserPhraseArchive.h`，
+`Scripts/test-user-phrase-parity.sh` 對照三條路徑。下面是當時的狀況。
+
 | 位置 | 使用者 |
 | --- | --- |
 | `Senshu/Source/BPMFUserPhraseHelper.cpp:130` | macOS CLI 與 loader |
@@ -79,6 +82,9 @@ Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 
 ### 3. 詞庫套件的「開啟並驗證」寫了六次（價值高、風險低）
 
+**2026-12-24 已處理**（[chiakich/ChiaKey#187](https://github.com/chiakich/ChiaKey/pull/187)）：六處都改用 `ChiaKeyCore/LexiconDatabase.h` 的
+`OpenLexiconDatabase()`。下面是當時的狀況。
+
 每一處都是同一串：開連線、`ValidateChiaKeyPackageDatabase`、`CheckPairedBigramStore`，有的再加 `ProtectLexiconFromWrites`。
 
 - `OpenVanillaLoader.mm:38`（已安裝套件）、`:69`（內附套件）
@@ -89,6 +95,9 @@ Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 回傳連線、套件鎖與失敗原因，六處都改用它。
 
 ### 4. 全形轉換的結果在兩個平台不同（價值中、風險低，需要產品決定）
+
+**2026-12-24 已處理**：依使用者決定統一成標準全形（原本 Windows 的結果），兩邊共用
+`OVOFFullWidthCharacter/FullWidthText.h`。下面是當時的狀況。
 
 - macOS 用查表（`OVOFFullWidthCharacter.cpp:36`）：`"` → `”`、`'` → `’`、`[` → `〔`、`]` → `〕`、`` ` `` → `‘`。
 - Windows 用固定位移（`OutputFilter.cpp:71`）：同樣的字元得到 `＂`、`＇`、`［`、`］`、`｀`。
@@ -115,6 +124,9 @@ Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 移出 inline 可能影響速度，要用 `Scripts/bench-keystrokes.sh` 前後量測。
 
 ### 7. source 清單手動維護（價值中、風險低）
+
+**2026-12-24 已處理一部分**（[chiakich/ChiaKey#186](https://github.com/chiakich/ChiaKey/pull/186)）：`test-ios-core-syntax.sh` 改讀 `core-build-settings.sh`，
+其餘清單仍是手動維護。下面是當時的狀況。
 
 - 核心的 16 個檔案在 `core-build-settings.sh:14`、`ChiaKeyCore/CMakeLists.txt:71`、`test-ios-core-syntax.sh:35` 各列一次。
   `test-ios-core-syntax.sh:23` 的註解自己寫著要手動同步。
@@ -170,22 +182,15 @@ macOS 可改用核心版本。
 `BPMFUserPhraseHelper.cpp:242` 還借用 `Minotaur` 的十六進位解碼，要先換掉（第 2 項完成後自然消失）。
 移除前請確認沒有使用者仍在用舊的簽章模組。`ACKNOWLEDGEMENTS` 的出處要保留。
 
-### 11. 沒有被建置的程式碼（價值低、風險低）
+### 11. 沒有被建置的程式碼（已處理）
 
-以下的程式碼都不會編進產品。刪除前要先處理註明的引用：
+2026-12-24 已刪除：10 個沒有納入建置的 `ModulePackages` 模組、重複的 `OVLoaderUserPersistence.cpp`、`Frameworks/Graphene`、
+沒有被引用的 Ruby／Perl 腳本、`ExternalLibraries/zlib`，以及只處理 V1 資料庫的 `SenshuBuilder` 與 `PhraseTool`。
 
-- `ModulePackages`：`OVAFHomophoneLookup`、`OVIMAlphanumeric`、`OVIMEsperanto`、`OVIMTibetan`、`OVIMUnicodeHEX`、
-  `OVIMUppercase`、`OVOFAntiZhuyinwen`、`OVOFEscape`、`StaticPack`、`BasicInputMethod`，合計約 3,600 行。
-- `Loaders/CrossPlatform/OVLoaderUserPersistence.cpp`，與同名 `.mm` 逐位元組相同，只有 `.mm` 在 Xcode 裡。
-- `Frameworks/Graphene`、`Senshu/Tools/*.rb`。
-- `Utilities/` 的 `SelectionDiff.rb`、`uuid.rb`、`uniq.pl`、`encodecstr.rb`、`reform-auto-complete.pl`、`count-lines-of-code.sh`、
-  `readlog.rb`。
-- `ExternalLibraries/zlib` 約 39,000 行。沒有建置檔編譯它，macOS 連結的是系統 `libz`。
-  但 `build-release-package.sh:140` 與 `dev-install-local.sh:219` 會複製它的 `README`，直接刪除會讓打包失敗。
-- Xcode 的 `SenshuBuilder`、`PhraseTool`、`ModuleSign`、`TestOpenVanilla`、`UnitTest++` 都不在 `Takao-All` 的相依鏈裡，
-  平常不會被編譯。`UnitTest++` 的 `COPYING` 同樣會被這兩支腳本複製（`build-release-package.sh:138`）。
+刻意保留：
 
-建議分批刪除，每批一個 commit。`OVIMTibetan` 之類的輸入法若想保留，至少要納入建置。
+- `TestOpenVanilla` 與 `UnitTest++`：是 OpenVanilla 的單元測試，只是不在 `Takao-All` 的相依鏈裡。
+- `ModuleSign`：與簽章模組機制一起決定（第 10 項）。
 
 ### 12. 文件互相矛盾（價值中、風險低）
 
