@@ -45,6 +45,11 @@ macOS app 只從 `ChiaKeyCore` 編入 `LexiconPackageManifest`、`LexiconPackage
 
 建議把 C++ 引擎測試登記到 `ChiaKeyCore/CMakeLists.txt` 的 CTest，讓現有的 Ubuntu job 執行。
 能否直接在 Linux 編過還沒試，`-DOV_USE_SQLITE` 與系統 SQLite 的差異要先確認。
+
+**2026-12-24 已處理 C++ 的部分**：測試登記在 `ChiaKeyCore/CMakeLists.txt`，單獨建置時才啟用（`CHIAKEY_ENGINE_TESTS`）。
+Linux 用系統 SQLite 跑 17 個，Windows 用內附的 3.6.11 跑 16 個。`TestTypingRepair`、`TestSentenceLog` 測的是
+只在 macOS 編譯的輸入記錄，仍只能在 macOS 跑；`TestUserPhraseImport` 需要 `unistd.h` 與較新的 SQLite，不在 Windows 跑。
+
 Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 
 ### 2. MJSR 匯入匯出有三份實作，行為已不同（價值高、風險中）

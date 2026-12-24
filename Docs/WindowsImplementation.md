@@ -206,7 +206,7 @@ Windows Server 的原生 x64／Win32 CTest 可驗證引擎與更新／詞彙編�
 
 ## 尚未解決
 
-- `Scripts/test-learning-store.sh` 裡的學習並發測試只在 macOS 跑，沒有進 Windows CI。
+- 引擎測試（含學習並發測試）登記在 `ChiaKeyCore/CMakeLists.txt` 的 CTest，由 `core-msvc.yml` 的核心 job 執行；TSF 專案不重複登記。
 - 加詞寫入失敗時會顯示「該詞已經存在於資料庫中」。不再謊稱成功，但把寫入失敗
   說成已存在仍不對，需要讓 `addUserUnigram` 的回傳值多一種狀態。
 
