@@ -131,6 +131,14 @@ Objective-C++ 的測試仍需要 macOS，可併入 `compatibility-checks`。
 `ChiaKeyEngine.cpp:835`、`SettingsForm.cs`、`TakaoSmartPhonetic.m`。新增一項設定要改五處，預設值也各寫一次。
 C++ 的三處可共用一份鍵名與預設值。C# 與 Objective-C 用測試比對即可，不必產生程式碼。
 
+**2026-12-24 已處理**：鍵名與預設值放在 `OVIMSmartMandarinSettings.h`，module、`ChiaKeyCore`（含 C API）與 TSF 共用。
+`Scripts/tests/test_smart_mandarin_settings.py` 比對 C# 與 Objective-C，已登記在 `ChiaKeyCore` 的 CTest，PR 會執行。
+鍵名各處一致，預設值有兩處不同，維持原狀：
+
+- macOS 偏好設定的 `CandidateSelectionKeys` 預設為 `12345678`，其他地方是空字串（使用面板自己的選字鍵）。
+- Windows 上 module 建構子的 `ShowCandidateListWithSpace`、`ClearComposingTextWithEsc` 初始值與其他地方相反。
+  `ChiaKeyCore` 在載入 module 前就會寫入這兩個鍵，所以不影響使用者。
+
 ### 9. 符號表合併邏輯重複（價值低、風險低）
 
 `ChiaKeyCore.cpp:238` 的註解寫明它與 macOS 的 `mergeCannedMessagesData`（`OpenVanillaLoader.mm:1038`）是同一套合併規則。

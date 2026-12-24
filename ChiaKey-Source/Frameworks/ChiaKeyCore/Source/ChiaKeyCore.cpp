@@ -20,6 +20,7 @@
 #endif
 #include "OVIMMandarinPackage.h"
 #include "OVIMSmartMandarin.h"
+#include "OVIMSmartMandarinSettings.h"
 #include "MappedFile.h"
 
 #if defined(WIN32)
@@ -125,24 +126,25 @@ OVKey MakeKey(const KeyEvent& event) {
 }
 
 void ApplyConfig(const EngineConfig& source, OVKeyValueMap* target) {
-  target->setKeyStringValue("KeyboardLayout", source.keyboardLayout);
-  target->setKeyStringValue("CandidateSelectionKeys",
+  namespace Settings = OpenVanilla::SmartMandarinSettings;
+  target->setKeyStringValue(Settings::kKeyboardLayoutKey, source.keyboardLayout);
+  target->setKeyStringValue(Settings::kCandidateSelectionKeysKey,
                             source.candidateSelectionKeys);
-  target->setKeyBoolValue("CandidateCursorAtEndOfTargetBlock",
+  target->setKeyBoolValue(Settings::kCandidateCursorAtEndOfTargetBlockKey,
                           source.candidateCursorAtEndOfTargetBlock);
-  target->setKeyBoolValue("ShowCandidateListWithSpace",
+  target->setKeyBoolValue(Settings::kShowCandidateListWithSpaceKey,
                           source.showCandidateListWithSpace);
-  target->setKeyBoolValue("ClearComposingTextWithEsc",
+  target->setKeyBoolValue(Settings::kClearComposingTextWithEscKey,
                           source.clearComposingTextWithEsc);
-  target->setKeyBoolValue("ShiftKeyAlwaysCommitUppercaseCharacters",
+  target->setKeyBoolValue(Settings::kShiftKeyAlwaysCommitUppercaseCharactersKey,
                           source.shiftKeyAlwaysCommitUppercaseCharacters);
-  target->setKeyBoolValue("BacktickPunctuationPrefix",
+  target->setKeyBoolValue(Settings::kBacktickPunctuationPrefixKey,
                           source.backtickPunctuationPrefix);
-  target->setKeyBoolValue("ToneKeyReplacesPreviousTone",
+  target->setKeyBoolValue(Settings::kToneKeyReplacesPreviousToneKey,
                           source.toneKeyReplacesPreviousTone);
-  target->setKeyStringValue("PunctuationWidth", source.punctuationWidth);
-  target->setKeyBoolValue("LearningPaused", source.learningPaused);
-  target->setKeyIntValue("ComposingTextBufferSize",
+  target->setKeyStringValue(Settings::kPunctuationWidthKey, source.punctuationWidth);
+  target->setKeyBoolValue(Settings::kLearningPausedKey, source.learningPaused);
+  target->setKeyIntValue(Settings::kComposingTextBufferSizeKey,
                          static_cast<int>(source.composingTextBufferSize));
 }
 

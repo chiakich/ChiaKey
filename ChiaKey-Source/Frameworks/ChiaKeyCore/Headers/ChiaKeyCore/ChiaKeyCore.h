@@ -15,6 +15,8 @@
 #include <utility>
 #include <vector>
 
+#include "OVIMSmartMandarinSettings.h"
+
 namespace ChiaKey {
 
 struct KeyModifiers {
@@ -57,25 +59,36 @@ using EnginePaths = RuntimePaths;
 // Applied runtime-wide, not per Engine.
 struct EngineConfig {
   std::string locale = "zh_TW";
-  std::string keyboardLayout = "Standard";
-  std::string candidateSelectionKeys;
-  bool candidateCursorAtEndOfTargetBlock = false;
-  bool showCandidateListWithSpace = true;
+  std::string keyboardLayout =
+      OpenVanilla::SmartMandarinSettings::kKeyboardLayoutDefault;
+  std::string candidateSelectionKeys =
+      OpenVanilla::SmartMandarinSettings::kCandidateSelectionKeysDefault;
+  bool candidateCursorAtEndOfTargetBlock =
+      OpenVanilla::SmartMandarinSettings::kCandidateCursorAtEndOfTargetBlockDefault;
+  bool showCandidateListWithSpace =
+      OpenVanilla::SmartMandarinSettings::kShowCandidateListWithSpaceDefault;
   // Right arrow expands a vertical candidate list into columns of pages
   bool expandableCandidatePanel = true;
   // the candidate list runs in a row instead of a column
   bool horizontalCandidatePanel = false;
-  bool clearComposingTextWithEsc = false;
-  bool shiftKeyAlwaysCommitUppercaseCharacters = false;
+  bool clearComposingTextWithEsc =
+      OpenVanilla::SmartMandarinSettings::kClearComposingTextWithEscDefault;
+  bool shiftKeyAlwaysCommitUppercaseCharacters =
+      OpenVanilla::SmartMandarinSettings::kShiftKeyAlwaysCommitUppercaseCharactersDefault;
   // ` then a punctuation key types its full-width form, as in MS New Phonetic
-  bool backtickPunctuationPrefix = false;
+  bool backtickPunctuationPrefix =
+      OpenVanilla::SmartMandarinSettings::kBacktickPunctuationPrefixDefault;
   // a tone key with nothing typed re-tones the syllable before the cursor
-  bool toneKeyReplacesPreviousTone = true;
+  bool toneKeyReplacesPreviousTone =
+      OpenVanilla::SmartMandarinSettings::kToneKeyReplacesPreviousToneDefault;
   // Lexicon, FullWidth, HalfWidth or Remembered
-  std::string punctuationWidth = "Lexicon";
+  std::string punctuationWidth =
+      OpenVanilla::SmartMandarinSettings::kPunctuationWidthDefault;
   // picks stop teaching Smart Mandarin; what it already learned still applies
-  bool learningPaused = false;
-  std::size_t composingTextBufferSize = 20;
+  bool learningPaused =
+      OpenVanilla::SmartMandarinSettings::kLearningPausedDefault;
+  std::size_t composingTextBufferSize =
+      OpenVanilla::SmartMandarinSettings::kComposingTextBufferSizeDefault;
 };
 
 struct TextRange {

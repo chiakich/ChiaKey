@@ -13,6 +13,7 @@
 
 #include "Diagnostics.h"
 #include "ChiaKeyCore/LexiconPackage.h"
+#include "OVIMSmartMandarinSettings.h"
 #include "OpenVanilla.h"
 #include "PlainVanilla.h"
 #include "Mandarin.h"
@@ -833,6 +834,7 @@ EngineResult MakeResult(const ChiaKey::EngineState& state, bool showNotification
 }
 
 ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath, bool* readable) {
+    namespace Settings = OpenVanilla::SmartMandarinSettings;
     ChiaKey::EngineConfig config;
     if (readable) *readable = true;
     const auto frontend = ReadFrontendSettings(preferencesPath);
@@ -849,26 +851,26 @@ ChiaKey::EngineConfig ReadEngineConfig(const std::string& preferencesPath, bool*
         return config;
     }
     OVKeyValueMap map = plist.rootDictionary()->keyValueMap();
-    config.keyboardLayout = StringValue(map, "KeyboardLayout", config.keyboardLayout);
+    config.keyboardLayout = StringValue(map, Settings::kKeyboardLayoutKey, config.keyboardLayout);
     config.candidateSelectionKeys =
-        StringValue(map, "CandidateSelectionKeys", config.candidateSelectionKeys);
+        StringValue(map, Settings::kCandidateSelectionKeysKey, config.candidateSelectionKeys);
     config.candidateCursorAtEndOfTargetBlock = BoolValue(
-        map, "CandidateCursorAtEndOfTargetBlock", config.candidateCursorAtEndOfTargetBlock);
+        map, Settings::kCandidateCursorAtEndOfTargetBlockKey, config.candidateCursorAtEndOfTargetBlock);
     config.showCandidateListWithSpace =
-        BoolValue(map, "ShowCandidateListWithSpace", config.showCandidateListWithSpace);
+        BoolValue(map, Settings::kShowCandidateListWithSpaceKey, config.showCandidateListWithSpace);
     config.clearComposingTextWithEsc =
-        BoolValue(map, "ClearComposingTextWithEsc", config.clearComposingTextWithEsc);
+        BoolValue(map, Settings::kClearComposingTextWithEscKey, config.clearComposingTextWithEsc);
     config.shiftKeyAlwaysCommitUppercaseCharacters =
-        BoolValue(map, "ShiftKeyAlwaysCommitUppercaseCharacters",
+        BoolValue(map, Settings::kShiftKeyAlwaysCommitUppercaseCharactersKey,
                   config.shiftKeyAlwaysCommitUppercaseCharacters);
     config.backtickPunctuationPrefix =
-        BoolValue(map, "BacktickPunctuationPrefix", config.backtickPunctuationPrefix);
+        BoolValue(map, Settings::kBacktickPunctuationPrefixKey, config.backtickPunctuationPrefix);
     config.toneKeyReplacesPreviousTone =
-        BoolValue(map, "ToneKeyReplacesPreviousTone", config.toneKeyReplacesPreviousTone);
-    config.punctuationWidth = StringValue(map, "PunctuationWidth", "Lexicon");
-    config.learningPaused = BoolValue(map, "LearningPaused", false);
-    if (map.hasKey("ComposingTextBufferSize")) {
-        const int size = map.intValueForKey("ComposingTextBufferSize");
+        BoolValue(map, Settings::kToneKeyReplacesPreviousToneKey, config.toneKeyReplacesPreviousTone);
+    config.punctuationWidth = StringValue(map, Settings::kPunctuationWidthKey, config.punctuationWidth);
+    config.learningPaused = BoolValue(map, Settings::kLearningPausedKey, config.learningPaused);
+    if (map.hasKey(Settings::kComposingTextBufferSizeKey)) {
+        const int size = map.intValueForKey(Settings::kComposingTextBufferSizeKey);
         if (size > 0) config.composingTextBufferSize = static_cast<size_t>(size);
     }
     return config;
