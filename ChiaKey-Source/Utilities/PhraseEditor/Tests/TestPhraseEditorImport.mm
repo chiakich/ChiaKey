@@ -306,7 +306,7 @@ static void TestRejectsOversizedFile(void) {
   NSMutableString *big = [NSMutableString
       stringWithFormat:@"MJSR version 1.0.0\n%@", kPhraseLines];
   while ([big lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <=
-         PE_MAX_IMPORT_FILE_SIZE) {
+         SENSHU_MAX_IMPORT_FILE_SIZE) {
     [big appendString:@"# padding padding padding padding padding\n"];
   }
   NSString *path = WriteFile(@"oversized.txt", big);
@@ -341,7 +341,7 @@ static void TestOversizedLearningBlobIsIgnored(void) {
       [[[NSFileManager defaultManager] attributesOfItemAtPath:path
                                                        error:NULL] fileSize] /
       2;
-  CHECK(blobSize > PE_MAX_LEARNING_BLOB_SIZE);
+  CHECK(blobSize > SENSHU_MAX_LEARNING_BLOB_SIZE);
 
   ResetStoreDirectory();
   PEUserPhraseStore *store = [[PEUserPhraseStore alloc] init];

@@ -14,11 +14,11 @@ static void TestImports() {
          "ok / 測試|2|-3.0|0.5 / kept");
   Expect("hash-phrase", header + "#試\tㄅ,ㄕˋ\t-3.0\t0.0\n",
          "ok / #試|2|-3.0|0.0 / kept",
-         "ok /  / kept",
+         "ok / #試|2|-3.0|0.0 / kept",
          "ok /  / kept");
   Expect("hash-alone", header + "#\tㄅ\t-3.0\t0.0\n",
          "ok / #|1|-3.0|0.0 / kept",
-         "ok /  / kept",
+         "ok / #|1|-3.0|0.0 / kept",
          "ok /  / kept");
   Expect("disabled-line", header + "#" + one,
          "ok /  / kept");
@@ -40,33 +40,27 @@ static void TestImports() {
          "ok /  / kept");
   Expect("space-in-phrase", header + "測 試\tㄘㄜˋ,ㄅ,ㄕˋ\t-3.0\t0.0\n",
          "ok / 測 試|3|-3.0|0.0 / kept",
-         "ok /  / kept",
+         "ok / 測 試|3|-3.0|0.0 / kept",
          "ok /  / kept");
   Expect("wide-space-in-phrase", header + "測　試\tㄘㄜˋ,ㄅ,ㄕˋ\t-3.0\t0.0\n",
-         "ok / 測　試|3|-3.0|0.0 / kept",
-         "ok /  / kept",
          "ok / 測　試|3|-3.0|0.0 / kept");
   Expect("variation-selector", header + "測\U000E0100試\tㄘㄜˋ,ㄕˋ\t-3.0\t0.0\n",
          "ok / 測󠄀試|2|-3.0|0.0 / kept",
          "ok / 測󠄀試|2|-3.0|0.0 / kept",
          "ok /  / kept");
   Expect("variation-selector-read", header + "測\U000E0100試\tㄘㄜˋ,ㄅ,ㄕˋ\t-3.0\t0.0\n",
-         "ok / 測󠄀試|3|-3.0|0.0 / kept",
-         "ok /  / kept",
          "ok / 測󠄀試|3|-3.0|0.0 / kept");
   Expect("bom", "\xEF\xBB\xBF" + header + one,
          "ok / 測試|2|-3.0|0.5 / kept");
   Expect("lowercase-header", "mjsr version 1.0.0\n" + one,
          "ok / 測試|2|-3.0|0.5 / kept",
-         "false /  / kept",
+         "ok / 測試|2|-3.0|0.5 / kept",
          "false /  / kept");
   Expect("no-header", "nothing\n" + one,
          "false /  / kept");
   Expect("empty", "",
          "false /  / kept");
   Expect("invalid-utf8-line", header + "\xB4\xFA\xB8\xD5\tㄘㄜˋ,ㄕˋ\t-3.0\t0.0\n" + one,
-         "ok / 測試|2|-3.0|0.5 / kept",
-         "false /  / kept",
          "ok / 測試|2|-3.0|0.5 / kept");
   Expect("invalid-utf8-only", header + "\xB4\xFA\xB8\xD5\t\xB4\xFA\n",
          "false /  / kept",
@@ -88,7 +82,7 @@ static void TestImports() {
          "ok / 測試|2|-3.0|0.5 / imported");
   Expect("block-truncated", header + one + Block(kBigramBlock).substr(0, 9000),
          "false / 測試|2|-3.0|0.5 / kept",
-         "ok / 測試|2|-3.0|0.5 / NULL",
+         "ok, learning lost / 測試|2|-3.0|0.5 / kept",
          "ok / 測試|2|-3.0|0.5 / NULL");
   const string block = Block(kBigramBlock);
   Expect("block-missing-line", header + one + block.substr(0, 71) + block.substr(132),
@@ -140,13 +134,13 @@ static const char* const kExpectedExport[] = {
     "# What follows is the \"Automatic Learning\" database, do not remove this\n"};
 static const char* const kExpectedCrossImport[] = {
     "測試;側室;#測試;測 試;測　試;測󠄀試",
-    "測試;側室;測󠄀試",
+    "測試;側室;#測試;測 試;測　試;測󠄀試",
     "測試;側室;測　試"};
 // [exporter][importer]
 static const char* const kExpectedDamagedRow[][3] = {
     {"ok / 測試", "ok / 測試", "ok / 測試"},
     {"ok / 測試", "ok / 測試", "ok / 測試"},
-    {"ok / 測試", "false / ", "ok / 測試"}};
-static const char* const kExpectedLocked[] = {"false / ", "ok / ", "false / "};
+    {"ok / 測試", "ok / 測試", "ok / 測試"}};
+static const char* const kExpectedLocked[] = {"false / ", "false / ", "false / "};
 // Whether the same connection can import again afterwards.
 static const bool kUsableAfterLock[] = {true, true, true};

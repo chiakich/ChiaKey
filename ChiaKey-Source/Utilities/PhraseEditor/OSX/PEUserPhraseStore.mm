@@ -12,10 +12,7 @@
 #import "PEUserPhraseStore.h"
 
 #import <AppKit/AppKit.h>
-#include <fcntl.h>
 #include <sqlite3.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <string>
 #include <vector>
@@ -23,10 +20,9 @@
 #import "ChiaKeyServiceCoordination.h"
 #import "ChiaKeyUserPhraseCoordination.h"
 #include "ChiaKeyCore/EditorLexicon.h"
-#include "ExportCipher.h"
-#include "LearningCacheTables.h"
-#include "UserPhrasePrior.h"
 #include "Mandarin.h"
+#include "UserPhraseArchive.h"
+#include "UserPhrasePrior.h"
 
 using Formosa::Mandarin::BPMF;
 
@@ -36,16 +32,6 @@ static NSString *const kChiaKeyLoaderName = @"ChiaKey";
 static NSString *const kChiaKeyIMEBundleIdentifier =
     @"com.chiakey.inputmethod.ChiaKey";
 static const NSTimeInterval kChangeNotificationThrottle = 0.5;
-// Generous on purpose: a phrase line is 45-90 bytes, so a million of them
-// already comes to 60 MB. Overridable for the tests.
-#ifndef PE_MAX_IMPORT_FILE_SIZE
-#define PE_MAX_IMPORT_FILE_SIZE (256ULL * 1024 * 1024)
-#endif
-#ifndef PE_MAX_LEARNING_BLOB_SIZE
-#define PE_MAX_LEARNING_BLOB_SIZE (96UL * 1024 * 1024)
-#endif
-static const unsigned long long kPEMaxImportFileSize = PE_MAX_IMPORT_FILE_SIZE;
-static const NSUInteger kPEMaxLearningBlobSize = PE_MAX_LEARNING_BLOB_SIZE;
 // Keep the editing lock visibly fresh, well within the staleness timeout.
 static const NSTimeInterval kEditingLockRefreshInterval = 60.0;
 
@@ -78,6 +64,9 @@ static std::string PEQstringFromComposed(const std::string &composed) {
   }
   return result;
 }
+
+static const Senshu::UserPhraseArchive::ReadingCodec kPEReadingCodec = {
+    PEQstringFromComposed, PEComposedFromQstring};
 
 static NSString *PENSString(const std::string &s) {
   NSString *result = [NSString stringWithUTF8String:s.c_str()];
@@ -125,11 +114,6 @@ static std::string PEEscapeForLike(const std::string &s) {
 - (BOOL)_importFromFile:(NSString *)path
                  legacy:(BOOL)legacy
    learningDataRestored:(BOOL *)learningDataRestored;
-- (NSSet *)_keysOfTable:(NSString *)table;
-- (NSSet *)_keysOf:(NSString *)exportTable missingFrom:(NSString *)table;
-- (BOOL)_table:(const char *)table existsInSchema:(const char *)schema;
-- (BOOL)_restoreLearningCachesFromDatabase:(NSString *)path
-                                    legacy:(BOOL)legacy;
 - (NSUInteger)_dropLearningEntriesUnknownToLexicon:(NSDictionary *)scope;
 @end
 
@@ -749,50 +733,7 @@ static std::string PEOrderClause(PEPhraseSortKey sortKey, BOOL ascending) {
   return [parts componentsJoinedByString:@","];
 }
 
-#pragma mark Import / export (MJSR 1.0.0, matching BPMFUserPhraseHelper)
-
-static NSString *PEHexEncodeFile(NSString *path) {
-  NSData *data = [NSData dataWithContentsOfFile:path];
-  if (![data length]) return nil;
-
-  const unsigned char *bytes = (const unsigned char *)[data bytes];
-  NSUInteger length = [data length];
-  NSMutableString *out =
-      [NSMutableString stringWithCapacity:length * 2 + length / 15];
-  for (NSUInteger i = 0; i < length; i++) {
-    // Same layout as the IME's export: 30 bytes per line.
-    if (!(i % 30)) [out appendString:@"\n"];
-    [out appendFormat:@"%02x", bytes[i]];
-  }
-  return out;
-}
-
-static NSData *PEHexDecode(NSString *hex) {
-  NSMutableData *data = [NSMutableData dataWithCapacity:[hex length] / 2];
-  unsigned int byte = 0;
-  int nibbles = 0;
-  for (NSUInteger i = 0; i < [hex length]; i++) {
-    unichar c = [hex characterAtIndex:i];
-    unsigned int v;
-    if (c >= '0' && c <= '9') {
-      v = c - '0';
-    } else if (c >= 'a' && c <= 'f') {
-      v = c - 'a' + 10;
-    } else if (c >= 'A' && c <= 'F') {
-      v = c - 'A' + 10;
-    } else {
-      continue;  // whitespace / line breaks
-    }
-    byte = (byte << 4) | v;
-    if (++nibbles == 2) {
-      unsigned char b = (unsigned char)byte;
-      [data appendBytes:&b length:1];
-      byte = 0;
-      nibbles = 0;
-    }
-  }
-  return data;
-}
+#pragma mark Import / export (MJSR 1.0.0, through UserPhraseArchive)
 
 - (NSString *)_tempDatabasePath {
   NSString *name = [NSString
@@ -804,97 +745,16 @@ static NSData *PEHexDecode(NSString *hex) {
 - (BOOL)exportUserPhraseDBToFile:(NSString *)path {
   if (!_userDB) return NO;
 
-  NSMutableString *out =
-      [NSMutableString stringWithString:@"MJSR version 1.0.0\n"];
-
-  sqlite3_stmt *st = NULL;
-  if (sqlite3_prepare_v2(_userDB,
-                         "SELECT qstring, current, probability, backoff "
-                         "FROM user_unigrams",
-                         -1, &st, NULL) != SQLITE_OK) {
+  std::string contents;
+  if (!Senshu::UserPhraseArchive::Export(
+          _userDB, kPEReadingCodec, PEStdString([self _tempDatabasePath]),
+          &contents))
     return NO;
-  }
-  while (sqlite3_step(st) == SQLITE_ROW) {
-    const char *q = (const char *)sqlite3_column_text(st, 0);
-    const char *cur = (const char *)sqlite3_column_text(st, 1);
-    const char *prob = (const char *)sqlite3_column_text(st, 2);
-    const char *backoff = (const char *)sqlite3_column_text(st, 3);
-    if (!cur) continue;
-
-    std::string qstring(q ? q : "");
-    // Same exclusions as BPMFUserPhraseHelper::Export.
-    if (qstring.find("punctuation") != std::string::npos ||
-        qstring.find("passthru") != std::string::npos)
-      continue;
-
-    // %s mangles non-ASCII in NSString formatting; go through NSString.
-    [out appendFormat:@"%@\t%@\t%s\t%s\n", PENSString(cur),
-                      PENSString(PEComposedFromQstring(qstring)),
-                      prob ? prob : "-1.0", backoff ? backoff : "0.0"];
-  }
-  sqlite3_finalize(st);
-
-  // Learning data (bigram + candidate-override caches) as a hex-encoded side
-  // database. The two original tables stay byte-compatible with older ChiaKey
-  // exports; user_learning_stats rides along beside them, and older builds
-  // simply never look at it because their import names its columns explicitly.
-  NSString *tempPath = [self _tempDatabasePath];
-  char *sql = sqlite3_mprintf(
-      // No KEY: see BPMFUserPhraseHelper::Export.
-      "ATTACH DATABASE %Q AS export;"
-      "CREATE TABLE export.user_bigram_cache "
-      "(qstring, previous, current, probability);"
-      "CREATE TABLE export.user_candidate_override_cache (qstring, current);"
-      "CREATE TABLE export.user_context_override_cache (qstring, current);"
-      "CREATE TABLE export.user_learning_stats "
-      "(store, qstring, selection_count, last_used);"
-      "INSERT INTO export.user_bigram_cache "
-      "SELECT qstring, previous, current, probability FROM user_bigram_cache;"
-      "INSERT INTO export.user_candidate_override_cache "
-      "SELECT qstring, current FROM user_candidate_override_cache;"
-      "INSERT INTO export.user_context_override_cache "
-      "SELECT qstring, current FROM user_context_override_cache;"
-      "INSERT INTO export.user_learning_stats "
-      "SELECT store, qstring, selection_count, last_used FROM "
-      "user_learning_stats;"
-      "DETACH DATABASE export;",
-      [tempPath UTF8String]);
-  int attachResult = sqlite3_exec(_userDB, sql, NULL, NULL, NULL);
-  sqlite3_free(sql);
-
-  if (attachResult == SQLITE_OK) {
-    NSString *hex = PEHexEncodeFile(tempPath);
-    if (hex) {
-      [out appendString:
-               @"\n# What follows is the \"Automatic Learning\" "
-               @"database, do not remove this\n"];
-      [out appendString:@"<database>"];
-      [out appendString:hex];
-      [out appendString:@"\n</database>\n"];
-    }
-  }
-  [[NSFileManager defaultManager] removeItemAtPath:tempPath error:NULL];
-
-  return [out writeToFile:path
-               atomically:YES
-                 encoding:NSUTF8StringEncoding
-                    error:NULL];
-}
-
-- (BOOL)_phraseExistsWithQstring:(const std::string &)qstring
-                          phrase:(NSString *)phrase {
-  sqlite3_stmt *st = NULL;
-  if (sqlite3_prepare_v2(_userDB,
-                         "SELECT 1 FROM user_unigrams WHERE qstring = ? AND "
-                         "current = ? LIMIT 1",
-                         -1, &st, NULL) != SQLITE_OK) {
-    return NO;
-  }
-  sqlite3_bind_text(st, 1, qstring.c_str(), -1, SQLITE_TRANSIENT);
-  sqlite3_bind_text(st, 2, [phrase UTF8String], -1, SQLITE_TRANSIENT);
-  BOOL exists = (sqlite3_step(st) == SQLITE_ROW);
-  sqlite3_finalize(st);
-  return exists;
+  // Wraps the bytes rather than copying the whole file again.
+  NSData *data = [NSData dataWithBytesNoCopy:(void *)contents.data()
+                                      length:contents.size()
+                                freeWhenDone:NO];
+  return [data writeToFile:path atomically:YES];
 }
 
 // Does the current lexicon -- or the user's own phrases -- know this text
@@ -939,35 +799,9 @@ static std::string PECurrentReadingOfKey(const std::string &key) {
   return space == std::string::npos ? key : key.substr(space + 1);
 }
 
-// The qstrings present in a table, used to scope the filter below to the rows
-// an import actually brought in.
-- (NSSet *)_keysOfTable:(NSString *)table {
-  NSMutableSet *keys = [NSMutableSet set];
-  char *sql = sqlite3_mprintf("SELECT qstring FROM %s", [table UTF8String]);
-  sqlite3_stmt *st = NULL;
-  if (sqlite3_prepare_v2(_userDB, sql, -1, &st, NULL) == SQLITE_OK) {
-    while (sqlite3_step(st) == SQLITE_ROW) {
-      const char *key = (const char *)sqlite3_column_text(st, 0);
-      if (key) [keys addObject:PENSString(key)];
-    }
-    sqlite3_finalize(st);
-  }
-  sqlite3_free(sql);
-  return keys;
-}
-
 // Drops learning-cache rows the current lexicon cannot produce. Only worth
 // doing for entries from another input method: our own were learned against
 // this same lexicon, so `scope` limits this to the keys just imported.
-// The keys `exportTable` would add to `table`: what it holds, minus what is
-// already there. Must be called before the merge.
-- (NSSet *)_keysOf:(NSString *)exportTable missingFrom:(NSString *)table {
-  NSMutableSet *added =
-      [[[self _keysOfTable:exportTable] mutableCopy] autorelease];
-  [added minusSet:[self _keysOfTable:table]];
-  return added;
-}
-
 - (NSUInteger)_dropLearningEntriesUnknownToLexicon:(NSDictionary *)scope {
   static const struct {
     const char *table;
@@ -1050,277 +884,42 @@ static std::string PECurrentReadingOfKey(const std::string &key) {
   if (learningDataRestored) *learningDataRestored = NO;
   if (!_userDB) return NO;
 
-  // fstat() the descriptor that is actually read, so the file cannot be
-  // swapped between the checks and the read; a symlink's own size never
-  // enters into it either.
-  int fd = open([path fileSystemRepresentation], O_RDONLY);
-  if (fd < 0) return NO;
-  struct stat info;
-  if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode)) {
-    NSLog(@"Refusing to import %@: not a regular file", path);
-    close(fd);
-    return NO;
-  }
-  unsigned long long fileSize = (unsigned long long)info.st_size;
-  if (fileSize > kPEMaxImportFileSize) {
-    NSLog(@"Refusing to import %@: %llu bytes exceeds the %llu byte limit",
-          path, fileSize, kPEMaxImportFileSize);
-    close(fd);
-    return NO;
-  }
+  Senshu::UserPhraseArchive::ImportOptions options;
+  options.codec = kPEReadingCodec;
+  options.temporaryPath = PEStdString([self _tempDatabasePath]);
+  options.userPhrasePrior = [self] { return [self _userPhrasePrior]; };
+  options.foreign = legacy;
 
-  NSFileHandle *handle =
-      [[[NSFileHandle alloc] initWithFileDescriptor:fd
-                                     closeOnDealloc:YES] autorelease];
-  NSData *raw = [handle readDataOfLength:(NSUInteger)fileSize];
-  // A short read means the file shrank under us; the header would still parse
-  // and the truncated remainder would import as if it were the whole backup.
-  if ([raw length] != (NSUInteger)fileSize) {
-    NSLog(@"Refusing to import %@: read %lu of %llu bytes", path,
-          (unsigned long)[raw length], fileSize);
-    return NO;
-  }
-  NSString *content =
-      [[[NSString alloc] initWithData:raw
-                             encoding:NSUTF8StringEncoding] autorelease];
-  if (!content) return NO;
+  const Senshu::UserPhraseArchive::ImportResult result =
+      Senshu::UserPhraseArchive::ImportFile(
+          _userDB, [path fileSystemRepresentation], options);
+  if (!result.error.empty())
+    NSLog(@"Importing %@: %s", path, result.error.c_str());
+  if (!result.imported) return NO;
 
-  sqlite3_stmt *insert = NULL;
-  if (sqlite3_prepare_v2(_userDB,
-                         "INSERT INTO user_unigrams VALUES (?, ?, ?, ?)", -1,
-                         &insert, NULL) != SQLITE_OK) {
-    return NO;
-  }
-
-  // Walked line by line: an array of lines costs one NSString per line, which
-  // outweighs the file itself once a backup runs to hundreds of thousands.
-  NSMutableString *hex = [NSMutableString string];
-  __block BOOL headerChecked = NO;
-  __block BOOL headerValid = NO;
-  __block BOOL sawDatabaseSection = NO;
-  __block BOOL blobTooLarge = NO;
-
-  sqlite3_exec(_userDB, "BEGIN", NULL, NULL, NULL);
-
-  [content enumerateLinesUsingBlock:^(NSString *line, BOOL *stop) {
-    if (!headerChecked) {
-      headerChecked = YES;
-      headerValid =
-          [line rangeOfString:@"MJSR version 1.0.0"].location != NSNotFound;
-      if (!headerValid) *stop = YES;
-      return;
-    }
-
-    if (sawDatabaseSection) {
-      if ([line rangeOfString:@"</database>"].location != NSNotFound) {
-        *stop = YES;
-        return;
+  // Only entries this file actually added are subject to the reachability
+  // filter: a key the file and the user share keeps the user's value, and
+  // judging that against the file's intent would delete something this import
+  // never touched, stats and all. Runs after the phrases are in, so an entry
+  // naming a phrase this file also brought over counts as reachable.
+  if (legacy && result.learningRestored) {
+    NSMutableDictionary *scope = [NSMutableDictionary dictionary];
+    for (NSString *table in
+         @[ @"user_bigram_cache", @"user_candidate_override_cache" ]) {
+      NSMutableSet *keys = [NSMutableSet set];
+      const auto added = result.addedKeys.find([table UTF8String]);
+      if (added != result.addedKeys.end()) {
+        for (const std::string &key : added->second)
+          [keys addObject:PENSString(key)];
       }
-      if (blobTooLarge) return;
-
-      // Before appending, so one huge line is never held whole either.
-      if (([hex length] + [line length]) / 2 > kPEMaxLearningBlobSize) {
-        NSLog(@"Ignoring the learning database in %@: over the %lu byte limit",
-              path, (unsigned long)kPEMaxLearningBlobSize);
-        blobTooLarge = YES;
-        [hex setString:@""];
-        return;
-      }
-
-      [hex appendString:line];
-      return;
+      [scope setObject:keys forKey:table];
     }
-
-    if ([line hasPrefix:@"#"]) return;
-    if ([line rangeOfString:@"<database>"].location != NSNotFound) {
-      sawDatabaseSection = YES;
-      return;
-    }
-
-    NSMutableArray *fields = [NSMutableArray array];
-    for (NSString *tok in [line componentsSeparatedByCharactersInSet:
-                                    [NSCharacterSet whitespaceCharacterSet]]) {
-      if ([tok length]) [fields addObject:tok];
-    }
-    if ([fields count] < 2) return;
-
-    NSString *phrase = [fields objectAtIndex:0];
-    NSString *reading = [fields objectAtIndex:1];
-    std::string qstring = PEQstringFromComposed(PEStdString(reading));
-    // Reading must cover the phrase, character for character.
-    NSUInteger codePoints = 0;
-    for (NSUInteger i = 0; i < [phrase length]; codePoints++) {
-      i = NSMaxRange([phrase rangeOfComposedCharacterSequenceAtIndex:i]);
-    }
-    if (!qstring.size() || qstring.size() / 2 != codePoints) return;
-    if ([self _phraseExistsWithQstring:qstring phrase:phrase]) return;
-
-    // A legacy file carries probabilities estimated against Yahoo! KeyKey's
-    // lexicon, and they are read as-is: user_unigrams is UNIONed straight into
-    // the unigram lookup, where they compete with our own numbers. Left alone,
-    // a phrase the user deliberately added years ago can land below this
-    // lexicon's median and never win. Give it what a hand-added phrase gets:
-    // the -1.0 placeholder is moved onto the prior once the import commits.
-    const char *prob =
-        legacy ? "-1.0"
-               : ([fields count] > 2 ? [[fields objectAtIndex:2] UTF8String]
-                                     : "-1.0");
-    const char *backoff =
-        legacy ? "0.0"
-               : ([fields count] > 3 ? [[fields objectAtIndex:3] UTF8String]
-                                     : "0.0");
-
-    sqlite3_reset(insert);
-    sqlite3_bind_text(insert, 1, qstring.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(insert, 2, [phrase UTF8String], -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(insert, 3, prob, -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(insert, 4, backoff, -1, SQLITE_TRANSIENT);
-    sqlite3_step(insert);
-  }];
-
-  // Nothing was inserted if the header never matched; unwind instead.
-  sqlite3_exec(_userDB, headerValid ? "COMMIT" : "ROLLBACK", NULL, NULL, NULL);
-  sqlite3_finalize(insert);
-  if (!headerValid) return NO;
-
-  // Backups made before the p99 prior carry the old placeholder weights.
-  Senshu::MigrateUserPhrasePriors(_userDB, "user_unigrams",
-                                    [self _userPhrasePrior]);
-
-  // Restore the learning-data blob, if present. Refusing the block for size
-  // is reported; a block we cannot read is not (matches the C++ importer).
-  BOOL cacheRestored = !blobTooLarge;
-  if (sawDatabaseSection) {
-    NSData *blob = PEHexDecode(hex);
-    // Files written by Yahoo! KeyKey carry this block encrypted (SQLite SEE);
-    // ours are in the clear. DecryptExportDatabase tells the two apart and
-    // leaves the blob empty when it is neither, so an unreadable block costs
-    // the caller its learning caches but not the phrases imported above.
-    std::string cacheData((const char *)[blob bytes], [blob length]);
-    if (!Senshu::DecryptExportDatabase(cacheData)) cacheData.clear();
-
-    if (cacheData.size()) {
-      cacheRestored = NO;
-      NSString *tempPath = [self _tempDatabasePath];
-      // Wraps the bytes rather than copying the whole block again.
-      NSData *decoded = [NSData dataWithBytesNoCopy:(void *)cacheData.data()
-                                             length:cacheData.size()
-                                       freeWhenDone:NO];
-      if ([decoded writeToFile:tempPath atomically:YES]) {
-        cacheRestored = [self _restoreLearningCachesFromDatabase:tempPath
-                                                          legacy:legacy];
-        [[NSFileManager defaultManager] removeItemAtPath:tempPath error:NULL];
-      }
-    }
+    [self _dropLearningEntriesUnknownToLexicon:scope];
   }
 
   [self _markDirtyAndScheduleChangeNotification];
-  if (learningDataRestored) *learningDataRestored = cacheRestored;
+  if (learningDataRestored) *learningDataRestored = result.learningRestored;
   return YES;
-}
-
-- (BOOL)_table:(const char *)table existsInSchema:(const char *)schema {
-  char *sql = sqlite3_mprintf(
-      "SELECT COUNT(*) FROM %s.sqlite_master WHERE type = 'table' AND "
-      "name = %Q",
-      schema, table);
-  sqlite3_stmt *st = NULL;
-  BOOL exists = NO;
-  if (sqlite3_prepare_v2(_userDB, sql, -1, &st, NULL) == SQLITE_OK) {
-    while (sqlite3_step(st) == SQLITE_ROW)
-      exists = sqlite3_column_int(st, 0) > 0;
-    sqlite3_finalize(st);
-  }
-  sqlite3_free(sql);
-  return exists;
-}
-
-// Mirrors BPMFUserPhraseHelper's RestoreLearningCaches: all or nothing, so a
-// failure part way through cannot leave the caches emptied while the import
-// still reports success.
-- (BOOL)_restoreLearningCachesFromDatabase:(NSString *)path
-                                    legacy:(BOOL)legacy {
-  const Senshu::LearningCacheTable *tables = Senshu::kLearningCacheTables;
-
-  char *attach =
-      sqlite3_mprintf("ATTACH DATABASE %Q AS export", [path UTF8String]);
-  int attached = sqlite3_exec(_userDB, attach, NULL, NULL, NULL);
-  sqlite3_free(attach);
-  if (attached != SQLITE_OK) return NO;
-
-  NSSet *newBigrams = nil;
-  NSSet *newOverrides = nil;
-  if (legacy) {
-    // Only entries this file actually adds are subject to the reachability
-    // filter below -- "imported minus already here", not just "imported". A
-    // key the file and the user share keeps the user's value (OR IGNORE
-    // below), and judging that value against the file's intent would delete
-    // something this import never touched, stats and all.
-    newBigrams = [self _keysOf:@"export.user_bigram_cache"
-                   missingFrom:@"user_bigram_cache"];
-    newOverrides = [self _keysOf:@"export.user_candidate_override_cache"
-                     missingFrom:@"user_candidate_override_cache"];
-  }
-
-  BOOL ok = sqlite3_exec(_userDB, "BEGIN", NULL, NULL, NULL) == SQLITE_OK;
-
-  for (size_t i = 0; ok && i < Senshu::kLearningCacheTableCount; i++) {
-    // An older or foreign file has nothing for the newer stores; keep what
-    // is here.
-    if (![self _table:tables[i].name existsInSchema:"export"]) continue;
-
-    if (![self _table:tables[i].name existsInSchema:"main"]) {
-      char *create = sqlite3_mprintf("CREATE TABLE %s (%s)", tables[i].name,
-                                     tables[i].columns);
-      ok = sqlite3_exec(_userDB, create, NULL, NULL, NULL) == SQLITE_OK;
-      sqlite3_free(create);
-      if (!ok) break;
-      // Just created, so no duplicates for the unique key to trip over.
-      sqlite3_exec(_userDB, tables[i].uniqueIndex, NULL, NULL, NULL);
-    }
-
-    // Restoring one of our own backups means restoring it: the file is a
-    // snapshot of these tables and replaces them wholesale. A legacy file
-    // is a different thing -- it comes from another input method while
-    // ChiaKey is already in use, so it merges, and on a collision the
-    // entry the user has been training here wins. Same rule as the
-    // plain-text files: importing never overwrites current work.
-    if (!legacy) {
-      char *del = sqlite3_mprintf("DELETE FROM %s", tables[i].name);
-      ok = sqlite3_exec(_userDB, del, NULL, NULL, NULL) == SQLITE_OK;
-      sqlite3_free(del);
-      if (!ok) break;
-    }
-
-    // OR REPLACE/IGNORE because the cache tables carry a unique key on
-    // qstring, and a hand-made or foreign blob may hold duplicates -- a
-    // legacy KeyKey blob in particular keeps one row per (qstring,
-    // previous) pair, where ours keeps one row per qstring.
-    char *ins = sqlite3_mprintf("INSERT %s INTO %s (%s) SELECT %s FROM "
-                                "export.%s",
-                                legacy ? "OR IGNORE" : "OR REPLACE",
-                                tables[i].name, tables[i].columns,
-                                tables[i].columns, tables[i].name);
-    ok = sqlite3_exec(_userDB, ins, NULL, NULL, NULL) == SQLITE_OK;
-    sqlite3_free(ins);
-  }
-
-  if (ok) ok = sqlite3_exec(_userDB, "COMMIT", NULL, NULL, NULL) == SQLITE_OK;
-  if (!ok) sqlite3_exec(_userDB, "ROLLBACK", NULL, NULL, NULL);
-
-  sqlite3_exec(_userDB, "DETACH DATABASE export", NULL, NULL, NULL);
-
-  // After the phrases are in, so an entry naming a phrase this file also
-  // brought over counts as reachable.
-  if (ok && legacy) {
-    [self _dropLearningEntriesUnknownToLexicon:@{
-      @"user_bigram_cache" : newBigrams ? newBigrams : [NSSet set],
-      @"user_candidate_override_cache" : newOverrides ? newOverrides
-                                                      : [NSSet set],
-    }];
-  }
-
-  return ok;
 }
 
 @end
