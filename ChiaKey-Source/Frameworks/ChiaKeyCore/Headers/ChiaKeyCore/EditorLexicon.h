@@ -20,8 +20,8 @@
 #include "OVSQLiteDatabaseService.h"
 #endif
 
+#include "LexiconDatabase.h"
 #include "LexiconPackage.h"
-#include "LexiconPairing.h"
 
 namespace ChiaKey {
 
@@ -60,13 +60,9 @@ class EditorLexicon {
 
   // The bundled package sits read-only inside the app: no lock to take.
   bool openBundled(const std::string& path) {
-    std::unique_ptr<OpenVanilla::OVSQLiteConnection> connection(
-        OpenVanilla::OVSQLiteConnection::OpenReadOnly(path));
-    // the engine refuses a lexicon on the same three counts
-    if (!connection ||
-        !OpenVanilla::ValidateChiaKeyPackageDatabase(connection.get()) ||
-        !Senshu::CheckPairedBigramStore(connection->connection(), path))
-      return false;
+    std::unique_ptr<OpenVanilla::OVSQLiteConnection> connection =
+        OpenLexiconDatabase(path, LexiconAccess::ReadOnly);
+    if (!connection) return false;
     connection_ = std::move(connection);
     path_ = path;
     return true;
