@@ -24,12 +24,10 @@ class ActivePackage;
   OVCINDatabaseService *_CINDatabaseService;
   OVSQLiteDatabaseService *_SQLiteDatabaseService;
   PVLoaderPolicy *_loaderPolicy;
-  PVLoaderPolicy *_signedModulesLoaderPolicy;
   CVEncodingService *_encodingService;
   PVLoaderService *_loaderService;
   PVBundleLoadingSystem *_bundleLoadingSystem;
   PVStaticModulePackageLoadingSystem *_staticModuleLoadingSystem;
-  PVCommonPackageLoadingSystem *_signedModuleLoadingSystem;
   PVLoader *_loader;
 
   NSString *_databaseVersion;
