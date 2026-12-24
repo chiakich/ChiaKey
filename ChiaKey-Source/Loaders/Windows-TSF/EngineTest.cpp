@@ -101,6 +101,13 @@ void TestOutputConversion() {
     direct = {};
     Check(ApplyFullWidthFallback(L'A', direct) && direct.committedText == L"Ａ",
           "unhandled ASCII has a full-width fallback");
+    std::wstring ascii;
+    for (wchar_t character = L' '; character <= L'~'; ++character) ascii += character;
+    Check(ToFullWidth(ascii) ==
+                    L"　！＂＃＄％＆＇（）＊＋，－．／０１２３４５６７８９：；＜＝＞？"
+                    L"＠ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺ［＼］＾＿"
+                    L"｀ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ｛｜｝～",
+          "full width covers printable ASCII");
     direct = {};
     Check(!ApplyFullWidthFallback(L'\t', direct) && !ApplyFullWidthFallback(L'\r', direct) &&
               !direct.handled && direct.committedText.empty(),

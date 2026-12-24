@@ -55,6 +55,15 @@ int main() {
          {"Ａ　", "着", "名为"});
   Expect("simplify then full width", Run({simplify.get(), fullWidth.get()}, words),
          {"生活", "着", "名为"});
+  std::string ascii;
+  for (char character = ' '; character <= '~'; ++character) ascii += character;
+  Expect("full width covers printable ASCII", {fullWidth->filterText(ascii, nullptr)},
+         {
+             "　！＂＃＄％＆＇（）＊＋，－．／０１２３４５６７８９：；＜＝＞？"
+             "＠ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺ［＼］＾＿"
+             "｀ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ｛｜｝～"});
+  Expect("full width leaves the rest alone", {fullWidth->filterText("\n\x7f\u00a0中，〔𠮷", nullptr)},
+         {"\n\x7f\u00a0中，〔𠮷"});
   typedef OVTextBuffer::RangePair Range;
   Expect("commit words", CommitWords("生活著名為", {Range(0, 2), Range(2, 1), Range(3, 2)}), words);
   Expect("commit gaps", CommitWords("生活著名為", {Range(2, 1)}), {"生活", "著", "名為"});
