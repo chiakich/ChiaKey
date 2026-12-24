@@ -506,7 +506,11 @@ bool ParseManifest(const std::string& bytes, ManifestOrigin origin,
     bool known = false;
     for (std::size_t r = 0; r < roleCount; ++r)
       if (file.role == roles[r]) known = true;
-    if (!known) return Fail(error, "manifest: unknown role " + file.role);
+    // hosts log this message, so an unchecked value must not reach it
+    if (!known)
+      return Fail(error, IsSafeToken(file.role, 32)
+                             ? "manifest: unknown role " + file.role
+                             : std::string("manifest: unknown role"));
     if (result.fileForRole(file.role))
       return Fail(error, "manifest: duplicate role " + file.role);
     // the engine looks for each store by its name beside the lexicon
