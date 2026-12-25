@@ -158,10 +158,12 @@ void TestKeys() {
     ChiaKey::KeyEvent core = MakeCoreKey(shiftedComma);
     Check(core.keyCode == '<' && core.modifiers.shift, "keyCode carries the shifted character");
 
-    KeyEvent numLockLetter = Key('S');
-    numLockLetter.numLock = true;
-    Check(!MakeCoreKey(numLockLetter).modifiers.numLock,
-          "NumLock only reaches the engine on numpad keys");
+    Check(!MakeCoreKey(Key('7')).modifiers.numLock, "a main-row digit is not a numpad key");
+    const ChiaKey::KeyEvent seven = MakeCoreKey(Key(VK_NUMPAD7));
+    Check(seven.modifiers.numLock && seven.receivedString == "7", "a numpad digit types itself");
+    KeyEvent divide = Key(VK_DIVIDE);
+    divide.text = L"/";
+    Check(MakeCoreKey(divide).modifiers.numLock, "a numpad operator is not a Bopomofo key");
 
     Check(IsInputMethodControlKey(Key(VK_OEM_COMMA, false, true)), "Ctrl+, is a punctuation chord");
     Check(!IsInputMethodControlKey(Key('C', false, true)), "Ctrl+C stays with the host");
@@ -172,6 +174,32 @@ void TestKeys() {
     KeyEvent controlAlt = Key('A', false, true);
     controlAlt.alt = true;
     Check(IsInputMethodControlKey(controlAlt), "Ctrl+Alt+A is a punctuation chord");
+}
+
+void TestNumpad() {
+    for (const char* method : {"SmartMandarin", "TraditionalMandarin", "Generic-cj-cin"}) {
+        Check(SelectInputMethod(method), "the numpad test selects its input method");
+        std::unique_ptr<EngineSession> session = EngineSession::Create();
+        Check(session && session->ready(), "the numpad session is ready");
+        if (!session || !session->ready()) continue;
+        for (UINT key = VK_NUMPAD0; key <= VK_DIVIDE; ++key) {
+            KeyEvent event = Key(key);
+            event.text = L"7";
+            Check(!session->wantsKey(event), "an idle numpad key goes straight to the host");
+        }
+        Check(session->wantsKey(Key('A')), "main keys still type");
+        session->handleKey(Key('A'));
+        Check(session->hasComposition() && session->wantsKey(Key(VK_NUMPAD7)),
+              "a numpad key stays with a composition");
+        const std::wstring before = session->handleKey(Key(VK_NUMPAD7)).compositionText;
+        Check(before.find(L'ㄚ') == std::wstring::npos, "a numpad digit is not a Bopomofo key");
+    }
+    SelectInputMethod("SmartMandarin");
+    std::unique_ptr<EngineSession> session = EngineSession::Create();
+    Check(session && Type(*session, "aj4"), "a syllable is typed");
+    if (session)
+        Check(session->handleKey(Key(VK_NUMPAD7)).compositionText.find(L'7') != std::wstring::npos,
+              "a numpad digit joins the sentence");
 }
 
 // a table where 木木 makes 林, keyed by this lexicon's own readings
@@ -1496,6 +1524,7 @@ int main(int argc, char* argv[]) {
     TestComposeByComponents();
     TestSettings(argv[2]);
     TestGenericInputMethods();
+    TestNumpad();
     TestSymbols();
     TestReverseLookup(paths);
     TestPhraseCompletion();
