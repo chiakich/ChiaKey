@@ -204,8 +204,11 @@ namespace ChiaKey.Settings
             string installer = service.DownloadApp(app);
             string oldInstaller = installer;
             installer = service.DownloadApp(app);
-            Check(!Directory.Exists(Path.GetDirectoryName(oldInstaller)) &&
-                Directory.GetDirectories(Path.Combine(service.Root, "Downloads")).Length == 1,
+            Check(File.Exists(oldInstaller) && File.Exists(installer),
+                "a new download leaves one another window may be about to install");
+            Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(oldInstaller), DateTime.UtcNow.AddDays(-2));
+            installer = service.DownloadApp(app);
+            Check(!Directory.Exists(Path.GetDirectoryName(oldInstaller)) && File.Exists(installer),
                 "new installer download prunes old download directories");
             File.AppendAllText(installer, "tamper");
             Reject(delegate { UpdateService.InstallApp(installer, app.Sha256); }, "modified cached installer executed");

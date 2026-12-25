@@ -243,9 +243,14 @@ int main(int argc, char **argv) {
     Check([Fetch(@"/drip", nil, nil, &error) isEqual:gFile] &&
               [gRequests count] == 21,
           @"a wrong file on the last attempt leaves one more try");
-    Check([Fetch(@"/gone", nil, nil, &error) isEqual:gFile] &&
+    [progress removeAllObjects];
+    Check([Fetch(@"/gone", nil, progress, &error) isEqual:gFile] &&
               [gRequests count] == 8,
           @"progress after starting over counts again");
+    Check([progress[0] doubleValue] > 0.0 &&
+              [progress containsObject:[NSNumber numberWithDouble:-1.0]] &&
+              [[progress lastObject] doubleValue] == 1.0,
+          @"starting over clears the percentage");
     Check(Fetch(@"/dead", nil, nil, &error) == nil && error,
           @"a dead network is reported");
 

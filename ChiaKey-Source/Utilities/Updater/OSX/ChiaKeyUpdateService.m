@@ -1097,6 +1097,14 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
   return (NSTimeInterval)(1 << _stalledAttempts);
 }
 
+- (void)_reportProgress:(double)fraction {
+  void (^handler)(double) = [[_progressHandler retain] autorelease];
+  if (!handler) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    handler(fraction);
+  });
+}
+
 - (void)_retryDownloadAfterError:(NSError *)error {
   int64_t before = [[_downloadedBytes objectForKey:_downloadURL] longLongValue];
   // without resume data the next attempt starts over, so nothing was gained
@@ -1123,6 +1131,9 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
     return;
   }
 
+  // the next attempt starts from nothing, so the last percentage is not true
+  if (![_resumeData objectForKey:_downloadURL]) [self _reportProgress:-1.0];
+
   dispatch_after(
       dispatch_time(DISPATCH_TIME_NOW,
                     (int64_t)([self _retryDelay] * NSEC_PER_SEC)),
@@ -1143,16 +1154,12 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
       [(NSHTTPURLResponse *)[downloadTask response] statusCode] >= 400)
     return;
   _taskBytes = totalBytesWritten;
-  if (!_progressHandler) return;
 
   double fraction =
       (totalBytesExpectedToWrite > 0)
           ? (double)totalBytesWritten / (double)totalBytesExpectedToWrite
           : -1.0;
-  void (^handler)(double) = [[_progressHandler retain] autorelease];
-  dispatch_async(dispatch_get_main_queue(), ^{
-    handler(fraction);
-  });
+  [self _reportProgress:fraction];
 }
 
 - (void)URLSession:(NSURLSession *)session

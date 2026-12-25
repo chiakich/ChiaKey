@@ -593,14 +593,18 @@ namespace ChiaKey.Settings
             Directory.SetAccessControl(Root, acl);
         }
 
-        private static void PruneDirectories(string root, params string[] keep)
+        // A recent download may still be waiting for its installer in another window.
+        private static void PruneDirectories(string root)
         {
             try
             {
                 foreach (string directory in Directory.GetDirectories(root))
                 {
-                    if (Array.Exists(keep, name => string.Equals(name, Path.GetFileName(directory), StringComparison.OrdinalIgnoreCase))) continue;
-                    try { Directory.Delete(directory, true); }
+                    try
+                    {
+                        if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(directory) > TimeSpan.FromDays(1))
+                            Directory.Delete(directory, true);
+                    }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
                 }
