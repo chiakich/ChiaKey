@@ -3,9 +3,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 namespace ChiaKey.Settings
@@ -122,6 +125,8 @@ namespace ChiaKey.Settings
             TestChecksumSignature();
             TestNetworkRetry(root);
             TestUnreachableGitHub(root);
+            TestInterruptedDownload(root);
+            TestDownloadTransport(root);
             foreach (string bad in new[] { "../escape", "..", "a\\b", "CON.db", "version.", "a:b", "a\nsecond" })
                 Reject(delegate { UpdateService.Component(bad); }, "unsafe component accepted: " + bad);
             Check(UpdateService.Component("2026.10.2-abc") == "2026.10.2-abc", "safe component");
@@ -190,11 +195,20 @@ namespace ChiaKey.Settings
             Check(service.CheckApp() == null, "beta releases excluded by default");
             UpdateOffer app = service.CheckApp(true);
             Check(app != null && app.Version == "0.2.0-beta.1", "Windows prerelease selected, Mac and drafts ignored");
+            service.FetchPart = delegate(string url, PartialDownload part)
+            {
+                byte[] all = service.Fetch(url, part.Limit);
+                part.Data.Write(all, 0, all.Length);
+            };
+            service.Pause = delegate { };
             string installer = service.DownloadApp(app);
             string oldInstaller = installer;
             installer = service.DownloadApp(app);
-            Check(!Directory.Exists(Path.GetDirectoryName(oldInstaller)) &&
-                Directory.GetDirectories(Path.Combine(service.Root, "Downloads")).Length == 1,
+            Check(File.Exists(oldInstaller) && File.Exists(installer),
+                "a new download leaves one another window may be about to install");
+            Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(oldInstaller), DateTime.UtcNow.AddDays(-2));
+            installer = service.DownloadApp(app);
+            Check(!Directory.Exists(Path.GetDirectoryName(oldInstaller)) && File.Exists(installer),
                 "new installer download prunes old download directories");
             File.AppendAllText(installer, "tamper");
             Reject(delegate { UpdateService.InstallApp(installer, app.Sha256); }, "modified cached installer executed");
@@ -228,6 +242,18 @@ namespace ChiaKey.Settings
             File.WriteAllBytes(installer, appBytes);
             Check(UpdateService.Hash(File.ReadAllBytes(installer)) == appHash,
                 "cancelled elevation releases the installer handle");
+            service.InstalledVersion = delegate { return app.Version; };
+            Check(!service.NewerInstalled(app), "the same version installs again to finish its setup");
+            service.InstalledVersion = delegate { return "999.0.0-beta.1"; };
+            Check(service.NewerInstalled(app), "a waiting download never replaces a newer version");
+            service.InstalledVersion = delegate { return "0.0.1"; };
+            Check(!service.NewerInstalled(app), "an older installed version is updated");
+            service.InstalledVersion = delegate { return null; };
+            Check(!service.NewerInstalled(app), "an unknown installed version is updated");
+            Check(UpdateService.VersionOfBackend(@"C:\Program Files\ChiaKey\2.1.0-beta.3\ChiaKeyTsf.dll") == "2.1.0-beta.3" &&
+                UpdateService.VersionOfBackend(@"C:\Program Files\ChiaKey\2.0.1\x86\ChiaKeyTsf.dll") == "2.0.1" &&
+                UpdateService.VersionOfBackend(@"C:\build\Release\ChiaKeyTsf.dll") == null &&
+                UpdateService.VersionOfBackend(null) == null, "the installed version comes from the published folder");
             app.Sha256 = new string('0', 64);
             Reject(delegate { service.DownloadApp(app); }, "app checksum ignored");
 
@@ -559,6 +585,208 @@ namespace ChiaKey.Settings
             service.AutomaticPass();
             Check(prompted.Count == 1 && service.ReadNextCheck(out failures) == now + TimeSpan.FromHours(1) && failures == 1,
                 "a bad signature is never offered and retries only after the backoff");
+        }
+
+        private static UpdateOffer Installer(string url, byte[] bytes)
+        {
+            return new UpdateOffer { Version = "9.9.9", Filename = "setup.exe", Url = url, Sha256 = UpdateService.Hash(bytes) };
+        }
+
+        private static byte[] InstallerBytes(int size)
+        {
+            byte[] bytes = new byte[size];
+            new Random(7).NextBytes(bytes);
+            bytes[0] = (byte)'M'; bytes[1] = (byte)'Z';
+            return bytes;
+        }
+
+        private static void TestInterruptedDownload(string root)
+        {
+            const string cdn = UpdateService.AppCdn + "releases/v9.9.9/setup.exe";
+            const string github = UpdateService.AppRepository + "v9.9.9/setup.exe";
+            Check(UpdateService.MirrorUrl(cdn) == github && UpdateService.MirrorUrl(github) == cdn, "each source mirrors the other");
+            UpdateService service = new UpdateService(Path.Combine(root, "interrupted"), "none.exe", new Version("0.1.0"));
+            service.Pause = delegate { };
+            byte[] file = InstallerBytes(1000);
+            UpdateOffer offer = Installer(cdn, file);
+
+            List<string> asked = new List<string>();
+            service.FetchPart = delegate(string url, PartialDownload part)
+            {
+                asked.Add(url);
+                int from = (int)part.Data.Length, count = Math.Min(300, file.Length - from);
+                part.Data.Write(file, from, count);
+                if (part.Data.Length < file.Length) throw new IOException("fixture drop");
+            };
+            Check(UpdateService.Hash(File.ReadAllBytes(service.DownloadApp(offer))) == offer.Sha256 && asked.Count == 4,
+                "a dropped download carries on where it stopped");
+            Check(asked.TrueForAll(delegate(string url) { return url == cdn; }), "a source that still delivers is kept");
+
+            asked.Clear();
+            service.FetchPart = delegate(string url, PartialDownload part)
+            {
+                asked.Add(url);
+                if (url == cdn) throw new WebException("fixture CDN unreachable");
+                part.Data.Write(file, 0, file.Length);
+            };
+            service.DownloadApp(offer);
+            Check(asked.Count == 2 && asked[1] == github, "an unreachable source gives way to its mirror");
+
+            asked.Clear();
+            service.FetchPart = delegate(string url, PartialDownload part) { asked.Add(url); throw new IOException("fixture drop"); };
+            try { service.DownloadApp(offer); throw new Exception("a dead network was not reported"); }
+            catch (IOException error)
+            {
+                Check(asked.Count == UpdateService.StalledAttempts && error.Message.StartsWith("下載一直中斷", StringComparison.Ordinal) &&
+                    error.Message.EndsWith("(fixture drop)", StringComparison.Ordinal),
+                    "a dead network ends in a readable message that keeps the cause");
+            }
+
+            asked.Clear();
+            service.FetchPart = delegate(string url, PartialDownload part)
+            {
+                asked.Add(url);
+                part.Data.WriteByte(0);
+                throw new IOException("fixture drop");
+            };
+            try { service.DownloadApp(offer); throw new Exception("a trickling download never ended"); }
+            catch (IOException) { Check(asked.Count == UpdateService.DownloadAttempts, "a trickling download is bounded"); }
+
+            asked.Clear();
+            service.FetchPart = delegate(string url, PartialDownload part)
+            {
+                asked.Add(url);
+                if (asked.Count == 1) { part.Data.Write(new byte[10], 0, 10); throw new IOException("fixture drop"); }
+                int from = (int)part.Data.Length;
+                part.Resumed = from > 0;
+                part.Data.Write(file, from, file.Length - from);
+            };
+            Check(UpdateService.Hash(File.ReadAllBytes(service.DownloadApp(offer))) == offer.Sha256 && asked.Count == 3,
+                "parts that do not fit together are fetched again from the start");
+
+            asked.Clear();
+            byte[] large = InstallerBytes((UpdateService.DownloadAttempts + 5) * (int)UpdateService.DownloadProgress);
+            service.FetchPart = delegate(string url, PartialDownload part)
+            {
+                asked.Add(url);
+                part.Data.Write(large, (int)part.Data.Length, (int)UpdateService.DownloadProgress);
+                if (part.Data.Length < large.Length) throw new IOException("fixture drop");
+            };
+            service.DownloadApp(Installer(cdn, large));
+            Check(asked.Count == UpdateService.DownloadAttempts + 5, "drops do not end a download that keeps progressing");
+
+            asked.Clear();
+            byte[] wrong = InstallerBytes(999);
+            service.FetchPart = delegate(string url, PartialDownload part) { asked.Add(url); part.Data.Write(wrong, 0, wrong.Length); };
+            Reject(delegate { service.DownloadApp(offer); }, "a wrong file was accepted");
+            Check(asked.Count == 2 && asked[1] == github, "a complete wrong file is refused after one try at the mirror");
+
+            asked.Clear();
+            service.FetchPart = delegate(string url, PartialDownload part)
+            {
+                asked.Add(url);
+                byte[] served = url == cdn ? wrong : file;
+                part.Data.Write(served, 0, served.Length);
+            };
+            Check(UpdateService.Hash(File.ReadAllBytes(service.DownloadApp(offer))) == offer.Sha256, "the mirror replaces a wrong file");
+
+            asked.Clear();
+            service.FetchPart = delegate(string url, PartialDownload part)
+            {
+                asked.Add(url);
+                if (asked.Count < UpdateService.StalledAttempts) throw new IOException("fixture drop");
+                byte[] served = asked.Count == UpdateService.StalledAttempts ? wrong : file;
+                part.Data.Write(served, 0, served.Length);
+            };
+            Check(UpdateService.Hash(File.ReadAllBytes(service.DownloadApp(offer))) == offer.Sha256,
+                "a wrong file after a run of drops still leaves the other source its turn");
+
+            asked.Clear();
+            service.FetchPart = delegate(string url, PartialDownload part)
+            {
+                asked.Add(url);
+                if (asked.Count < UpdateService.DownloadAttempts) { part.Data.WriteByte(0); throw new IOException("fixture drop"); }
+                byte[] served = url == cdn ? wrong : file;
+                part.Restart();
+                part.Data.Write(served, 0, served.Length);
+            };
+            Check(UpdateService.Hash(File.ReadAllBytes(service.DownloadApp(offer))) == offer.Sha256 &&
+                asked.Count == UpdateService.DownloadAttempts + 1 && asked[asked.Count - 1] == github,
+                "a wrong file on the last attempt still leaves the mirror its turn");
+
+            asked.Clear();
+            service.FetchPart = delegate(string url, PartialDownload part)
+            {
+                asked.Add(url);
+                part.Resumed = true;
+                part.Data.Write(wrong, 0, wrong.Length);
+            };
+            Reject(delegate { service.DownloadApp(offer); }, "a wrong joined file was accepted");
+            Check(asked.Count == UpdateService.Mismatches, "wrong joined files are bounded");
+        }
+
+        // Runs the real HTTP code against a loopback server that hangs up partway.
+        private static void TestDownloadTransport(string root)
+        {
+            byte[] file = InstallerBytes(400000);
+            foreach (string mode in new[] { "ranges", "short", "whole" })
+            {
+                List<string> requests = new List<string>();
+                TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start();
+                bool ranges = mode != "whole", segments = mode == "short";
+                Thread server = new Thread(delegate()
+                {
+                    try
+                    {
+                        while (true)
+                            using (TcpClient client = listener.AcceptTcpClient())
+                            using (NetworkStream stream = client.GetStream())
+                            {
+                                StringBuilder head = new StringBuilder();
+                                int next;
+                                while (!head.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal) && (next = stream.ReadByte()) >= 0)
+                                    head.Append((char)next);
+                                Match range = Regex.Match(head.ToString(), @"\r\nRange: bytes=(\d+)-\r\n");
+                                int count;
+                                lock (requests) { requests.Add(range.Groups[1].Value); count = requests.Count; }
+                                int from = ranges && range.Success ? int.Parse(range.Groups[1].Value) : 0;
+                                int end = segments && from > 0 ? Math.Min(from + 100000, file.Length) : file.Length;
+                                string header = (from > 0
+                                    ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + from + "-" + (end - 1) + "/" + file.Length + "\r\n"
+                                    : "HTTP/1.1 200 OK\r\n") + "Content-Length: " + (end - from) + "\r\nConnection: close\r\n\r\n";
+                                byte[] bytes = Encoding.ASCII.GetBytes(header);
+                                stream.Write(bytes, 0, bytes.Length);
+                                stream.Write(file, from, count < 3 ? 100000 : end - from);
+                            }
+                    }
+                    // an unhandled error here would end the whole test run
+                    catch (Exception) { }
+                });
+                server.IsBackground = true;
+                server.Start();
+                try
+                {
+                    UpdateService service = new UpdateService(Path.Combine(root, "transport"), "none.exe", new Version("0.1.0"));
+                    service.Pause = delegate { };
+                    UpdateOffer offer = Installer("http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port + "/setup.exe", file);
+                    List<int> percents = new List<int>();
+                    Check(UpdateService.Hash(File.ReadAllBytes(service.DownloadApp(offer, percents.Add))) == offer.Sha256,
+                        "a connection dropped twice still yields the whole file, " + mode);
+                    Check(percents[percents.Count - 1] == 100 && percents.Contains(25), "progress follows the bytes received");
+                    for (int i = 1; ranges && i < percents.Count; ++i)
+                        Check(percents[i] > percents[i - 1], "a resumed download never steps back");
+                    lock (requests)
+                        Check(requests.Count == (segments ? 4 : 3) && requests[0] == "" && requests[1] == "100000" &&
+                            requests[2] == (ranges ? "200000" : "100000"), "resume offsets: " + string.Join(",", requests.ToArray()));
+                    lock (requests) requests.Clear();
+                    bool network = false;
+                    try { service.Fetch(offer.Url, 1024 * 1024); }
+                    catch (WebException) { network = true; }
+                    Check(network, "a list cut short counts as a network error");
+                }
+                finally { listener.Stop(); }
+            }
         }
 
         private static void TestInputList(string root)

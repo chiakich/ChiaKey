@@ -158,6 +158,26 @@ static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
   [self _refreshApplicationInstallButton];
 }
 
+// A negative fraction means the size is unknown, or nothing is downloading.
+- (void)_showDownloadProgress:(double)fraction {
+  BOOL known = fraction >= 0.0;
+  if (known) {
+    [_applicationProgressIndicator stopAnimation:self];
+    [_applicationProgressIndicator setIndeterminate:NO];
+    [_applicationProgressIndicator setMinValue:0.0];
+    [_applicationProgressIndicator setMaxValue:1.0];
+    [_applicationProgressIndicator setDoubleValue:fraction];
+    [_applicationInstallButton
+        setTitle:[NSString stringWithFormat:LFLSTR(@"Downloading %d%%"),
+                                            (int)(fraction * 100.0)]];
+    return;
+  }
+  [_applicationProgressIndicator setIndeterminate:YES];
+  if ([self _isApplicationBusy])
+    [_applicationProgressIndicator startAnimation:self];
+  [_applicationInstallButton setTitle:LFLSTR(@"Download & Install")];
+}
+
 - (void)_setLexiconBusy:(BOOL)busy {
   if (busy) {
     [_lexiconProgressIndicator startAnimation:self];
@@ -606,8 +626,11 @@ static NSString *const ChiaKeyApplicationAutoUpdateEnabledPreferenceKey =
 
   [self _setApplicationBusy:YES];
   [[self _updateService] downloadPackageForRelease:release
-      progress:nil
+      progress:^(double fraction) {
+        [self _showDownloadProgress:fraction];
+      }
       completion:^(NSString *path, NSError *error) {
+        [self _showDownloadProgress:-1.0];
         if (error || ![path length]) {
           [self _setApplicationBusy:NO];
           [self _showAlertWithTitle:LFLSTR(@"Unable to download input method update.")

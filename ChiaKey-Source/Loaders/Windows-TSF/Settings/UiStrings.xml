@@ -445,6 +445,10 @@ Version </en>
     <en>&amp;Update</en>
   </string>
   <string>
+    <source>下載一直中斷，請檢查網路連線後再試一次。</source>
+    <en>The download kept getting interrupted. Check your network connection and try again.</en>
+  </string>
+  <string>
     <source>更新失敗：</source>
     <en>Update failed: </en>
   </string>

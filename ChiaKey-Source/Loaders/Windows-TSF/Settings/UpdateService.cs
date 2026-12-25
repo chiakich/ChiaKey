@@ -31,6 +31,36 @@ namespace ChiaKey.Settings
         public DateTime Published;
     }
 
+    // What has arrived of one file so far, so a dropped connection can carry on from there.
+    internal sealed class PartialDownload
+    {
+        internal readonly long Limit;
+        internal readonly MemoryStream Data = new MemoryStream();
+        internal bool Resumed;
+        // told the percentage each time it changes, on the downloading thread
+        internal Action<int> Progress;
+        private int percent = -1;
+
+        internal PartialDownload(long limit) { Limit = limit; }
+
+        internal void Restart() { Data.SetLength(0); Resumed = false; }
+
+        internal void Report(long expected)
+        {
+            if (Progress == null || expected <= 0) return;
+            int now = (int)(Data.Length * 100 / expected);
+            if (now == percent) return;
+            percent = now;
+            Progress(now);
+        }
+
+        internal byte[] Bytes()
+        {
+            // GetBuffer spares a second copy of a 100 MB installer
+            return Data.Length == Data.Capacity ? Data.GetBuffer() : Data.ToArray();
+        }
+    }
+
     internal sealed class UpdateService
     {
         internal const string AppRepository = "https://github.com/chiakich/ChiaKey/releases/download/";
@@ -61,6 +91,18 @@ namespace ChiaKey.Settings
         internal readonly string AppReleaseVersion;
         internal readonly string AppUpdateVersion;
         internal Func<string, long, byte[]> Fetch;
+        // appends the rest of the file to what the partial download already holds
+        internal Action<string, PartialDownload> FetchPart;
+        internal Action<int> Pause = Thread.Sleep;
+        internal Func<string> InstalledVersion = ReadInstalledVersion;
+        // an attempt that brought at least DownloadProgress does not count
+        internal const int DownloadAttempts = 20;
+        internal const long DownloadProgress = 1024 * 1024;
+        // failures in a row that brought nothing new: each source three times, over
+        // about a minute, to outlast a change of network
+        internal const int StalledAttempts = 6;
+        // whole files of any kind that fail the hash
+        internal const int Mismatches = 4;
         // asks the desktop user about an app update the automatic pass found
         internal Action<UpdateOffer> PromptApp;
         // The TSF profile as Windows' input list names it: the language, then the text service
@@ -88,7 +130,15 @@ namespace ChiaKey.Settings
             AppUpdateVersion = installed.Success ? installed.Groups[1].Value : version.ToString(3);
             // the version tells old clients apart in the CDN's request log
             string agent = "ChiaKey-Windows-Updater/" + AppReleaseVersion;
-            Fetch = delegate(string url, long limit) { return Download(url, limit, agent); };
+            Fetch = delegate(string url, long limit)
+            {
+                PartialDownload whole = new PartialDownload(limit);
+                // callers retry or change source only for a network error
+                try { Download(url, whole, agent); }
+                catch (IOException error) { throw new WebException(error.Message, error); }
+                return whole.Bytes();
+            };
+            FetchPart = delegate(string url, PartialDownload part) { Download(url, part, agent); };
             ChangeInputList = delegate(string profile, bool remove)
             {
                 return InstallLayoutOrTip(profile, remove ? InstallLayoutOrTipUninstall : 0u);
@@ -276,7 +326,7 @@ namespace ChiaKey.Settings
             throw unreachable;
         }
 
-        private static byte[] Download(string url, long limit, string agent)
+        private static void Download(string url, PartialDownload part, string agent)
         {
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             Uri current = new Uri(url);
@@ -288,6 +338,7 @@ namespace ChiaKey.Settings
                 request.AllowAutoRedirect = false;
                 // a host that drops packets (GitHub on some networks) costs 10 s, not 30
                 request.Timeout = 10000; request.ReadWriteTimeout = 30000;
+                if (part.Data.Length > 0) request.AddRange(part.Data.Length);
                 using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
                 {
                     if ((int)response.StatusCode >= 300 && (int)response.StatusCode < 400)
@@ -299,21 +350,39 @@ namespace ChiaKey.Settings
                             throw new InvalidDataException("更新下載重新導向至不允許的位置。");
                         current = next; continue;
                     }
-                    if (response.ContentLength > limit) throw new InvalidDataException("更新檔案超過大小限制。");
-                    // sized up front: growing by doubling held up to twice the file, and ToArray a third copy
                     long expected = response.ContentLength;
+                    if (part.Data.Length > 0)
+                    {
+                        string range = response.Headers["Content-Range"] ?? "";
+                        if (response.StatusCode == HttpStatusCode.PartialContent &&
+                            range.StartsWith("bytes " + part.Data.Length.ToString(CultureInfo.InvariantCulture) + "-", StringComparison.Ordinal))
+                        {
+                            part.Resumed = true;
+                            if (expected >= 0) expected += part.Data.Length;
+                            // a server may send less than the rest of the file
+                            long total;
+                            if (long.TryParse(range.Substring(range.IndexOf('/') + 1), NumberStyles.None,
+                                CultureInfo.InvariantCulture, out total)) expected = total;
+                        }
+                        else if (response.StatusCode == HttpStatusCode.OK) part.Restart();
+                        else { part.Restart(); throw new IOException("Unexpected range: " + range); }
+                    }
+                    if (expected > part.Limit) throw new InvalidDataException("更新檔案超過大小限制。");
+                    // sized up front: growing by doubling held up to twice the file
+                    if (expected > part.Data.Capacity) part.Data.Capacity = (int)expected;
                     using (Stream input = response.GetResponseStream())
-                    using (MemoryStream output = expected > 0 ? new MemoryStream((int)expected) : new MemoryStream())
                     {
                         byte[] buffer = new byte[65536]; int count;
                         while ((count = input.Read(buffer, 0, buffer.Length)) != 0)
                         {
-                            if (output.Length + count > limit) throw new InvalidDataException("更新檔案超過大小限制。");
-                            output.Write(buffer, 0, count);
+                            if (part.Data.Length + count > part.Limit) throw new InvalidDataException("更新檔案超過大小限制。");
+                            part.Data.Write(buffer, 0, count);
+                            part.Report(expected);
                         }
-                        if (output.Length == output.Capacity) return output.GetBuffer();
-                        return output.ToArray();
                     }
+                    // a connection closed early can read as a normal end
+                    if (expected >= 0 && part.Data.Length < expected) throw new IOException("The connection closed early.");
+                    return;
                 }
             }
             throw new InvalidDataException("更新下載重新導向次數過多。");
@@ -524,14 +593,18 @@ namespace ChiaKey.Settings
             Directory.SetAccessControl(Root, acl);
         }
 
-        private static void PruneDirectories(string root, params string[] keep)
+        // A recent download may still be waiting for its installer in another window.
+        private static void PruneDirectories(string root)
         {
             try
             {
                 foreach (string directory in Directory.GetDirectories(root))
                 {
-                    if (Array.Exists(keep, name => string.Equals(name, Path.GetFileName(directory), StringComparison.OrdinalIgnoreCase))) continue;
-                    try { Directory.Delete(directory, true); }
+                    try
+                    {
+                        if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(directory) > TimeSpan.FromDays(1))
+                            Directory.Delete(directory, true);
+                    }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
                 }
@@ -540,12 +613,59 @@ namespace ChiaKey.Settings
             catch (UnauthorizedAccessException) { }
         }
 
-        internal string DownloadApp(UpdateOffer offer)
+        // The CDN and GitHub carry the same files under the same tag.
+        internal static string MirrorUrl(string url)
+        {
+            string cdn = AppCdn + "releases/";
+            if (url.StartsWith(cdn, StringComparison.Ordinal)) return AppRepository + url.Substring(cdn.Length);
+            if (url.StartsWith(AppRepository, StringComparison.Ordinal)) return cdn + url.Substring(AppRepository.Length);
+            return url;
+        }
+
+        // The signed hash vouches for the whole file, so its parts may come from either source.
+        private byte[] FetchInstaller(UpdateOffer offer, Action<int> progress)
+        {
+            PartialDownload part = new PartialDownload(256L * 1024 * 1024) { Progress = progress };
+            string url = offer.Url;
+            Exception failure = null;
+            int attempts = 0, stalled = 0, wrong = 0, mismatched = 0;
+            while (attempts < DownloadAttempts && stalled < StalledAttempts)
+            {
+                if (failure != null) Pause(1000 << stalled);
+                long before = part.Data.Length;
+                try
+                {
+                    FetchPart(url, part);
+                    byte[] bytes = part.Bytes();
+                    if (Hash(bytes) == offer.Sha256 && bytes.Length >= 2 && bytes[0] == 'M' && bytes[1] == 'Z') return bytes;
+                    failure = new InvalidDataException("本體更新校驗失敗，未執行安裝器。");
+                    // joined parts may just not fit together; only clean copies tell a bad file
+                    if ((!part.Resumed && ++wrong == 2) || ++mismatched == Mismatches) throw failure;
+                    part.Restart();
+                    attempts = stalled = 0; // the other source still gets its turn
+                }
+                catch (WebException error)
+                {
+                    failure = error;
+                    HttpWebResponse response = error.Response as HttpWebResponse;
+                    if (response != null && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable) part.Restart();
+                    if (response != null) response.Close();
+                }
+                catch (IOException error) { failure = error; }
+                long gained = part.Data.Length - before;
+                if (gained < DownloadProgress) ++attempts;
+                if (gained > 0) { stalled = 0; continue; }
+                ++stalled;
+                url = MirrorUrl(url);
+            }
+            if (failure is InvalidDataException) throw failure;
+            throw new IOException(Ui.Text("下載一直中斷，請檢查網路連線後再試一次。") + " (" + failure.Message + ")", failure);
+        }
+
+        internal string DownloadApp(UpdateOffer offer, Action<int> progress = null)
         {
             PrepareRoot();
-            byte[] bytes = Fetch(offer.Url, 256L * 1024 * 1024);
-            if (Hash(bytes) != offer.Sha256 || bytes.Length < 2 || bytes[0] != 'M' || bytes[1] != 'Z')
-                throw new InvalidDataException("本體更新校驗失敗，未執行安裝器。");
+            byte[] bytes = FetchInstaller(offer, progress);
             string downloads = Path.Combine(Root, "Downloads");
             Directory.CreateDirectory(downloads);
             PruneDirectories(downloads);
@@ -554,6 +674,28 @@ namespace ChiaKey.Settings
             string path = Path.Combine(directory, Component(offer.Filename));
             File.WriteAllBytes(path, bytes);
             return path;
+        }
+
+        // The installer publishes its version folder last, so this is what new apps already load.
+        private static string ReadInstalledVersion()
+        {
+            using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"Software\ChiaKey\Tsf"))
+                return key == null ? null : VersionOfBackend(key.GetValue("BackendPathV1") as string);
+        }
+
+        internal static string VersionOfBackend(string path)
+        {
+            Match folder = Regex.Match(path ?? "",
+                @"\\(\d+\.\d+\.\d+(?:-beta\.[1-9][0-9]*)?)\\(?:x86\\)?ChiaKeyTsf\.dll\z", RegexOptions.IgnoreCase);
+            return folder.Success ? folder.Groups[1].Value : null;
+        }
+
+        // Another window can install a newer version while a download waits to retry. The same version
+        // installs again: its setup may be unfinished, or belong to another account.
+        internal bool NewerInstalled(UpdateOffer offer)
+        {
+            string installed = InstalledVersion();
+            return installed != null && CompareAppVersions(installed, offer.Version) > 0;
         }
 
         // A silent install shows only the UAC prompt; the installer's pages and message boxes stay hidden.

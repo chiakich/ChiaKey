@@ -23,6 +23,8 @@ static NSString *const ChiaKeyApplicationReleasesURL =
     @"https://api.github.com/repos/chiakich/ChiaKey/releases";
 static NSString *const ChiaKeyReleaseNotesCDNPrefix =
     @"https://cdn.chiaki.ch/chiakey/updates/macos/releases/";
+static NSString *const ChiaKeyPackageCDNPrefix =
+    @"https://cdn.chiaki.ch/chiakey/releases/";
 static NSString *const ChiaKeyReleaseDownloadPrefix =
     @"https://github.com/chiakich/ChiaKey/releases/download/";
 static NSString *const ChiaKeyReleasePagePrefix =
@@ -31,6 +33,13 @@ static NSString *const ChiaKeySkippedApplicationVersionKey =
     @"ChiaKeySkippedApplicationVersion";
 static NSString *const ChiaKeyIMEBundleIdentifierString =
     @"com.chiakey.inputmethod.ChiaKey";
+
+// An attempt that brought at least kDownloadProgress does not count.
+static const NSUInteger kDownloadAttempts = 20;
+static const int64_t kDownloadProgress = 1024 * 1024;
+// Failures in a row that brought nothing new: each source three times, over
+// about a minute, to outlast a change of network.
+static const NSUInteger kStalledAttempts = 6;
 
 @implementation ChiaKeyUpdateRelease
 
@@ -150,7 +159,11 @@ static const NSUInteger kChiaKeyReleaseNotesMaxBytes = 64 * 1024;
   [_progressHandler release];
   [_downloadCompletionHandler release];
   [_downloadDestinationPath release];
+  [_downloadTag release];
   [_expectedSHA256 release];
+  [_downloadURL release];
+  [_resumeData release];
+  [_downloadedBytes release];
   [super dealloc];
 }
 
@@ -236,22 +249,29 @@ static const NSUInteger kChiaKeyReleaseNotesMaxBytes = 64 * 1024;
 
 + (NSString *)installedApplicationVersion {
   NSString *path = [self installedApplicationBundlePath];
-  NSBundle *bundle = [path length] ? [NSBundle bundleWithPath:path] : nil;
-  return [self releaseVersionOfBundle:bundle];
+  if (![path length]) return nil;
+  // NSBundle keeps what it first read, even after an update replaced the app
+  return [self _releaseVersionInInfo:
+                   [NSDictionary
+                       dictionaryWithContentsOfFile:
+                           [path stringByAppendingPathComponent:
+                                     @"Contents/Info.plist"]]];
 }
 
 + (NSString *)releaseVersionOfBundle:(NSBundle *)bundle {
-  if (!bundle) return nil;
+  return [self _releaseVersionInInfo:[bundle infoDictionary]];
+}
 
++ (NSString *)_releaseVersionInInfo:(NSDictionary *)info {
   // CFBundleVersion must stay purely numeric, so the release tag -- which may
   // carry a pre-release suffix like "-beta.2" -- is stamped into its own key.
   // Without the suffix a beta install reports its stable core and semver
   // precedence then hides every later beta of, and the final, that version.
-  NSString *version = [bundle objectForInfoDictionaryKey:@"ChiaKeyReleaseTag"];
+  NSString *version = [info objectForKey:@"ChiaKeyReleaseTag"];
   if (![version length])
-    version = [bundle objectForInfoDictionaryKey:@"CFBundleVersion"];
+    version = [info objectForKey:@"CFBundleVersion"];
   if (![version length])
-    version = [bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    version = [info objectForKey:@"CFBundleShortVersionString"];
 
   return version;
 }
@@ -938,8 +958,8 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
 
 #pragma mark Download
 
-// Sole owner of this directory, so it can be cleared wholesale.
-static NSString *CKUpdateDownloadDirectory(void) {
+// Shared by the Updater and Preferences; each download gets its own folder here.
+- (NSString *)_downloadDirectory {
   return [NSTemporaryDirectory() stringByAppendingPathComponent:@"ChiaKeyUpdates"];
 }
 
@@ -975,6 +995,30 @@ static NSString *CKUpdateDownloadDirectory(void) {
   }
 }
 
+- (void)_removeDownload {
+  if (_downloadDestinationPath)
+    [[NSFileManager defaultManager]
+        removeItemAtPath:[_downloadDestinationPath
+                             stringByDeletingLastPathComponent]
+                   error:NULL];
+}
+
+// A cancelled or failed install leaves its package behind. A recent one may
+// still be waiting for its installer in the other app.
+- (void)_removeAbandonedDownloads {
+  NSFileManager *fileManager = [NSFileManager defaultManager];
+  NSString *directory = [self _downloadDirectory];
+  for (NSString *name in [fileManager contentsOfDirectoryAtPath:directory
+                                                          error:NULL]) {
+    NSString *path = [directory stringByAppendingPathComponent:name];
+    NSDate *modified = [[fileManager attributesOfItemAtPath:path
+                                                      error:NULL]
+        fileModificationDate];
+    if (modified && [modified timeIntervalSinceNow] < -24.0 * 60.0 * 60.0)
+      [fileManager removeItemAtPath:path error:NULL];
+  }
+}
+
 - (void)downloadPackageForRelease:(ChiaKeyUpdateRelease *)release
                          progress:(void (^)(double))progress
                        completion:(void (^)(NSString *, NSError *))completion {
@@ -987,11 +1031,10 @@ static NSString *CKUpdateDownloadDirectory(void) {
     return;
   }
 
-  NSString *directory = CKUpdateDownloadDirectory();
-
-  // A download abandoned by a cancelled or failed install would otherwise sit
-  // here until the system cleans its temporary directory.
-  [[NSFileManager defaultManager] removeItemAtPath:directory error:NULL];
+  [self _removeDownload];
+  [self _removeAbandonedDownloads];
+  NSString *directory = [[self _downloadDirectory]
+      stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
 
   [_progressHandler release];
   _progressHandler = [progress copy];
@@ -1001,19 +1044,102 @@ static NSString *CKUpdateDownloadDirectory(void) {
   _downloadDestinationPath =
       [[directory stringByAppendingPathComponent:
                       [self _safePackageFileNameForRelease:release]] copy];
+  [_downloadTag release];
+  _downloadTag = [[release tag] copy];
   [_expectedSHA256 release];
   _expectedSHA256 = [[release packageSHA256] copy];
+  [_downloadURL release];
+  _downloadURL = [[release packageURL] copy];
+  [_resumeData release];
+  _resumeData = [[NSMutableDictionary alloc] init];
+  [_downloadedBytes release];
+  _downloadedBytes = [[NSMutableDictionary alloc] init];
+  _downloadAttempts = _stalledAttempts = _wrongDownloads = 0;
 
   if (!_downloadSession) {
     NSURLSessionConfiguration *configuration =
         [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    [configuration setTimeoutIntervalForRequest:30.0];
     _downloadSession =
         [[NSURLSession sessionWithConfiguration:configuration
                                        delegate:self
                                   delegateQueue:nil] retain];
   }
 
-  [[_downloadSession downloadTaskWithURL:url] resume];
+  [self _startDownloadTask];
+}
+
+- (void)_startDownloadTask {
+  _taskBytes = 0;
+  NSData *resumeData = [_resumeData objectForKey:_downloadURL];
+  NSURLSessionDownloadTask *task =
+      resumeData
+          ? [_downloadSession downloadTaskWithResumeData:resumeData]
+          : [_downloadSession
+                downloadTaskWithURL:[NSURL URLWithString:_downloadURL]];
+  [task resume];
+}
+
+// The CDN and GitHub carry the same packages under the same tag.
+- (NSString *)_mirrorOfPackageURL:(NSString *)url {
+  if ([url hasPrefix:ChiaKeyPackageCDNPrefix])
+    return [ChiaKeyReleaseDownloadPrefix
+        stringByAppendingString:
+            [url substringFromIndex:[ChiaKeyPackageCDNPrefix length]]];
+  if ([url hasPrefix:ChiaKeyReleaseDownloadPrefix])
+    return [ChiaKeyPackageCDNPrefix
+        stringByAppendingString:
+            [url substringFromIndex:[ChiaKeyReleaseDownloadPrefix length]]];
+  return url;
+}
+
+- (NSTimeInterval)_retryDelay {
+  return (NSTimeInterval)(1 << _stalledAttempts);
+}
+
+- (void)_reportProgress:(double)fraction {
+  void (^handler)(double) = [[_progressHandler retain] autorelease];
+  if (!handler) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    handler(fraction);
+  });
+}
+
+- (void)_retryDownloadAfterError:(NSError *)error {
+  int64_t before = [[_downloadedBytes objectForKey:_downloadURL] longLongValue];
+  // without resume data the next attempt starts over, so nothing was gained
+  BOOL resumable = [_resumeData objectForKey:_downloadURL] != nil;
+  int64_t gained = resumable ? _taskBytes - before : 0;
+  if (!resumable)
+    [_downloadedBytes removeObjectForKey:_downloadURL];
+  else if (gained > 0)
+    [_downloadedBytes setObject:[NSNumber numberWithLongLong:_taskBytes]
+                         forKey:_downloadURL];
+
+  if (gained < kDownloadProgress) _downloadAttempts++;
+  if (gained > 0) {
+    _stalledAttempts = 0;
+  } else {
+    _stalledAttempts++;
+    NSString *mirror = [[self _mirrorOfPackageURL:_downloadURL] copy];
+    [_downloadURL release];
+    _downloadURL = mirror;
+  }
+  if (_downloadAttempts >= kDownloadAttempts ||
+      _stalledAttempts >= kStalledAttempts) {
+    [self _finishDownloadWithPath:nil error:error];
+    return;
+  }
+
+  // the next attempt starts from nothing, so the last percentage is not true
+  if (![_resumeData objectForKey:_downloadURL]) [self _reportProgress:-1.0];
+
+  dispatch_after(
+      dispatch_time(DISPATCH_TIME_NOW,
+                    (int64_t)([self _retryDelay] * NSEC_PER_SEC)),
+      dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        [self _startDownloadTask];
+      });
 }
 
 #pragma mark NSURLSessionDownloadDelegate
@@ -1023,16 +1149,17 @@ static NSString *CKUpdateDownloadDirectory(void) {
                  didWriteData:(int64_t)bytesWritten
             totalBytesWritten:(int64_t)totalBytesWritten
     totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
-  if (!_progressHandler) return;
+  // An error page is not part of the package.
+  if ([[downloadTask response] isKindOfClass:[NSHTTPURLResponse class]] &&
+      [(NSHTTPURLResponse *)[downloadTask response] statusCode] >= 400)
+    return;
+  _taskBytes = totalBytesWritten;
 
   double fraction =
       (totalBytesExpectedToWrite > 0)
           ? (double)totalBytesWritten / (double)totalBytesExpectedToWrite
           : -1.0;
-  void (^handler)(double) = [[_progressHandler retain] autorelease];
-  dispatch_async(dispatch_get_main_queue(), ^{
-    handler(fraction);
-  });
+  [self _reportProgress:fraction];
 }
 
 - (void)URLSession:(NSURLSession *)session
@@ -1043,10 +1170,11 @@ static NSString *CKUpdateDownloadDirectory(void) {
           ? [(NSHTTPURLResponse *)[downloadTask response] statusCode]
           : 0;
   if (statusCode >= 400) {
-    [self _finishDownloadWithPath:nil
-                            error:[self _errorWithDescription:
-                                            @"GitHub returned an error."
-                                                         code:statusCode]];
+    // the system has already discarded the part it refers to, even for a 503
+    [_resumeData removeObjectForKey:_downloadURL];
+    [self _retryDownloadAfterError:
+              [self _errorWithDescription:@"The server returned an error."
+                                     code:statusCode]];
     return;
   }
 
@@ -1063,10 +1191,17 @@ static NSString *CKUpdateDownloadDirectory(void) {
     [fileManager removeItemAtURL:destinationURL error:nil];
     [fileManager moveItemAtURL:location toURL:destinationURL error:&error];
   }
-  if (!error) {
-    [self _verifySHA256OfFileAtPath:_downloadDestinationPath
-                           expected:_expectedSHA256
-                              error:&error];
+  if (!error &&
+      ![self _verifySHA256OfFileAtPath:_downloadDestinationPath
+                              expected:_expectedSHA256
+                                 error:&error] &&
+      [_expectedSHA256 length] && ++_wrongDownloads < 2) {
+    // One source may hold a bad copy; give the other a chance.
+    [fileManager removeItemAtURL:destinationURL error:nil];
+    [_resumeData removeObjectForKey:_downloadURL];
+    _downloadAttempts = _stalledAttempts = 0;
+    [self _retryDownloadAfterError:error];
+    return;
   }
   if (!error) {
     [self _validatePackageAtPath:_downloadDestinationPath error:&error];
@@ -1084,7 +1219,20 @@ static NSString *CKUpdateDownloadDirectory(void) {
                     task:(NSURLSessionTask *)task
     didCompleteWithError:(NSError *)error {
   // Success is reported by didFinishDownloadingToURL, which runs first.
-  if (error) [self _finishDownloadWithPath:nil error:error];
+  if (!error) return;
+
+  NSData *resumeData =
+      [[error userInfo] objectForKey:NSURLSessionDownloadTaskResumeData];
+  NSInteger statusCode =
+      [[task response] isKindOfClass:[NSHTTPURLResponse class]]
+          ? [(NSHTTPURLResponse *)[task response] statusCode]
+          : 0;
+  // resuming an error page would join it to the package
+  if (resumeData && statusCode < 400)
+    [_resumeData setObject:resumeData forKey:_downloadURL];
+  else
+    [_resumeData removeObjectForKey:_downloadURL];
+  [self _retryDownloadAfterError:error];
 }
 
 #pragma mark Install
@@ -1123,7 +1271,21 @@ static NSString *CKAppleScriptStringLiteral(NSString *value) {
   return @"/";
 }
 
+// The other app can install a newer version while a download waits to retry. The
+// same version installs again: its input source may not be registered yet.
+- (BOOL)_isNewerVersionInstalled {
+  NSString *installed = [[self class] installedApplicationVersion];
+  return [installed length] && [_downloadTag length] &&
+         [[self class] compareVersion:installed
+                            toVersion:_downloadTag] == NSOrderedDescending;
+}
+
 - (BOOL)installDownloadedPackageAtPath:(NSString *)path error:(NSError **)error {
+  if ([self _isNewerVersionInstalled]) {
+    [self _removeDownload];
+    return YES;
+  }
+
   NSString *target = [[self class] _installTargetForInstalledBundle];
   // A per-user install (target CurrentUserHomeDirectory) writes only under the
   // home directory, so installer runs as the current user with no authorization
@@ -1168,8 +1330,7 @@ static NSString *CKAppleScriptStringLiteral(NSString *value) {
   [task waitUntilExit];
   if ([task terminationStatus] == 0) {
     // installer has read the package; nothing reinstalls from this copy.
-    [[NSFileManager defaultManager] removeItemAtPath:CKUpdateDownloadDirectory()
-                                               error:NULL];
+    [self _removeDownload];
     return YES;
   }
 
