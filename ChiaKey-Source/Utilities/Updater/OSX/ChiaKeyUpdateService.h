@@ -106,7 +106,7 @@ extern NSString *const ChiaKeyIncludeBetaReleasesDefaultsKey;
 // with no prompt; a legacy system-domain install raises one admin authorization
 // prompt. Blocks until installer exits, so call it off the main thread. Returns
 // NO and fills *error on cancellation (code -128) or installer failure. Does
-// nothing and returns YES if that version or a newer one is already in place.
+// nothing and returns YES if a newer version is already in place.
 - (BOOL)installDownloadedPackageAtPath:(NSString *)path error:(NSError **)error;
 
 @end

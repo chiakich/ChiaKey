@@ -690,11 +690,12 @@ namespace ChiaKey.Settings
             return folder.Success ? folder.Groups[1].Value : null;
         }
 
-        // Another window can install this version or a newer one while a download waits to retry.
-        internal bool AlreadyInstalled(UpdateOffer offer)
+        // Another window can install a newer version while a download waits to retry. The same version
+        // installs again: its setup may be unfinished, or belong to another account.
+        internal bool NewerInstalled(UpdateOffer offer)
         {
             string installed = InstalledVersion();
-            return installed != null && CompareAppVersions(installed, offer.Version) >= 0;
+            return installed != null && CompareAppVersions(installed, offer.Version) > 0;
         }
 
         // A silent install shows only the UAC prompt; the installer's pages and message boxes stay hidden.

@@ -1271,17 +1271,17 @@ static NSString *CKAppleScriptStringLiteral(NSString *value) {
   return @"/";
 }
 
-// The other app can install this version or a newer one while a download waits
-// to retry.
-- (BOOL)_isDownloadAlreadyInstalled {
+// The other app can install a newer version while a download waits to retry. The
+// same version installs again: its input source may not be registered yet.
+- (BOOL)_isNewerVersionInstalled {
   NSString *installed = [[self class] installedApplicationVersion];
   return [installed length] && [_downloadTag length] &&
          [[self class] compareVersion:installed
-                            toVersion:_downloadTag] != NSOrderedAscending;
+                            toVersion:_downloadTag] == NSOrderedDescending;
 }
 
 - (BOOL)installDownloadedPackageAtPath:(NSString *)path error:(NSError **)error {
-  if ([self _isDownloadAlreadyInstalled]) {
+  if ([self _isNewerVersionInstalled]) {
     [self _removeDownload];
     return YES;
   }

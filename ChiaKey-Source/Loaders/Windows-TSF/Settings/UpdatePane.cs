@@ -245,7 +245,7 @@ namespace ChiaKey.Settings
                 });
                 await Task.Run(delegate { installer = service.DownloadApp(offer, percent.Report); });
                 if (IsDisposed) return;
-                if (service.AlreadyInstalled(offer))
+                if (service.NewerInstalled(offer))
                 {
                     section.offer = null;
                     section.status.Text = Ui.Text("已是最新版本。");
@@ -378,7 +378,7 @@ namespace ChiaKey.Settings
                 string installer = await Task.Run(delegate { return service.DownloadApp(offer, percent.Report); });
                 progress.Style = ProgressBarStyle.Marquee;
                 int code = 0;
-                if (!service.AlreadyInstalled(offer))
+                if (!service.NewerInstalled(offer))
                 {
                     message.Text = Ui.Text("正在安裝千秋輸入法 ") + offer.Version + "…";
                     System.Diagnostics.Process process = UpdateService.InstallApp(installer, offer.Sha256, null, true);
