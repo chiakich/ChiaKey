@@ -46,6 +46,7 @@ extern NSString *const ChiaKeyIncludeBetaReleasesDefaultsKey;
   void (^_progressHandler)(double);
   void (^_downloadCompletionHandler)(NSString *, NSError *);
   NSString *_downloadDestinationPath;
+  NSString *_downloadTag;
   NSString *_expectedSHA256;
   NSString *_downloadURL;
   // both keyed by URL: each source resumes from its own partial file
@@ -104,7 +105,8 @@ extern NSString *const ChiaKeyIncludeBetaReleasesDefaultsKey;
 // per-user install (bundle under the home directory) runs as the current user
 // with no prompt; a legacy system-domain install raises one admin authorization
 // prompt. Blocks until installer exits, so call it off the main thread. Returns
-// NO and fills *error on cancellation (code -128) or installer failure.
+// NO and fills *error on cancellation (code -128) or installer failure. Does
+// nothing and returns YES if that version or a newer one is already in place.
 - (BOOL)installDownloadedPackageAtPath:(NSString *)path error:(NSError **)error;
 
 @end

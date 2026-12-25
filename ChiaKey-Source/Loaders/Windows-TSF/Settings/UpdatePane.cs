@@ -245,6 +245,12 @@ namespace ChiaKey.Settings
                 });
                 await Task.Run(delegate { installer = service.DownloadApp(offer, percent.Report); });
                 if (IsDisposed) return;
+                if (service.AlreadyInstalled(offer))
+                {
+                    section.offer = null;
+                    section.status.Text = Ui.Text("已是最新版本。");
+                    return;
+                }
                 UpdateService.InstallApp(installer, offer.Sha256);
                 section.status.Text = Ui.Text("已開啟安裝器。");
             }
@@ -371,15 +377,19 @@ namespace ChiaKey.Settings
                 });
                 string installer = await Task.Run(delegate { return service.DownloadApp(offer, percent.Report); });
                 progress.Style = ProgressBarStyle.Marquee;
-                message.Text = Ui.Text("正在安裝千秋輸入法 ") + offer.Version + "…";
-                System.Diagnostics.Process process = UpdateService.InstallApp(installer, offer.Sha256, null, true);
-                int code = await Task.Run(delegate
+                int code = 0;
+                if (!service.AlreadyInstalled(offer))
                 {
-                    using (process) { process.WaitForExit(); return process.ExitCode; }
-                });
+                    message.Text = Ui.Text("正在安裝千秋輸入法 ") + offer.Version + "…";
+                    System.Diagnostics.Process process = UpdateService.InstallApp(installer, offer.Sha256, null, true);
+                    code = await Task.Run(delegate
+                    {
+                        using (process) { process.WaitForExit(); return process.ExitCode; }
+                    });
+                }
                 // Setup elevates itself, so a declined UAC prompt ends it with 2 (cancelled before installing)
                 message.Text = code == 0
-                    ? Ui.Text("已更新至 ") + offer.Version + Ui.Text("。開著的程式會在輸入閒置時自動載入新版。")
+                    ? Ui.Text("已更新至 ") + (service.InstalledVersion() ?? offer.Version) + Ui.Text("。開著的程式會在輸入閒置時自動載入新版。")
                     : code == 2 ? Ui.Text("已取消安裝。")
                     : Ui.Text("安裝沒有完成（代碼 ") + code + Ui.Text("）。");
             }

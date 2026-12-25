@@ -159,6 +159,7 @@ static const NSUInteger kChiaKeyReleaseNotesMaxBytes = 64 * 1024;
   [_progressHandler release];
   [_downloadCompletionHandler release];
   [_downloadDestinationPath release];
+  [_downloadTag release];
   [_expectedSHA256 release];
   [_downloadURL release];
   [_resumeData release];
@@ -248,22 +249,29 @@ static const NSUInteger kChiaKeyReleaseNotesMaxBytes = 64 * 1024;
 
 + (NSString *)installedApplicationVersion {
   NSString *path = [self installedApplicationBundlePath];
-  NSBundle *bundle = [path length] ? [NSBundle bundleWithPath:path] : nil;
-  return [self releaseVersionOfBundle:bundle];
+  if (![path length]) return nil;
+  // NSBundle keeps what it first read, even after an update replaced the app
+  return [self _releaseVersionInInfo:
+                   [NSDictionary
+                       dictionaryWithContentsOfFile:
+                           [path stringByAppendingPathComponent:
+                                     @"Contents/Info.plist"]]];
 }
 
 + (NSString *)releaseVersionOfBundle:(NSBundle *)bundle {
-  if (!bundle) return nil;
+  return [self _releaseVersionInInfo:[bundle infoDictionary]];
+}
 
++ (NSString *)_releaseVersionInInfo:(NSDictionary *)info {
   // CFBundleVersion must stay purely numeric, so the release tag -- which may
   // carry a pre-release suffix like "-beta.2" -- is stamped into its own key.
   // Without the suffix a beta install reports its stable core and semver
   // precedence then hides every later beta of, and the final, that version.
-  NSString *version = [bundle objectForInfoDictionaryKey:@"ChiaKeyReleaseTag"];
+  NSString *version = [info objectForKey:@"ChiaKeyReleaseTag"];
   if (![version length])
-    version = [bundle objectForInfoDictionaryKey:@"CFBundleVersion"];
+    version = [info objectForKey:@"CFBundleVersion"];
   if (![version length])
-    version = [bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    version = [info objectForKey:@"CFBundleShortVersionString"];
 
   return version;
 }
@@ -950,7 +958,7 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
 
 #pragma mark Download
 
-// Sole owner of this directory, so it can be cleared wholesale.
+// Shared by the Updater and Preferences; each download gets its own folder here.
 - (NSString *)_downloadDirectory {
   return [NSTemporaryDirectory() stringByAppendingPathComponent:@"ChiaKeyUpdates"];
 }
@@ -987,6 +995,30 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
   }
 }
 
+- (void)_removeDownload {
+  if (_downloadDestinationPath)
+    [[NSFileManager defaultManager]
+        removeItemAtPath:[_downloadDestinationPath
+                             stringByDeletingLastPathComponent]
+                   error:NULL];
+}
+
+// A cancelled or failed install leaves its package behind. A recent one may
+// still be waiting for its installer in the other app.
+- (void)_removeAbandonedDownloads {
+  NSFileManager *fileManager = [NSFileManager defaultManager];
+  NSString *directory = [self _downloadDirectory];
+  for (NSString *name in [fileManager contentsOfDirectoryAtPath:directory
+                                                          error:NULL]) {
+    NSString *path = [directory stringByAppendingPathComponent:name];
+    NSDate *modified = [[fileManager attributesOfItemAtPath:path
+                                                      error:NULL]
+        fileModificationDate];
+    if (modified && [modified timeIntervalSinceNow] < -24.0 * 60.0 * 60.0)
+      [fileManager removeItemAtPath:path error:NULL];
+  }
+}
+
 - (void)downloadPackageForRelease:(ChiaKeyUpdateRelease *)release
                          progress:(void (^)(double))progress
                        completion:(void (^)(NSString *, NSError *))completion {
@@ -999,11 +1031,10 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
     return;
   }
 
-  NSString *directory = [self _downloadDirectory];
-
-  // A download abandoned by a cancelled or failed install would otherwise sit
-  // here until the system cleans its temporary directory.
-  [[NSFileManager defaultManager] removeItemAtPath:directory error:NULL];
+  [self _removeDownload];
+  [self _removeAbandonedDownloads];
+  NSString *directory = [[self _downloadDirectory]
+      stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
 
   [_progressHandler release];
   _progressHandler = [progress copy];
@@ -1013,6 +1044,8 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
   _downloadDestinationPath =
       [[directory stringByAppendingPathComponent:
                       [self _safePackageFileNameForRelease:release]] copy];
+  [_downloadTag release];
+  _downloadTag = [[release tag] copy];
   [_expectedSHA256 release];
   _expectedSHA256 = [[release packageSHA256] copy];
   [_downloadURL release];
@@ -1231,7 +1264,21 @@ static NSString *CKAppleScriptStringLiteral(NSString *value) {
   return @"/";
 }
 
+// The other app can install this version or a newer one while a download waits
+// to retry.
+- (BOOL)_isDownloadAlreadyInstalled {
+  NSString *installed = [[self class] installedApplicationVersion];
+  return [installed length] && [_downloadTag length] &&
+         [[self class] compareVersion:installed
+                            toVersion:_downloadTag] != NSOrderedAscending;
+}
+
 - (BOOL)installDownloadedPackageAtPath:(NSString *)path error:(NSError **)error {
+  if ([self _isDownloadAlreadyInstalled]) {
+    [self _removeDownload];
+    return YES;
+  }
+
   NSString *target = [[self class] _installTargetForInstalledBundle];
   // A per-user install (target CurrentUserHomeDirectory) writes only under the
   // home directory, so installer runs as the current user with no authorization
@@ -1276,8 +1323,7 @@ static NSString *CKAppleScriptStringLiteral(NSString *value) {
   [task waitUntilExit];
   if ([task terminationStatus] == 0) {
     // installer has read the package; nothing reinstalls from this copy.
-    [[NSFileManager defaultManager] removeItemAtPath:[self _downloadDirectory]
-                                               error:NULL];
+    [self _removeDownload];
     return YES;
   }
 

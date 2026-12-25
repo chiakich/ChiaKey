@@ -86,12 +86,16 @@ static BOOL CKFrontmostApplicationIsFullScreen(void) {
 - (void)_showUpdatedAlert {
   [NSApp activateIgnoringOtherApps:YES];
 
+  // Preferences may have installed a newer one meanwhile
+  NSString *installed = [ChiaKeyUpdateService installedApplicationVersion];
   NSAlert *alert = [[[NSAlert alloc] init] autorelease];
   [alert setMessageText:[NSString
                             stringWithFormat:NSLocalizedString(
                                                  @"ChiaKey has been updated to %@.",
                                                  nil),
-                                             [_release tag]]];
+                                             [installed length]
+                                                 ? installed
+                                                 : [_release tag]]];
   [alert addButtonWithTitle:NSLocalizedString(@"OK", nil)];
   [alert runModal];
   [self _quit];

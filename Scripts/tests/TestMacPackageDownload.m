@@ -9,8 +9,10 @@
 
 @interface ChiaKeyUpdateService (DownloadTests)
 - (NSString *)_mirrorOfPackageURL:(NSString *)url;
+- (BOOL)_isDownloadAlreadyInstalled;
 @end
 
+static NSString *gInstalled;
 static NSData *gFile;
 static NSMutableArray *gRequests;
 static int gListener;
@@ -27,6 +29,9 @@ static void Check(BOOL condition, NSString *message) {
 @property(assign) NSString *mirror;
 @end
 @implementation TestService
++ (NSString *)installedApplicationVersion {
+  return gInstalled;
+}
 - (BOOL)_validatePackageAtPath:(NSString *)path error:(NSError **)error {
   return YES;
 }
@@ -139,10 +144,14 @@ static NSString *SHA256(NSData *data) {
 
 static NSString *gBase;
 
+static TestService *gService;
+static NSString *gPath;
+
 static NSData *Fetch(NSString *path, NSString *mirror, NSMutableArray *progress,
                      NSError **error) {
   [gRequests removeAllObjects];
   TestService *service = [[TestService alloc] init];
+  gService = service;
   if (mirror) service.mirror = [gBase stringByAppendingString:mirror];
   ChiaKeyUpdateRelease *release =
       [[[ChiaKeyUpdateRelease alloc] init] autorelease];
@@ -160,6 +169,7 @@ static NSData *Fetch(NSString *path, NSString *mirror, NSMutableArray *progress,
       completion:^(NSString *file, NSError *problem) {
         result = file ? [[NSData alloc] initWithContentsOfFile:file] : nil;
         failure = [problem retain];
+        gPath = [file copy];
         done = YES;
       }];
   NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:30.0];
@@ -238,6 +248,47 @@ int main(int argc, char **argv) {
           @"progress after starting over counts again");
     Check(Fetch(@"/dead", nil, nil, &error) == nil && error,
           @"a dead network is reported");
+
+    Fetch(@"/good", nil, nil, &error);
+    TestService *first = gService;
+    NSString *firstPath = gPath;
+    Check([Fetch(@"/good", nil, nil, &error) isEqual:gFile] &&
+              ![gPath isEqual:firstPath] &&
+              [[NSData dataWithContentsOfFile:firstPath] isEqual:gFile],
+          @"a second download leaves the first one's package alone");
+    gInstalled = @"9.9.8";
+    Check(![first _isDownloadAlreadyInstalled], @"an older version is updated");
+    gInstalled = nil;
+    Check(![first _isDownloadAlreadyInstalled], @"an unknown version is updated");
+    gInstalled = @"9.9.9-beta.2";
+    Check(![first _isDownloadAlreadyInstalled], @"a beta is updated to its final");
+    for (NSString *installed in @[ @"9.9.9", @"10.0.0-beta.1" ]) {
+      gInstalled = installed;
+      Check([first _isDownloadAlreadyInstalled],
+            @"a waiting download never replaces the same or a newer version");
+    }
+    // returns before any installer runs
+    Check([first installDownloadedPackageAtPath:firstPath error:&error] &&
+              ![[NSFileManager defaultManager] fileExistsAtPath:firstPath] &&
+              [[NSFileManager defaultManager] fileExistsAtPath:gPath],
+          @"finishing removes only its own package");
+
+    NSString *stale = [gDirectory stringByAppendingPathComponent:@"stale"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:stale
+                              withIntermediateDirectories:YES
+                                               attributes:nil
+                                                    error:NULL];
+    [[NSFileManager defaultManager]
+        setAttributes:@{
+          NSFileModificationDate : [NSDate dateWithTimeIntervalSinceNow:-90000]
+        }
+         ofItemAtPath:stale
+                error:NULL];
+    NSString *recentPath = gPath;
+    Fetch(@"/good", nil, nil, &error);
+    Check(![[NSFileManager defaultManager] fileExistsAtPath:stale] &&
+              [[NSFileManager defaultManager] fileExistsAtPath:recentPath],
+          @"only an abandoned download is cleared");
     printf("macOS package download checks passed\n");
   }
   return 0;

@@ -94,6 +94,7 @@ namespace ChiaKey.Settings
         // appends the rest of the file to what the partial download already holds
         internal Action<string, PartialDownload> FetchPart;
         internal Action<int> Pause = Thread.Sleep;
+        internal Func<string> InstalledVersion = ReadInstalledVersion;
         // an attempt that brought at least DownloadProgress does not count
         internal const int DownloadAttempts = 20;
         internal const long DownloadProgress = 1024 * 1024;
@@ -669,6 +670,27 @@ namespace ChiaKey.Settings
             string path = Path.Combine(directory, Component(offer.Filename));
             File.WriteAllBytes(path, bytes);
             return path;
+        }
+
+        // The installer publishes its version folder last, so this is what new apps already load.
+        private static string ReadInstalledVersion()
+        {
+            using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"Software\ChiaKey\Tsf"))
+                return key == null ? null : VersionOfBackend(key.GetValue("BackendPathV1") as string);
+        }
+
+        internal static string VersionOfBackend(string path)
+        {
+            Match folder = Regex.Match(path ?? "",
+                @"\\(\d+\.\d+\.\d+(?:-beta\.[1-9][0-9]*)?)\\(?:x86\\)?ChiaKeyTsf\.dll\z", RegexOptions.IgnoreCase);
+            return folder.Success ? folder.Groups[1].Value : null;
+        }
+
+        // Another window can install this version or a newer one while a download waits to retry.
+        internal bool AlreadyInstalled(UpdateOffer offer)
+        {
+            string installed = InstalledVersion();
+            return installed != null && CompareAppVersions(installed, offer.Version) >= 0;
         }
 
         // A silent install shows only the UAC prompt; the installer's pages and message boxes stay hidden.

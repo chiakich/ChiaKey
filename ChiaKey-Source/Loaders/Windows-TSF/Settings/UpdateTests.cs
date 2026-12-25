@@ -239,6 +239,18 @@ namespace ChiaKey.Settings
             File.WriteAllBytes(installer, appBytes);
             Check(UpdateService.Hash(File.ReadAllBytes(installer)) == appHash,
                 "cancelled elevation releases the installer handle");
+            service.InstalledVersion = delegate { return app.Version; };
+            Check(service.AlreadyInstalled(app), "an update another window installed is not installed again");
+            service.InstalledVersion = delegate { return "999.0.0-beta.1"; };
+            Check(service.AlreadyInstalled(app), "a waiting download never replaces a newer version");
+            service.InstalledVersion = delegate { return "0.0.1"; };
+            Check(!service.AlreadyInstalled(app), "an older installed version is updated");
+            service.InstalledVersion = delegate { return null; };
+            Check(!service.AlreadyInstalled(app), "an unknown installed version is updated");
+            Check(UpdateService.VersionOfBackend(@"C:\Program Files\ChiaKey\2.1.0-beta.3\ChiaKeyTsf.dll") == "2.1.0-beta.3" &&
+                UpdateService.VersionOfBackend(@"C:\Program Files\ChiaKey\2.0.1\x86\ChiaKeyTsf.dll") == "2.0.1" &&
+                UpdateService.VersionOfBackend(@"C:\build\Release\ChiaKeyTsf.dll") == null &&
+                UpdateService.VersionOfBackend(null) == null, "the installed version comes from the published folder");
             app.Sha256 = new string('0', 64);
             Reject(delegate { service.DownloadApp(app); }, "app checksum ignored");
 
