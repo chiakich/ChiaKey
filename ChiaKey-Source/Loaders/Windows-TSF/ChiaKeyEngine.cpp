@@ -1495,7 +1495,7 @@ bool EngineSession::wantsKey(const KeyEvent& event) const {
     // Idle editing keys belong to the host, even when ToUnicodeEx returned text.
     // TextService handles explicit full-width mode before asking wantsKey.
     if (!composing && IsNavigationOrEditingKey(event.virtualKey)) return false;
-    // the modules decline an idle numpad key, and some hosts lose a key that was claimed first
+    // most modules decline an idle numpad key, and some hosts lose a key that was claimed first
     if (!composing && IsNumpadKey(event.virtualKey)) return false;
     // Ctrl+1..9 marks the last N composed characters as a user phrase
     if (IsQuickUserPhraseKey(event)) return composing;
@@ -1571,6 +1571,13 @@ EngineResult EngineSession::handleKey(const KeyEvent& event) {
         ? engine_->selectCandidate(event.candidateIndex) : engine_->handleKey(MakeCoreKey(event));
     EngineResult result = MakeResult(engine_->snapshot(), CurrentFrontendSettings().showNotifications);
     result.handled = handled;
+    // an open associated-phrase list claims the key, then closes and leaves it to nobody
+    if (!handled && IsNumpadKey(event.virtualKey) && !event.control && !event.alt &&
+        !hasComposition() && result.committedText.empty()) {
+        result.committedText = Utf8ToWide(MakeCoreKey(event).receivedString);
+        result.handled = !result.committedText.empty();
+        return result;
+    }
     if (!result.committedText.empty()) {
         NoteV2Typed(*engine_->runtime(), engine_->snapshot().committedText);
         engine_->acknowledgeCommit();

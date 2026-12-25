@@ -159,8 +159,8 @@ void TestKeys() {
     Check(core.keyCode == '<' && core.modifiers.shift, "keyCode carries the shifted character");
 
     Check(!MakeCoreKey(Key('7')).modifiers.numLock, "a main-row digit is not a numpad key");
-    const ChiaKey::KeyEvent seven = MakeCoreKey(Key(VK_NUMPAD7));
-    Check(seven.modifiers.numLock && seven.receivedString == "7", "a numpad digit types itself");
+    const ChiaKey::KeyEvent eight = MakeCoreKey(Key(VK_NUMPAD8));
+    Check(eight.modifiers.numLock && eight.receivedString == "8", "a numpad digit types itself");
     KeyEvent divide = Key(VK_DIVIDE);
     divide.text = L"/";
     Check(MakeCoreKey(divide).modifiers.numLock, "a numpad operator is not a Bopomofo key");
@@ -191,8 +191,15 @@ void TestNumpad() {
         session->handleKey(Key('A'));
         Check(session->hasComposition() && session->wantsKey(Key(VK_NUMPAD7)),
               "a numpad key stays with a composition");
-        const std::wstring before = session->handleKey(Key(VK_NUMPAD7)).compositionText;
-        Check(before.find(L'ㄚ') == std::wstring::npos, "a numpad digit is not a Bopomofo key");
+        KeyEvent eight = Key(VK_NUMPAD8);
+        eight.text = L"8";
+        const std::wstring typed = session->handleKey(eight).compositionText;
+        Check(typed.find(L'ㄚ') == std::wstring::npos, "a numpad digit is not a Bopomofo key");
+        if (std::string(method) == "SmartMandarin") continue;
+        session->reset();
+        const EngineResult unclaimed = session->handleKey(eight);
+        Check(unclaimed.handled && unclaimed.committedText == L"8",
+              "a claimed numpad digit is typed when no module takes it");
     }
     SelectInputMethod("SmartMandarin");
     std::unique_ptr<EngineSession> session = EngineSession::Create();
