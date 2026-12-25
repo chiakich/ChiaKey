@@ -1217,7 +1217,6 @@ KeyEvent TextService::translateKey(WPARAM wparam, LPARAM lparam) const {
     event.control = IsKeyDown(VK_CONTROL);
     event.alt = IsKeyDown(VK_MENU);
     event.capsLock = CapsLockForKeys((GetKeyState(VK_CAPITAL) & 1) != 0, CurrentFrontendSettings());
-    event.numLock = (GetKeyState(VK_NUMLOCK) & 1) != 0;
 
     BYTE keyboardState[256]{};
     if (!GetKeyboardState(keyboardState)) return event;
@@ -1567,7 +1566,6 @@ STDMETHODIMP TextService::OnPreservedKey(ITfContext* context, REFGUID guid, BOOL
         event.control = true;
         event.alt = true;
         event.capsLock = CapsLockForKeys((GetKeyState(VK_CAPITAL) & 1) != 0, CurrentFrontendSettings());
-        event.numLock = (GetKeyState(VK_NUMLOCK) & 1) != 0;
         if (punctuationKeyboard_.isVisible() && context) return runKeySession(context, event, eaten);
         const HRESULT shortcutResult = handleFrontendShortcut(context, event, eaten);
         if (shortcutResult != S_FALSE) return shortcutResult;

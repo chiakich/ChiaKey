@@ -60,7 +60,6 @@ struct KeyEvent {
     bool control = false;
     bool alt = false;
     bool capsLock = false;
-    bool numLock = false;
     bool directText = false;
     bool keyUp = false;
     // Internal mouse selection, dispatched inside the same TSF edit session.

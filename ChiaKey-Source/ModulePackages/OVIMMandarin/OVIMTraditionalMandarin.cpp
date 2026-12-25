@@ -658,7 +658,8 @@ bool OVIMTraditionalMandarinContext::candidateNonPanelKeyReceived(
     // is it a valid key or a valid puncuation?
     int state = 0;
 
-    if (m_readingBuffer.isValidKey(key->keyCode()) && !key->isDirectTextKey())
+    if (m_readingBuffer.isValidKey(key->keyCode()) && !key->isDirectTextKey() &&
+        !key->isNumLockOn())
       state = 1;
     else {
       hasPunctuation = findPunctuationKey(key);

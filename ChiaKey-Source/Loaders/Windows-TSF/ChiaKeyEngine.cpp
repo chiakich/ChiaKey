@@ -619,6 +619,11 @@ int SpecialKeyCode(UINT virtualKey) {
     }
 }
 
+// The NumLock latch can be out of date after a switch, but Windows sends these only for the numpad.
+bool IsNumpadKey(UINT key) {
+    return key >= VK_NUMPAD0 && key <= VK_DIVIDE;
+}
+
 // Bopomofo is positional; ToUnicodeEx reports localized characters under a Chinese TIP
 char PrintableAsciiFromVirtualKey(const KeyEvent& event) {
     if (event.virtualKey >= 'A' && event.virtualKey <= 'Z') {
@@ -630,8 +635,7 @@ char PrintableAsciiFromVirtualKey(const KeyEvent& event) {
         return event.shift ? shiftedDigits[event.virtualKey - '0']
                            : static_cast<char>(event.virtualKey);
     }
-    if (event.virtualKey >= VK_NUMPAD0 && event.virtualKey <= VK_NUMPAD9 &&
-        event.numLock) {
+    if (event.virtualKey >= VK_NUMPAD0 && event.virtualKey <= VK_NUMPAD9) {
         return static_cast<char>('0' + event.virtualKey - VK_NUMPAD0);
     }
     switch (event.virtualKey) {
@@ -736,8 +740,7 @@ ChiaKey::KeyEvent MakeCoreKey(const KeyEvent& event) {
     key.modifiers.shift = event.shift;
     key.modifiers.capsLock = event.capsLock;
     // the module rejects main-keyboard Bopomofo keys that carry NumLock
-    key.modifiers.numLock = event.numLock && event.virtualKey >= VK_NUMPAD0 &&
-                            event.virtualKey <= VK_DIVIDE;
+    key.modifiers.numLock = IsNumpadKey(event.virtualKey);
     key.keyCode = SpecialKeyCode(event.virtualKey);
     // ToUnicodeEx can return text for Tab/Return. Editing keys must keep their
     // identity rather than being replaced by the keyboard layout's output.
@@ -1492,6 +1495,8 @@ bool EngineSession::wantsKey(const KeyEvent& event) const {
     // Idle editing keys belong to the host, even when ToUnicodeEx returned text.
     // TextService handles explicit full-width mode before asking wantsKey.
     if (!composing && IsNavigationOrEditingKey(event.virtualKey)) return false;
+    // most modules decline an idle numpad key, and some hosts lose a key that was claimed first
+    if (!composing && IsNumpadKey(event.virtualKey)) return false;
     // Ctrl+1..9 marks the last N composed characters as a user phrase
     if (IsQuickUserPhraseKey(event)) return composing;
     // apps use Ctrl+/ too (editors toggle comments), so only the modes that compose take it;
@@ -1566,6 +1571,13 @@ EngineResult EngineSession::handleKey(const KeyEvent& event) {
         ? engine_->selectCandidate(event.candidateIndex) : engine_->handleKey(MakeCoreKey(event));
     EngineResult result = MakeResult(engine_->snapshot(), CurrentFrontendSettings().showNotifications);
     result.handled = handled;
+    // an open associated-phrase list claims the key, then closes and leaves it to nobody
+    if (!handled && IsNumpadKey(event.virtualKey) && !event.control && !event.alt &&
+        !hasComposition() && result.committedText.empty()) {
+        result.committedText = Utf8ToWide(MakeCoreKey(event).receivedString);
+        result.handled = !result.committedText.empty();
+        return result;
+    }
     if (!result.committedText.empty()) {
         NoteV2Typed(*engine_->runtime(), engine_->snapshot().committedText);
         engine_->acknowledgeCommit();

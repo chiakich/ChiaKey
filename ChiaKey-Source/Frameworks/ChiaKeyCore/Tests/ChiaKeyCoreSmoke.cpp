@@ -1125,6 +1125,17 @@ int RunTraditionalComponentsSmoke(const std::string& repoRoot,
     numpad.modifiers.numLock = true;
     engine->handleKey(numpad);
     if (!lists({"林"})) return Fail("a numpad digit should leave the list");
+    engine->reset();
+    for (char key : std::string("aj4")) engine->handleAsciiKey(key);
+    numpad.keyCode = '0';
+    numpad.receivedString = "0";
+    engine->handleKey(numpad);
+    if (!engine->snapshot().candidateState.visible || !engine->snapshot().committedText.empty())
+      return Fail("numpad 0 typed ㄢ over the candidate list");
+    engine->reset();
+    start();
+    pickWood();
+    pickWood();
     press(kBackspace);
     if (!lists({}) || engine->snapshot().readingText != "/木")
       return Fail("Backspace on the list should drop the last part");
