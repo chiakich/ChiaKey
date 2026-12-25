@@ -653,6 +653,7 @@
                             <items>
                                 <menuItem title="中文標點全形、符號半形" state="on" id="punctuationWidthItem0"/>
                                 <menuItem title="全部使用全形標點" tag="1" id="punctuationWidthItem1"/>
+                                <menuItem title="除了逗號與句號外，使用半形標點" tag="4" id="punctuationWidthItemMixed"/>
                                 <menuItem title="全部使用半形標點" tag="2" id="punctuationWidthItem2"/>
                                 <menuItem title="記住每個符號選過的寬度" tag="3" id="punctuationWidthItem3"/>
                             </items>
@@ -763,9 +764,10 @@
                         <menu key="menu" title="OtherViews" id="traditionalPunctuationWidthMenu">
                             <items>
                                 <menuItem title="中文標點全形、符號半形" state="on" id="traditionalPunctuationWidthItem0"/>
-                                <menuItem title="跳出選單" tag="1" id="traditionalPunctuationWidthItemMenu"/>
                                 <menuItem title="全部使用全形標點" tag="2" id="traditionalPunctuationWidthItem1"/>
+                                <menuItem title="除了逗號與句號外，使用半形標點" tag="4" id="traditionalPunctuationWidthItemMixed"/>
                                 <menuItem title="全部使用半形標點" tag="3" id="traditionalPunctuationWidthItem2"/>
+                                <menuItem title="跳出選單" tag="1" id="traditionalPunctuationWidthItemMenu"/>
                             </items>
                         </menu>
                     </popUpButtonCell>
@@ -1080,9 +1082,10 @@
                         <font key="font" metaFont="message"/>
                         <menu key="menu" title="OtherViews" id="757">
                             <items>
+                                <menuItem title="中文標點全形、符號半形" tag="3" id="cangjieHalfWidthSymbolsItem"/>
                                 <menuItem title="全部使用全形標點" state="on" id="758"/>
-                                <menuItem title="除了逗號與句號外，使用半形標點" id="759"/>
-                                <menuItem title="全部使用半形標點" id="760"/>
+                                <menuItem title="除了逗號與句號外，使用半形標點" tag="1" id="759"/>
+                                <menuItem title="全部使用半形標點" tag="2" id="760"/>
                             </items>
                         </menu>
                     </popUpButtonCell>

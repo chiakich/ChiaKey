@@ -9,6 +9,14 @@ file for terms.
 
 #import "TakaoHelper.h"
 
+// by menu item tag
+static NSArray *PunctuationTables(void) {
+  return @[
+    @"", @"Punctuations-cj-mixedwidth-cin", @"Punctuations-cj-halfwidth-cin",
+    @"Punctuations-cj-halfwidth-symbols"
+  ];
+}
+
 @implementation TakaoCangjie
 
 - (void)dealloc {
@@ -49,15 +57,10 @@ file for terms.
   else
     [_useCharactersSupportedByEncodingCheckBox setIntValue:0];
 
-  if ([[_cangjieDictionary valueForKey:@"UseOverrideTable"]
-          isEqualToString:@""])
-    [_useOverrideTablePopUpButton selectItemAtIndex:0];
-  else if ([[_cangjieDictionary valueForKey:@"UseOverrideTable"]
-               isEqualToString:@"Punctuations-cj-mixedwidth-cin"])
-    [_useOverrideTablePopUpButton selectItemAtIndex:1];
-  else if ([[_cangjieDictionary valueForKey:@"UseOverrideTable"]
-               isEqualToString:@"Punctuations-cj-halfwidth-cin"])
-    [_useOverrideTablePopUpButton selectItemAtIndex:2];
+  NSUInteger table = [PunctuationTables()
+      indexOfObject:[_cangjieDictionary valueForKey:@"UseOverrideTable"]];
+  [_useOverrideTablePopUpButton
+      selectItemWithTag:table == NSNotFound ? 0 : (NSInteger)table];
 }
 
 - (void)awakeFromNib {
@@ -126,19 +129,10 @@ file for terms.
     [_cangjieDictionary setValue:@"BIG-5"
                           forKey:@"UseCharactersSupportedByEncoding"];
 
-  switch ([_useOverrideTablePopUpButton indexOfSelectedItem]) {
-    case 1:
-      [_cangjieDictionary setValue:@"Punctuations-cj-mixedwidth-cin"
-                            forKey:@"UseOverrideTable"];
-      break;
-    case 2:
-      [_cangjieDictionary setValue:@"Punctuations-cj-halfwidth-cin"
-                            forKey:@"UseOverrideTable"];
-      break;
-    default:
-      [_cangjieDictionary setValue:@"" forKey:@"UseOverrideTable"];
-      break;
-  }
+  NSInteger table = [[_useOverrideTablePopUpButton selectedItem] tag];
+  if (table >= 0 && table < (NSInteger)[PunctuationTables() count])
+    [_cangjieDictionary setValue:PunctuationTables()[table]
+                          forKey:@"UseOverrideTable"];
 }
 
 #pragma mark Interface Builder actions

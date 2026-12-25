@@ -1363,7 +1363,7 @@ int RunTraditionalPunctuationWidthSmoke(const std::string& repoRoot,
       {'[', false, nullptr, "["},
   };
   for (const Case& c : cases) {
-    Shown absent, menu, unknown, lexicon, full, half;
+    Shown absent, menu, unknown, lexicon, full, half, mixed;
     const std::string name(1, c.key);
     if (int r = show("", "", c.key, c.shifted, false, &absent)) return r;
     if (int r = show(width("Menu"), "", c.key, c.shifted, false, &menu)) return r;
@@ -1371,6 +1371,7 @@ int RunTraditionalPunctuationWidthSmoke(const std::string& repoRoot,
     if (int r = show(width("Lexicon"), "", c.key, c.shifted, false, &lexicon)) return r;
     if (int r = show(width("FullWidth"), "", c.key, c.shifted, false, &full)) return r;
     if (int r = show(width("HalfWidth"), "", c.key, c.shifted, false, &half)) return r;
+    if (int r = show(width("MixedWidth"), "", c.key, c.shifted, false, &mixed)) return r;
     if (menu.lead().empty()) return Fail("Traditional typed nothing for " + name);
     // both lexicons list more than one comma, which KeyKey's table does not
     if (c.key == '<' && (!menu.panel || menu.candidates.size() < 2))
@@ -1380,7 +1381,7 @@ int RunTraditionalPunctuationWidthSmoke(const std::string& repoRoot,
       if (same->panel || same->committed != lexicon.committed)
         return Fail("Lexicon is not what " + name + " does by default");
     // the other styles type one mark at once
-    for (const Shown* typed : {&lexicon, &full, &half})
+    for (const Shown* typed : {&lexicon, &full, &half, &mixed})
       if (typed->panel) return Fail("a typing style still listed " + name);
     if (lexicon.committed != menu.lead())
       return Fail("Lexicon " + name + " typed " + lexicon.committed);
@@ -1388,6 +1389,8 @@ int RunTraditionalPunctuationWidthSmoke(const std::string& repoRoot,
       return Fail("FullWidth " + name + " typed " + full.committed);
     if (half.committed != c.half)
       return Fail("HalfWidth " + name + " typed " + half.committed);
+    if (mixed.committed != (c.key == '<' || c.key == '>' ? c.full : c.half))
+      return Fail("MixedWidth " + name + " typed " + mixed.committed);
   }
 
   // punctuation typed while a character list is open goes through the same
@@ -1404,6 +1407,70 @@ int RunTraditionalPunctuationWidthSmoke(const std::string& repoRoot,
   if (int r = show(width("HalfWidth"), "", '0', false, true, &halfList)) return r;
   if (!list.panel || !halfList.panel || list.candidates != halfList.candidates)
     return Fail("the width option changed the Ctrl+0 symbol list");
+  return 0;
+}
+
+int RunCangjiePunctuationSmoke(const std::string& repoRoot,
+                               const std::string& writableDir,
+                               const std::string& lexiconDatabasePath) {
+  struct Style {
+    const char* table;
+    const char* comma;
+    const char* question;
+    const char* dollar;
+    const char* at;
+    const char* underscore;  // null: the full style lists several
+    const char* bar;
+    const char* backslash;
+    const char* tilde;
+  };
+  const Style styles[] = {
+      {"", "，", "？", "＄", "＠", nullptr, "｜", "＼", "～"},
+      {"Punctuations-cj-halfwidth-symbols", "，", "？", "$", "@", "_", "|", "\\", "～"},
+      {"Punctuations-cj-mixedwidth-cin", "，", "?", "$", "@", "_", "|", "\\", "~"},
+      {"Punctuations-cj-halfwidth-cin", ",", "?", "$", "@", "_", "|", "\\", "~"},
+  };
+  int runs = 0;
+  for (const Style& style : styles) {
+    const std::string writable = writableDir + "/cj-width" + std::to_string(runs++);
+    const std::string plist = writable + "/Preferences/Generic-cj-cin.plist";
+    std::filesystem::create_directories(writable + "/Preferences");
+    std::ofstream(plist)
+        << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>"
+        << "<key>UseOverrideTable</key><string>" << style.table
+        << "</string></dict></plist>\n";
+    ChiaKey::RuntimePaths paths;
+    paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+    paths.writablePath = writable;
+    paths.lexiconDatabasePath = lexiconDatabasePath;
+    std::string error;
+    auto engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+    if (!engine) return Fail("Cangjie punctuation engine: " + error);
+    if (!engine->runtime()->setPrimaryInputMethod("Generic-cj-cin"))
+      return Fail("cannot select Cangjie for its punctuation");
+    const std::pair<char, const char*> keys[] = {
+        {',', style.comma}, {'?', style.question}, {'$', style.dollar}, {'@', style.at},
+        {'_', style.underscore}, {'|', style.bar},
+        {'\\', style.backslash}, {'~', style.tilde}};
+    for (const auto& key : keys) {
+      if (!key.second) continue;
+      engine->reset();
+      ChiaKey::KeyModifiers modifiers;
+      modifiers.shift = key.first != ',' && key.first != '\\';
+      engine->handleAsciiKey(key.first, modifiers);
+      const std::string typed = engine->snapshot().committedText;
+      if (typed != key.second)
+        return Fail(std::string("Cangjie style '") + style.table + "' " + key.first +
+                    " typed " + typed + ", expected " + key.second);
+    }
+    for (char key : std::string("hapi ")) engine->handleAsciiKey(key);
+    const ChiaKey::EngineState state = engine->snapshot();
+    if (state.committedText != "的" &&
+        (!state.candidateState.visible || state.candidateState.candidates.empty() ||
+         state.candidateState.candidates[0] != "的"))
+      return Fail("a punctuation style broke Cangjie characters");
+    engine->runtime()->setPrimaryInputMethod(ChiaKey::Runtime::SmartMandarinIdentifier());
+  }
   return 0;
 }
 
@@ -1465,13 +1532,15 @@ int RunPunctuationWidthSmoke(const std::string& repoRoot,
     if (lexicon.back().empty()) return Fail(std::string("nothing typed for ") + c.key);
   }
 
-  for (const char* width : {"FullWidth", "HalfWidth"}) {
+  for (const char* width : {"FullWidth", "HalfWidth", "MixedWidth"}) {
     setWidth(width);
     const bool full = width[0] == 'F';
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
       const Case& c = cases[i];
       const std::string expected =
-          full ? (c.full ? c.full : lexicon[i]) : c.half;
+          full || (width[0] == 'M' && (c.key == '<' || c.key == '>'))
+              ? (c.full ? c.full : lexicon[i])
+              : c.half;
       const std::string text = type(c.key, c.shifted);
       if (text != expected)
         return Fail(std::string(width) + " " + c.key + " typed " + text +
@@ -3806,6 +3875,9 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result =
           RunPunctuationWidthSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result = RunCangjiePunctuationSmoke(repoRoot, writableDir,
+                                              lexiconDatabasePath))
     return result;
   if (int result = RunTraditionalPunctuationWidthSmoke(repoRoot, writableDir,
                                                        lexiconDatabasePath))

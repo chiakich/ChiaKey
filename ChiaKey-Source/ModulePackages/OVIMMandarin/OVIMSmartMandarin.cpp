@@ -2006,6 +2006,8 @@ void OVIMSmartMandarin::loadConfig(OVKeyValueMap* moduleConfig,
     m_cfgPunctuationWidth = kPunctuationWidthFull;
   else if (punctuationWidth == "HalfWidth")
     m_cfgPunctuationWidth = kPunctuationWidthHalf;
+  else if (punctuationWidth == "MixedWidth")
+    m_cfgPunctuationWidth = kPunctuationWidthMixed;
   else if (punctuationWidth == "Remembered")
     m_cfgPunctuationWidth = kPunctuationWidthRemembered;
   else
@@ -2048,6 +2050,8 @@ static const char* PunctuationWidthName(PunctuationWidth width) {
       return "FullWidth";
     case kPunctuationWidthHalf:
       return "HalfWidth";
+    case kPunctuationWidthMixed:
+      return "MixedWidth";
     case kPunctuationWidthRemembered:
       return "Remembered";
     default:
