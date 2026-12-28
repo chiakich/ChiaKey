@@ -138,6 +138,7 @@ private:
     ~TextService();
 
     bool isPotentialKey(const KeyEvent& event) const;
+    bool numericFieldTakesKey(ITfContext* context, const KeyEvent& event) const;
     void reopenEngine();
     void applyPendingStartupMode(InitialInputMode mode);
     bool isModeToggleKey(const KeyEvent& event) const;
