@@ -424,8 +424,7 @@ struct TextServiceFocusTest {
         service->threadManager_.Reset();
     }
 
-    // two apps' TSF threads sharing one desktop-wide compartment
-    static void RunNumericField() {
+    static void RunRawTextField() {
         ComPtr<Context> context; context.Attach(new Context);
         ComPtr<TextService> service; service.Attach(new TextService);
         service->clientId_ = 1;
@@ -434,12 +433,15 @@ struct TextServiceFocusTest {
         digit.text = L"3";
         const auto taken = [&](std::vector<InputScope> scopes) {
             context->inputScopes.Attach(new InputScopes(std::move(scopes)));
-            return service->numericFieldTakesKey(context.Get(), digit);
+            return service->rawTextFieldTakesKey(context.Get(), digit);
         };
-        Check(!service->numericFieldTakesKey(context.Get(), digit),
+        Check(!service->rawTextFieldTakesKey(context.Get(), digit),
               "a field that declares no input scope still types Bopomofo");
         Check(!taken({IS_DEFAULT}) && !taken({IS_SEARCH}) && !taken({IS_PRIVATE}),
               "text, search and private fields still type Bopomofo");
+        Check(!taken({IS_URL}), "a URL scope still types Bopomofo, as Firefox's address bar has it");
+        Check(taken({IS_EMAIL_SMTPEMAILADDRESS}) && taken({IS_EMAIL_USERNAME}),
+              "email fields get the key as typed");
         Check(taken({IS_DIGITS}) && taken({IS_NUMBER}) && taken({IS_TELEPHONE_FULLTELEPHONENUMBER}) &&
                   taken({IS_PRIVATE, IS_DIGITS}),
               "number and telephone fields get the key as typed, in private windows too");
@@ -447,17 +449,18 @@ struct TextServiceFocusTest {
         const unsigned requests = context->requests;
         KeyEvent chord = digit;
         chord.control = true;
-        Check(!service->numericFieldTakesKey(context.Get(), chord),
+        Check(!service->rawTextFieldTakesKey(context.Get(), chord),
               "a Ctrl chord in a number field keeps its meaning");
         service->fullWidthMode_ = true;
-        Check(!service->numericFieldTakesKey(context.Get(), digit),
+        Check(!service->rawTextFieldTakesKey(context.Get(), digit),
               "full-width mode still types full-width digits in a number field");
         service->fullWidthMode_ = false;
         service->composition_.Attach(new Composition);
-        Check(!service->numericFieldTakesKey(context.Get(), digit) && context->requests == requests,
+        Check(!service->rawTextFieldTakesKey(context.Get(), digit) && context->requests == requests,
               "a composition in progress keeps its keys");
         service->composition_.Reset();
     }
+    // two apps' TSF threads sharing one desktop-wide compartment
     static void RunSharedInputMode() {
         ComPtr<FakeCompartments> global;
         global.Attach(new FakeCompartments(kSharedInputModeCompartmentGuid));
@@ -663,7 +666,7 @@ int main() {
     int result = 0;
     try {
         ChiaKey::WindowsTsf::TextServiceFocusTest::Run();
-        ChiaKey::WindowsTsf::TextServiceFocusTest::RunNumericField();
+        ChiaKey::WindowsTsf::TextServiceFocusTest::RunRawTextField();
         ChiaKey::WindowsTsf::TextServiceFocusTest::RunSharedInputMode();
         ChiaKey::WindowsTsf::TextServiceFocusTest::RunCandidateClick();
     }

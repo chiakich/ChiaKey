@@ -117,16 +117,17 @@ public:
         InputScope* scopes = nullptr;
         UINT count = 0;
         if (SUCCEEDED(scope->GetInputScopes(&scopes, &count)) && scopes) {
-            for (UINT index = 0; index < count; ++index) numeric_ |= IsNumericScope(scopes[index]);
+            for (UINT index = 0; index < count; ++index) rawText_ |= IsRawTextScope(scopes[index]);
             CoTaskMemFree(scopes);
         }
         return S_OK;
     }
-    bool numeric() const { return numeric_; }
+    bool rawText() const { return rawText_; }
 
 private:
     ~ReadInputScopeSession() = default;
-    static bool IsNumericScope(InputScope scope) {
+    // Not IS_URL: Firefox gives it to its address bar, where people also search in Chinese.
+    static bool IsRawTextScope(InputScope scope) {
         switch (scope) {
         case IS_NUMBER:
         case IS_DIGITS:
@@ -135,6 +136,8 @@ private:
         case IS_TELEPHONE_COUNTRYCODE:
         case IS_TELEPHONE_AREACODE:
         case IS_TELEPHONE_LOCALNUMBER:
+        case IS_EMAIL_USERNAME:
+        case IS_EMAIL_SMTPEMAILADDRESS:
             return true;
         default:
             return false;
@@ -142,7 +145,7 @@ private:
     }
     std::atomic<ULONG> references_{1};
     ComPtr<ITfContext> context_;
-    bool numeric_ = false;
+    bool rawText_ = false;
 };
 
 class TerminateEditSession final : public ITfEditSession {
@@ -1331,8 +1334,8 @@ bool TextService::isPotentialKey(const KeyEvent& event) const {
     return engine_->wantsKey(event);
 }
 
-// A field that asks for numbers gets the keys as typed; Bopomofo would only fill it with ˇ and ㄢ.
-bool TextService::numericFieldTakesKey(ITfContext* context, const KeyEvent& event) const {
+// A field for numbers or an email address gets the keys as typed; Bopomofo cannot fill it.
+bool TextService::rawTextFieldTakesKey(ITfContext* context, const KeyEvent& event) const {
     ReloadActivity activity(reloadActivity_);
     if (!context || !isChineseMode() || fullWidthMode_ || event.control || event.alt ||
         !PrintableCharacter(event)) return false;
@@ -1344,7 +1347,7 @@ bool TextService::numericFieldTakesKey(ITfContext* context, const KeyEvent& even
     HRESULT editResult = E_FAIL;
     const HRESULT result = context->RequestEditSession(clientId_, session.Get(),
                                                        TF_ES_SYNC | TF_ES_READ, &editResult);
-    return SUCCEEDED(result) && SUCCEEDED(editResult) && session->numeric();
+    return SUCCEEDED(result) && SUCCEEDED(editResult) && session->rawText();
 }
 
 bool TextService::isModeToggleKey(const KeyEvent& event) const {
@@ -1461,7 +1464,7 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext* context, WPARAM wparam, LPAR
     }
     *eaten = (punctuationKeyboard_.isVisible() && !PunctuationModifier(event.virtualKey)) ||
              isModeToggleKey(event) || isWidthToggleKey(event) ||
-             (isPotentialKey(event) && !numericFieldTakesKey(context, event)) ||
+             (isPotentialKey(event) && !rawTextFieldTakesKey(context, event)) ||
              ShortcutFor(event, CurrentFrontendSettings()) != FrontendShortcut::None;
     if (event.virtualKey == VK_SPACE || event.virtualKey == VK_TAB) {
         Trace("TestKey vk=%u ctrl=%d shift=%d alt=%d chinese=%d full=%d composition=%d engineComposition=%d candidates=%d eaten=%d",
@@ -1535,7 +1538,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* context, WPARAM wparam, LPARAM l
         *eaten = TRUE;
         return S_OK;
     }
-    if (!isPotentialKey(event) || numericFieldTakesKey(context, event)) return S_OK;
+    if (!isPotentialKey(event) || rawTextFieldTakesKey(context, event)) return S_OK;
     return runKeySession(context, std::move(event), eaten);
 }
 
