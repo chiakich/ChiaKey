@@ -7,6 +7,8 @@
 #include <shellapi.h>
 #include <windows.system.h>
 #include <utility>
+#include <initguid.h>  // defines GUID_PROP_INPUTSCOPE, which uuid.lib lacks
+#include <InputScope.h>
 
 #include "Diagnostics.h"
 #include "EditSessionRequest.h"
@@ -71,6 +73,79 @@ private:
     KeyEvent event_;
     bool handled_ = false;
     bool trackingFocus_ = true;
+};
+
+// The scopes a field declares, e.g. a web page's inputmode or a WPF InputScope.
+class ReadInputScopeSession final : public ITfEditSession {
+public:
+    explicit ReadInputScopeSession(ITfContext* context) : context_(context) {}
+    STDMETHODIMP QueryInterface(REFIID iid, void** object) override {
+        if (!object) return E_INVALIDARG;
+        *object = nullptr;
+        if (iid == IID_IUnknown || iid == IID_ITfEditSession) {
+            *object = static_cast<ITfEditSession*>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return ++references_; }
+    STDMETHODIMP_(ULONG) Release() override {
+        const ULONG remaining = --references_;
+        if (!remaining) delete this;
+        return remaining;
+    }
+    STDMETHODIMP DoEditSession(TfEditCookie editCookie) override {
+        ComPtr<ITfReadOnlyProperty> property;
+        HRESULT result = context_->GetAppProperty(GUID_PROP_INPUTSCOPE, &property);
+        if (FAILED(result) || !property) return result;
+        ComPtr<ITfRange> range;
+        TF_SELECTION selection{};
+        ULONG fetched = 0;
+        if (SUCCEEDED(context_->GetSelection(editCookie, TF_DEFAULT_SELECTION, 1, &selection,
+                                             &fetched)) && fetched)
+            range.Attach(selection.range);
+        if (!range && FAILED(result = context_->GetStart(editCookie, &range))) return result;
+        VARIANT value;
+        VariantInit(&value);
+        result = property->GetValue(editCookie, range.Get(), &value);
+        ComPtr<ITfInputScope> scope;
+        if (SUCCEEDED(result) && value.vt == VT_UNKNOWN && value.punkVal)
+            value.punkVal->QueryInterface(IID_PPV_ARGS(&scope));
+        VariantClear(&value);
+        if (!scope) return result;
+        InputScope* scopes = nullptr;
+        UINT count = 0;
+        if (SUCCEEDED(scope->GetInputScopes(&scopes, &count)) && scopes) {
+            for (UINT index = 0; index < count; ++index) rawText_ |= IsRawTextScope(scopes[index]);
+            CoTaskMemFree(scopes);
+        }
+        return S_OK;
+    }
+    bool rawText() const { return rawText_; }
+
+private:
+    ~ReadInputScopeSession() = default;
+    // Not IS_URL: Firefox gives it to its address bar, where people also search in Chinese.
+    static bool IsRawTextScope(InputScope scope) {
+        switch (scope) {
+        case IS_NUMBER:
+        case IS_DIGITS:
+        case IS_CURRENCY_AMOUNT:
+        case IS_TELEPHONE_FULLTELEPHONENUMBER:
+        case IS_TELEPHONE_COUNTRYCODE:
+        case IS_TELEPHONE_AREACODE:
+        case IS_TELEPHONE_LOCALNUMBER:
+        case IS_EMAIL_USERNAME:
+        case IS_EMAIL_SMTPEMAILADDRESS:
+            return true;
+        default:
+            return false;
+        }
+    }
+    std::atomic<ULONG> references_{1};
+    ComPtr<ITfContext> context_;
+    bool rawText_ = false;
 };
 
 class TerminateEditSession final : public ITfEditSession {
@@ -1259,6 +1334,22 @@ bool TextService::isPotentialKey(const KeyEvent& event) const {
     return engine_->wantsKey(event);
 }
 
+// A field for numbers or an email address gets the keys as typed; Bopomofo cannot fill it.
+bool TextService::rawTextFieldTakesKey(ITfContext* context, const KeyEvent& event) const {
+    ReloadActivity activity(reloadActivity_);
+    if (!context || !isChineseMode() || fullWidthMode_ || event.control || event.alt ||
+        !PrintableCharacter(event)) return false;
+    if (composition_ || candidateActive_ || (engine_ && engine_->hasComposition())) return false;
+    // asked on every key, since a host can keep one context while the focused field changes
+    ComPtr<ReadInputScopeSession> session;
+    session.Attach(new (std::nothrow) ReadInputScopeSession(context));
+    if (!session) return false;
+    HRESULT editResult = E_FAIL;
+    const HRESULT result = context->RequestEditSession(clientId_, session.Get(),
+                                                       TF_ES_SYNC | TF_ES_READ, &editResult);
+    return SUCCEEDED(result) && SUCCEEDED(editResult) && session->rawText();
+}
+
 bool TextService::isModeToggleKey(const KeyEvent& event) const {
     ReloadActivity activity(reloadActivity_);
     if (!event.control || event.alt) return false;
@@ -1372,7 +1463,8 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext* context, WPARAM wparam, LPAR
         return S_OK;
     }
     *eaten = (punctuationKeyboard_.isVisible() && !PunctuationModifier(event.virtualKey)) ||
-             isModeToggleKey(event) || isWidthToggleKey(event) || isPotentialKey(event) ||
+             isModeToggleKey(event) || isWidthToggleKey(event) ||
+             (isPotentialKey(event) && !rawTextFieldTakesKey(context, event)) ||
              ShortcutFor(event, CurrentFrontendSettings()) != FrontendShortcut::None;
     if (event.virtualKey == VK_SPACE || event.virtualKey == VK_TAB) {
         Trace("TestKey vk=%u ctrl=%d shift=%d alt=%d chinese=%d full=%d composition=%d engineComposition=%d candidates=%d eaten=%d",
@@ -1446,7 +1538,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* context, WPARAM wparam, LPARAM l
         *eaten = TRUE;
         return S_OK;
     }
-    if (!isPotentialKey(event)) return S_OK;
+    if (!isPotentialKey(event) || rawTextFieldTakesKey(context, event)) return S_OK;
     return runKeySession(context, std::move(event), eaten);
 }
 

@@ -1,10 +1,13 @@
 #include "TextService.h"
 #include "Guids.h"
 #include "ModuleState.h"
+#include <InputScope.h>
+#include <algorithm>
 #include <array>
 #include <iostream>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 namespace ChiaKey::WindowsTsf {
 HMODULE g_module = nullptr;
 std::atomic<long> g_objectCount{0}, g_serverLocks{0};
@@ -31,6 +34,75 @@ public:
             throw std::runtime_error("could not set test keyboard state");
     }
 };
+// Only stands for a position; the input-scope double ignores it.
+class Range final : public ITfRange {
+    ULONG refs_ = 1;
+public:
+    STDMETHODIMP QueryInterface(REFIID iid, void** p) override {
+        *p = nullptr;
+        if (iid == IID_IUnknown || iid == IID_ITfRange) *p = static_cast<ITfRange*>(this);
+        else return E_NOINTERFACE;
+        AddRef(); return S_OK;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return ++refs_; }
+    STDMETHODIMP_(ULONG) Release() override { ULONG n = --refs_; if (!n) delete this; return n; }
+    STDMETHODIMP GetText(TfEditCookie, DWORD, WCHAR*, ULONG, ULONG*) override { return E_NOTIMPL; }
+    STDMETHODIMP SetText(TfEditCookie, DWORD, const WCHAR*, LONG) override { return E_NOTIMPL; }
+    STDMETHODIMP GetFormattedText(TfEditCookie, IDataObject**) override { return E_NOTIMPL; }
+    STDMETHODIMP GetEmbedded(TfEditCookie, REFGUID, REFIID, IUnknown**) override { return E_NOTIMPL; }
+    STDMETHODIMP InsertEmbedded(TfEditCookie, DWORD, IDataObject*) override { return E_NOTIMPL; }
+    STDMETHODIMP ShiftStart(TfEditCookie, LONG, LONG*, const TF_HALTCOND*) override { return E_NOTIMPL; }
+    STDMETHODIMP ShiftEnd(TfEditCookie, LONG, LONG*, const TF_HALTCOND*) override { return E_NOTIMPL; }
+    STDMETHODIMP ShiftStartToRange(TfEditCookie, ITfRange*, TfAnchor) override { return E_NOTIMPL; }
+    STDMETHODIMP ShiftEndToRange(TfEditCookie, ITfRange*, TfAnchor) override { return E_NOTIMPL; }
+    STDMETHODIMP ShiftStartRegion(TfEditCookie, TfShiftDir, BOOL*) override { return E_NOTIMPL; }
+    STDMETHODIMP ShiftEndRegion(TfEditCookie, TfShiftDir, BOOL*) override { return E_NOTIMPL; }
+    STDMETHODIMP IsEmpty(TfEditCookie, BOOL*) override { return E_NOTIMPL; }
+    STDMETHODIMP Collapse(TfEditCookie, TfAnchor) override { return E_NOTIMPL; }
+    STDMETHODIMP IsEqualStart(TfEditCookie, ITfRange*, TfAnchor, BOOL*) override { return E_NOTIMPL; }
+    STDMETHODIMP IsEqualEnd(TfEditCookie, ITfRange*, TfAnchor, BOOL*) override { return E_NOTIMPL; }
+    STDMETHODIMP CompareStart(TfEditCookie, ITfRange*, TfAnchor, LONG*) override { return E_NOTIMPL; }
+    STDMETHODIMP CompareEnd(TfEditCookie, ITfRange*, TfAnchor, LONG*) override { return E_NOTIMPL; }
+    STDMETHODIMP AdjustForInsert(TfEditCookie, ULONG, BOOL*) override { return E_NOTIMPL; }
+    STDMETHODIMP GetGravity(TfGravity*, TfGravity*) override { return E_NOTIMPL; }
+    STDMETHODIMP SetGravity(TfEditCookie, TfGravity, TfGravity) override { return E_NOTIMPL; }
+    STDMETHODIMP Clone(ITfRange**) override { return E_NOTIMPL; }
+    STDMETHODIMP GetContext(ITfContext**) override { return E_NOTIMPL; }
+};
+class InputScopes final : public ITfReadOnlyProperty, public ITfInputScope {
+    ULONG refs_ = 1;
+    std::vector<InputScope> scopes_;
+public:
+    explicit InputScopes(std::vector<InputScope> scopes) : scopes_(std::move(scopes)) {}
+    STDMETHODIMP QueryInterface(REFIID iid, void** p) override {
+        *p = nullptr;
+        if (iid == IID_IUnknown || iid == IID_ITfReadOnlyProperty) *p = static_cast<ITfReadOnlyProperty*>(this);
+        else if (iid == __uuidof(ITfInputScope)) *p = static_cast<ITfInputScope*>(this);
+        else return E_NOINTERFACE;
+        AddRef(); return S_OK;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return ++refs_; }
+    STDMETHODIMP_(ULONG) Release() override { ULONG n = --refs_; if (!n) delete this; return n; }
+    STDMETHODIMP GetType(GUID*) override { return E_NOTIMPL; }
+    STDMETHODIMP EnumRanges(TfEditCookie, IEnumTfRanges**, ITfRange*) override { return E_NOTIMPL; }
+    STDMETHODIMP GetValue(TfEditCookie, ITfRange*, VARIANT* value) override {
+        value->vt = VT_UNKNOWN;
+        value->punkVal = static_cast<ITfInputScope*>(this);
+        AddRef(); return S_OK;
+    }
+    STDMETHODIMP GetContext(ITfContext**) override { return E_NOTIMPL; }
+    STDMETHODIMP GetInputScopes(InputScope** scopes, UINT* count) override {
+        *count = static_cast<UINT>(scopes_.size());
+        *scopes = static_cast<InputScope*>(CoTaskMemAlloc(sizeof(InputScope) * scopes_.size()));
+        if (!*scopes) return E_OUTOFMEMORY;
+        std::copy(scopes_.begin(), scopes_.end(), *scopes);
+        return S_OK;
+    }
+    STDMETHODIMP GetPhrase(BSTR**, UINT*) override { return E_NOTIMPL; }
+    STDMETHODIMP GetRegularExpression(BSTR*) override { return E_NOTIMPL; }
+    STDMETHODIMP GetSRGS(BSTR*) override { return E_NOTIMPL; }
+    STDMETHODIMP GetXML(BSTR*) override { return E_NOTIMPL; }
+};
 class Context final : public ITfContext, public ITfSource {
     ULONG refs_ = 1;
 public:
@@ -39,6 +111,7 @@ public:
     KeyScheduling keyScheduling = KeyScheduling::ReadOnly;
     ComPtr<ITfEditSession> queued;
     unsigned advised = 0;
+    ComPtr<InputScopes> inputScopes;
     STDMETHODIMP QueryInterface(REFIID iid, void** p) override {
         *p = nullptr;
         if (iid == IID_IUnknown || iid == IID_ITfContext) *p = static_cast<ITfContext*>(this);
@@ -51,6 +124,7 @@ public:
     STDMETHODIMP RequestEditSession(TfClientId, ITfEditSession* session, DWORD flags,
                                     HRESULT* result) override {
         ++requests;
+        if (!(flags & TF_ES_READWRITE & ~TF_ES_READ)) { *result = session->DoEditSession(1); return S_OK; }
         if (keyScheduling == KeyScheduling::ReadOnly) { *result = TF_E_READONLY; return S_OK; }
         if (flags & TF_ES_SYNC) { *result = TF_E_SYNCHRONOUS; return S_OK; }
         const auto scheduling = keyScheduling;
@@ -64,13 +138,16 @@ public:
     STDMETHODIMP InWriteSession(TfClientId, BOOL*) override { return E_NOTIMPL; }
     STDMETHODIMP GetSelection(TfEditCookie, ULONG, ULONG, TF_SELECTION*, ULONG*) override { return E_NOTIMPL; }
     STDMETHODIMP SetSelection(TfEditCookie, ULONG, const TF_SELECTION*) override { return E_NOTIMPL; }
-    STDMETHODIMP GetStart(TfEditCookie, ITfRange**) override { return E_NOTIMPL; }
+    STDMETHODIMP GetStart(TfEditCookie, ITfRange** range) override { *range = new Range; return S_OK; }
     STDMETHODIMP GetEnd(TfEditCookie, ITfRange**) override { return E_NOTIMPL; }
     STDMETHODIMP GetActiveView(ITfContextView**) override { return E_NOTIMPL; }
     STDMETHODIMP EnumViews(IEnumTfContextViews**) override { return E_NOTIMPL; }
     STDMETHODIMP GetStatus(TF_STATUS*) override { return E_NOTIMPL; }
     STDMETHODIMP GetProperty(REFGUID, ITfProperty**) override { return E_NOTIMPL; }
-    STDMETHODIMP GetAppProperty(REFGUID, ITfReadOnlyProperty**) override { return E_NOTIMPL; }
+    STDMETHODIMP GetAppProperty(REFGUID, ITfReadOnlyProperty** property) override {
+        *property = nullptr;
+        return inputScopes ? inputScopes->QueryInterface(IID_PPV_ARGS(property)) : S_FALSE;
+    }
     STDMETHODIMP TrackProperties(const GUID**, ULONG, const GUID**, ULONG, ITfReadOnlyProperty**) override { return E_NOTIMPL; }
     STDMETHODIMP EnumProperties(IEnumTfProperties**) override { return E_NOTIMPL; }
     STDMETHODIMP GetDocumentMgr(ITfDocumentMgr**) override { return E_NOTIMPL; }
@@ -347,6 +424,42 @@ struct TextServiceFocusTest {
         service->threadManager_.Reset();
     }
 
+    static void RunRawTextField() {
+        ComPtr<Context> context; context.Attach(new Context);
+        ComPtr<TextService> service; service.Attach(new TextService);
+        service->clientId_ = 1;
+        KeyEvent digit;
+        digit.virtualKey = '3';
+        digit.text = L"3";
+        const auto taken = [&](std::vector<InputScope> scopes) {
+            context->inputScopes.Attach(new InputScopes(std::move(scopes)));
+            return service->rawTextFieldTakesKey(context.Get(), digit);
+        };
+        Check(!service->rawTextFieldTakesKey(context.Get(), digit),
+              "a field that declares no input scope still types Bopomofo");
+        Check(!taken({IS_DEFAULT}) && !taken({IS_SEARCH}) && !taken({IS_PRIVATE}),
+              "text, search and private fields still type Bopomofo");
+        Check(!taken({IS_URL}), "a URL scope still types Bopomofo, as Firefox's address bar has it");
+        Check(taken({IS_EMAIL_SMTPEMAILADDRESS}) && taken({IS_EMAIL_USERNAME}),
+              "email fields get the key as typed");
+        Check(taken({IS_DIGITS}) && taken({IS_NUMBER}) && taken({IS_TELEPHONE_FULLTELEPHONENUMBER}) &&
+                  taken({IS_PRIVATE, IS_DIGITS}),
+              "number and telephone fields get the key as typed, in private windows too");
+
+        const unsigned requests = context->requests;
+        KeyEvent chord = digit;
+        chord.control = true;
+        Check(!service->rawTextFieldTakesKey(context.Get(), chord),
+              "a Ctrl chord in a number field keeps its meaning");
+        service->fullWidthMode_ = true;
+        Check(!service->rawTextFieldTakesKey(context.Get(), digit),
+              "full-width mode still types full-width digits in a number field");
+        service->fullWidthMode_ = false;
+        service->composition_.Attach(new Composition);
+        Check(!service->rawTextFieldTakesKey(context.Get(), digit) && context->requests == requests,
+              "a composition in progress keeps its keys");
+        service->composition_.Reset();
+    }
     // two apps' TSF threads sharing one desktop-wide compartment
     static void RunSharedInputMode() {
         ComPtr<FakeCompartments> global;
@@ -553,6 +666,7 @@ int main() {
     int result = 0;
     try {
         ChiaKey::WindowsTsf::TextServiceFocusTest::Run();
+        ChiaKey::WindowsTsf::TextServiceFocusTest::RunRawTextField();
         ChiaKey::WindowsTsf::TextServiceFocusTest::RunSharedInputMode();
         ChiaKey::WindowsTsf::TextServiceFocusTest::RunCandidateClick();
     }
