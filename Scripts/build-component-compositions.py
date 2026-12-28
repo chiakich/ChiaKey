@@ -102,10 +102,10 @@ def main(lexicon_path, out_path):
         for tree in trees.get(target, []):
             spellings.update(spell(tree))
             if isinstance(tree, tuple):
-                for i, part in enumerate(tree):
-                    if isinstance(part, str):
-                        for inner in trees.get(part, []):
-                            spellings.update(spell(tree[:i] + (inner,) + tree[i + 1:]))
+                # any of the parts opened, or all of them: 𧮦 is 誩誩, which people spell 言言言言
+                opened = [[p] + trees.get(p, []) if isinstance(p, str) else [p] for p in tree]
+                for parts in itertools.product(*opened):
+                    spellings.update(spell(parts))
         for parts in spellings:
             if 2 <= len(parts) <= 4:
                 characters["".join(parts)].add(target)
@@ -121,8 +121,8 @@ def main(lexicon_path, out_path):
     # 林 from 木木, and 𩼣 from Extension B: a lexicon or parts file that changed shape must stop the build
     wood = max(readings["木"], key=readings["木"].get) if readings["木"] else ""
     if (len(rows) < 100000 or "林" not in rows[wood * 2] or "林" not in characters["木木"] or
-            "𩼣" not in characters["魚過"]):
-        sys.exit("only %d keys, or 林 or 𩼣 is missing: not writing %s" % (len(rows), out_path))
+            "𩼣" not in characters["魚過"] or "𧮦" not in characters["言言言言"]):
+        sys.exit("only %d keys, or 林, 𩼣 or 𧮦 is missing: not writing %s" % (len(rows), out_path))
 
     if os.path.exists(out_path):
         os.remove(out_path)
