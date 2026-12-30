@@ -2,7 +2,9 @@
 // give the walk a fresh graph would.
 #include <stdint.h>
 
+#include <cstdlib>
 #include <iostream>
+#include <new>
 
 #include "Graph.h"
 #include "LanguageModel.h"
@@ -11,6 +13,38 @@ using namespace std;
 using namespace Senshu;
 
 static int failures = 0;
+
+// Bytes asked for and not yet freed, with the size kept ahead of each block.
+static size_t liveBytes = 0;
+static const size_t c_header = 16;
+
+void* operator new(size_t size) {
+  char* block = (char*)malloc(size + c_header);
+  if (!block) throw bad_alloc();
+  *(size_t*)block = size;
+  liveBytes += size;
+  return block + c_header;
+}
+
+// sanitizers bring their own nothrow form, which would skip the header
+void* operator new(size_t size, const nothrow_t&) noexcept {
+  try {
+    return operator new(size);
+  } catch (const bad_alloc&) {
+    return nullptr;
+  }
+}
+
+void operator delete(void* pointer) noexcept {
+  if (!pointer) return;
+  char* block = (char*)pointer - c_header;
+  liveBytes -= *(size_t*)block;
+  free(block);
+}
+
+void operator delete(void* pointer, size_t) noexcept {
+  operator delete(pointer);
+}
 
 #define CHECK(cond)                                         \
   do {                                                      \
@@ -84,6 +118,25 @@ int main() {
     past = graph.fastWalk("", Location(100, 0));
     CHECK(past.size() == 1 && past[0].text.empty());
     CHECK(Walk(graph) == "!PHRASETHREE$");
+
+    // the first round fills the model's own caches
+    graph.clear();
+    Walk(graph);
+    const char* const readings[] = {"R1", "R2"};
+    for (size_t i = 0; i < 40; ++i)
+      graph.insertQueryBlockAndBuild(readings[i % 2], i + 1);
+    Walk(graph);
+    Graph idle(&lm);
+    idle.clear();
+    Walk(idle);
+    const size_t before = liveBytes;
+    for (size_t i = 0; i < 40; ++i)
+      idle.insertQueryBlockAndBuild(readings[i % 2], i + 1);
+    Walk(idle);
+    CHECK(liveBytes > before + 4096);
+    idle.clear();
+    Walk(idle);
+    CHECK(liveBytes < before + 4096);
   }
   delete db;
 
