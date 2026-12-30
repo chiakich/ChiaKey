@@ -781,6 +781,8 @@ class OVIMSmartMandarinContext : public OVEventHandlingContext {
 
   bool m_markMode;
   size_t m_markCursor;
+  // the block the open candidate list is for
+  size_t m_candidateTarget = 0;
   vector<PhraseCompletion> m_completions;
   // what the open candidate panel lists, when Ctrl+/ opened it
   vector<ComponentComposition> m_compositions;

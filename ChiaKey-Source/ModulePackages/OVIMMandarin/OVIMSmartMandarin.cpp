@@ -902,8 +902,10 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
             // we use the original key code to determine the key
 
             size_t candidateCursor = m_cursor;
+            // a symbol just typed is behind the cursor, wherever that is
             if (!m_module->m_cfgCandidateCursorAtEndOfTargetBlock &&
-                candidateCursor == m_senshu.cursorRightBound())
+                (punctuationListLongJump ||
+                 candidateCursor == m_senshu.cursorRightBound()))
               candidateCursor--;
 
             if (m_module->m_cfgCandidateCursorAtEndOfTargetBlock &&
@@ -916,7 +918,13 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
 
             if (candidates.size() < 2) {
               loaderService->beep();
+              // the text is already shown, and going on would jump here again
+              if (punctuationListLongJump) return true;
             } else {
+              m_candidateTarget =
+                  m_module->m_cfgCandidateCursorAtEndOfTargetBlock
+                      ? candidateCursor - 1
+                      : candidateCursor;
               showCandidatePanel(candidates, candidateService, loaderService);
               return true;
             }
@@ -1297,7 +1305,8 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
 
   refreshPhraseCompletion(composingText, candidateService, loaderService);
 
-  if (punctuationListLongJump) {
+  // a full buffer may have committed the symbol already
+  if (punctuationListLongJump && m_cursor > m_senshu.cursorLeftBound()) {
     goto CallForthCandidateWindow;
   }
 
@@ -1410,7 +1419,16 @@ bool OVIMSmartMandarinContext::candidateNonPanelKeyReceived(
     OVCandidateService* candidateService, const OVKey* key,
     OVTextBuffer* readingText, OVTextBuffer* composingText,
     OVLoaderService* loaderService) {
-  if (m_completions.empty()) return false;
+  if (m_completions.empty()) {
+    if (key->keyCode() != OVKeyCode::Backspace || key->isCombinedFunctionKey())
+      return false;
+    candidateService->useOneDimensionalCandidatePanel()->reset();
+    // Ctrl+/ lists what the characters before the cursor build
+    if (m_compositions.empty()) m_cursor = m_candidateTarget + 1;
+    OVKey deleteKey = *key;
+    return handleKey(&deleteKey, readingText, composingText, candidateService,
+                     loaderService);
+  }
   OVOneDimensionalCandidatePanel* panel =
       candidateService->useHorizontalCandidatePanel();
   if ((key->keyCode() == OVKeyCode::LeftShift ||

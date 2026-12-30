@@ -856,6 +856,15 @@ int RunComponentCompositionSmoke(const std::string& repoRoot,
   if (engine->snapshot().composingText != parts || engine->snapshot().candidateState.visible)
     return Fail("Esc should leave the parts as they were");
 
+  compose();
+  ChiaKey::KeyEvent back;
+  back.keyCode = 8;
+  engine->handleKey(back);
+  if (engine->snapshot().composingText.size() != 3 ||
+      engine->snapshot().candidateState.visible)
+    return Fail("Backspace on the list should drop the last part, left " +
+                engine->snapshot().composingText);
+
   // text before the parts stays, and typing goes on after the new character
   const std::string you = type("su3");
   type("su3aj4aj4");
@@ -3263,6 +3272,167 @@ int RunComposingEditSmoke(const std::string& repoRoot,
   return 0;
 }
 
+// Backspace on an open candidate list deletes the character the list is for.
+int RunCandidateBackspaceSmoke(const std::string& repoRoot,
+                               const std::string& writableDir,
+                               const std::string& lexiconDatabasePath) {
+  const int kBackspace = 8, kLeft = 28, kRight = 29, kDown = 31;
+  for (const bool atEnd : {false, true}) {
+    for (const bool horizontal : {false, true}) {
+      const std::string style = std::string(atEnd ? "end" : "start") +
+                                (horizontal ? " horizontal" : " vertical");
+      ChiaKey::RuntimePaths paths;
+      paths.loadedPath = repoRoot + "/ChiaKey-Source";
+      paths.resourcePath = repoRoot + "/ChiaKey-Source";
+      paths.writablePath = writableDir + "/candidate-backspace-" + style;
+      paths.lexiconDatabasePath = lexiconDatabasePath;
+      ChiaKey::EngineConfig config;
+      config.candidateCursorAtEndOfTargetBlock = atEnd;
+      config.horizontalCandidatePanel = horizontal;
+      std::string errorMessage;
+      std::unique_ptr<ChiaKey::Engine> engine =
+          ChiaKey::Engine::Create(paths, config, &errorMessage);
+      if (!engine) return Fail("failed to create engine: " + errorMessage);
+      engine->runtime()->setAssociatedPhrasesEnabled(false);
+      const auto press = [&](int code, bool ctrl = false) {
+        ChiaKey::KeyEvent key;
+        key.keyCode = code;
+        key.modifiers.ctrl = ctrl;
+        return engine->handleKey(key);
+      };
+      const auto type = [&](std::size_t cursor) {
+        engine->reset();
+        TypeKeys(engine.get(), "su3cl3aj4xup6");
+        for (std::size_t i = 4; i > cursor; --i) press(kLeft);
+      };
+
+      for (std::size_t cursor = 0; cursor <= 4; ++cursor) {
+        // the end of the buffer has no character after it, the start none before
+        const std::size_t target = atEnd ? (cursor ? cursor - 1 : 0)
+                                         : (cursor < 4 ? cursor : 3);
+        type(target + 1);
+        press(kBackspace);
+        const ChiaKey::EngineState expected = engine->snapshot();
+
+        type(cursor);
+        press(kDown);
+        if (!engine->snapshot().candidateState.visible)
+          return Fail(style + ": no candidate list at " + std::to_string(cursor));
+        const bool handled = press(kBackspace);
+        const ChiaKey::EngineState state = engine->snapshot();
+        if (!handled || state.beeped || state.candidateState.visible ||
+            state.composingText != expected.composingText ||
+            state.cursorPosition != expected.cursorPosition ||
+            CodePoints(state.composingText).size() != 3)
+          return Fail(style + ": Backspace on the list at " +
+                      std::to_string(cursor) + " left " + state.composingText);
+      }
+
+      type(2);
+      const std::string before = engine->snapshot().composingText;
+      press(kDown);
+      press(kBackspace, true);
+      if (!engine->snapshot().candidateState.visible ||
+          engine->snapshot().composingText != before)
+        return Fail(style + ": Ctrl+Backspace should leave the list alone");
+      // another page of the list is still for the same character
+      if (!horizontal) press(kRight);
+      press(kBackspace);
+      if (engine->snapshot().candidateState.visible ||
+          CodePoints(engine->snapshot().composingText).size() != 3)
+        return Fail(style + ": Backspace on the expanded list left " +
+                    engine->snapshot().composingText);
+
+      // a symbol list opened inside the text is for the symbol, not its neighbour
+      ChiaKey::KeyEvent symbols;
+      symbols.keyCode = '0';
+      symbols.receivedString = "0";
+      symbols.modifiers.ctrl = true;
+      engine->reset();
+      engine->handleKey(symbols);
+      const std::vector<std::string> listed =
+          engine->snapshot().candidateState.candidates;
+      if (listed.size() < 2) return Fail(style + ": Ctrl+0 listed no symbols");
+      for (std::size_t cursor = 0; cursor <= 4; ++cursor) {
+        type(cursor);
+        const ChiaKey::EngineState plain = engine->snapshot();
+        engine->handleKey(symbols);
+        if (engine->snapshot().candidateState.candidates != listed)
+          return Fail(style + ": Ctrl+0 at " + std::to_string(cursor) +
+                      " listed something else");
+        press(kBackspace);
+        if (engine->snapshot().composingText != plain.composingText ||
+            engine->snapshot().cursorPosition != plain.cursorPosition)
+          return Fail(style + ": Backspace on the symbols at " +
+                      std::to_string(cursor) + " left " +
+                      engine->snapshot().composingText);
+        engine->handleKey(symbols);
+        engine->selectCandidate(1);
+        std::vector<std::string> expected = CodePoints(plain.composingText);
+        expected.insert(expected.begin() + cursor, listed[1]);
+        if (CodePoints(engine->snapshot().composingText) != expected ||
+            engine->snapshot().cursorPosition != cursor + 1)
+          return Fail(style + ": picking a symbol at " + std::to_string(cursor) +
+                      " gave " + engine->snapshot().composingText);
+      }
+
+      // a full buffer commits its head: the symbol itself when typed there
+      for (std::size_t cursor : {0, 1, 7, 20}) {
+        engine->reset();
+        for (int i = 0; i < 10; ++i) TypeKeys(engine.get(), "su3cl3");
+        for (std::size_t i = 20; i > cursor; --i) press(kLeft);
+        const std::string plain = engine->snapshot().composingText;
+        if (CodePoints(plain).size() != 20 ||
+            engine->snapshot().cursorPosition != cursor)
+          return Fail(style + ": the buffer should hold 20 characters");
+        engine->handleKey(symbols);
+        const ChiaKey::EngineState state = engine->snapshot();
+        if (state.candidateState.visible != (cursor > 0) ||
+            (cursor && state.candidateState.candidates != listed))
+          return Fail(style + ": Ctrl+0 in a full buffer at " +
+                      std::to_string(cursor) + " listed something else");
+        if (!cursor) {
+          if (state.composingText != plain)
+            return Fail(style + ": Ctrl+0 before a full buffer left " +
+                        state.composingText);
+          continue;
+        }
+        press(kBackspace);
+        const std::string kept = engine->snapshot().composingText;
+        if (kept.empty() || plain.size() <= kept.size() ||
+            plain.compare(plain.size() - kept.size(), kept.size(), kept) != 0)
+          return Fail(style + ": Backspace on the symbols of a full buffer at " +
+                      std::to_string(cursor) + " left " + kept);
+      }
+
+      // a symbol typed before a block with a single candidate
+      engine->reset();
+      TypeKeys(engine.get(), "su3");
+      ChiaKey::KeyEvent capital;
+      capital.keyCode = 'A';
+      capital.receivedString = "A";
+      capital.modifiers.shift = true;
+      engine->handleKey(capital);
+      press(kLeft);
+      engine->handleKey(symbols);
+      if (engine->snapshot().candidateState.candidates != listed)
+        return Fail(style + ": Ctrl+0 before a letter listed something else");
+
+      engine->reset();
+      TypeKeys(engine.get(), "su3");
+      press(kDown);
+      press(kBackspace);
+      if (engine->isComposing() || press(kBackspace))
+        return Fail(style + ": deleting the only character should end composing");
+      if (!TypeKeys(engine.get(), "cl3") ||
+          CodePoints(engine->snapshot().composingText).size() != 1)
+        return Fail(style + ": typing after the deletion gave " +
+                    engine->snapshot().composingText);
+    }
+  }
+  return 0;
+}
+
 // Another process saving its learning while this one starts must not leave
 // this one without user phrases and learning.
 int RunBusyLearningDatabaseSmoke(const std::string& repoRoot,
@@ -3909,6 +4079,9 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result =
           RunComposingEditSmoke(repoRoot, writableDir, lexiconDatabasePath))
+    return result;
+  if (int result = RunCandidateBackspaceSmoke(repoRoot, writableDir,
+                                              lexiconDatabasePath))
     return result;
   if (int result = RunBusyLearningDatabaseSmoke(repoRoot, writableDir,
                                                 lexiconDatabasePath))
