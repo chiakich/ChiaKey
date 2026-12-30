@@ -477,7 +477,8 @@ inline Graph::Graph(LanguageModel* lm, size_t queryGenerationSpan)
 }
 
 inline void Graph::clear() {
-  invalidateWalk();
+  // every text field keeps a graph, so an idle one must stay small
+  m_walkCache = WalkCache();
   m_nodes.clear();
   m_source.clear();
   m_forcedBreaks.clear();
