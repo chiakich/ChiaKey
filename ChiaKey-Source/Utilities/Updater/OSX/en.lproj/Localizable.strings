@@ -1,14 +1,21 @@
 /* Updater UI strings */
+"Another copy of ChiaKey is installed" = "Another copy of ChiaKey is installed";
 "ChiaKey %@ is available" = "ChiaKey %@ is available";
-"ChiaKey Update" = "ChiaKey Update";
 "ChiaKey has been updated to %@." = "ChiaKey has been updated to %@.";
+"ChiaKey Update" = "ChiaKey Update";
+"Delete ChiaKey from /Library/Input Methods in Finder, then log out and log back in." = "Delete ChiaKey from /Library/Input Methods in Finder, then log out and log back in.";
 "Downloading ChiaKey %@…" = "Downloading ChiaKey %@…";
 "Installing the update…" = "Installing the update…";
 "Later" = "Later";
+"Log out and log back in to finish. The repeated entries in the input menu go away after that." = "Log out and log back in to finish. The repeated entries in the input menu go away after that.";
 "OK" = "OK";
 "Please try again later, or download the update manually." = "Please try again later, or download the update manually.";
+"Remove" = "Remove";
 "Skip This Version" = "Skip This Version";
 "The installer could not complete the update. Please try again later, or download the update manually." = "The installer could not complete the update. Please try again later, or download the update manually.";
+"The other copy could not be removed" = "The other copy could not be removed";
+"The other copy has been removed" = "The other copy has been removed";
+"There is another copy in /Library/Input Methods. With two copies, ChiaKey can appear many times in the input menu. Removing that copy needs an administrator password; your phrases and settings are kept. Other accounts on this Mac that use it will have to install ChiaKey themselves." = "There is another copy in /Library/Input Methods. With two copies, ChiaKey can appear many times in the input menu. Removing that copy needs an administrator password; your phrases and settings are kept. Other accounts on this Mac that use it will have to install ChiaKey themselves.";
 "Unable to determine the installed ChiaKey version." = "Unable to determine the installed ChiaKey version.";
 "Update" = "Update";
 "Update cancelled." = "Update cancelled.";

@@ -100,6 +100,8 @@ fi
 
 keep_canon="$(canon "${keep_app}" || true)"
 
+leftover_copy=""
+
 # Remove one duplicate bundle unless it is the copy we are keeping.
 remove_duplicate() {
   target="$1"
@@ -110,10 +112,12 @@ remove_duplicate() {
   fi
   echo "ChiaKey postinstall: removing duplicate copy at ${target}" >&2
   # A per-user install cannot delete the system-domain copy. Say so instead of
-  # failing: the registration below re-points TIS at the copy we kept, so the
-  # leftover bundle is stale but harmless.
+  # failing; the end of this script asks the user to remove it.
   if ! /bin/rm -rf "${target}" 2>/dev/null; then
     echo "ChiaKey postinstall: could not remove ${target} (no permission?)" >&2
+    case "${target}" in
+      "${system_domain}/Library/"*) leftover_copy=1 ;;
+    esac
   fi
 }
 
@@ -256,6 +260,18 @@ echo "ChiaKey postinstall: ChiaKey install exited with ${install_status}: $(echo
 # the user off to log out for an input method that was never registered.
 if [ "${install_status}" != "0" ] && [ "${install_status}" -lt 128 ]; then
   exit "${install_status}"
+fi
+
+# With two copies sharing an ID, every rebuild of the input source list adds
+# one more ChiaKey to the input menu, so this cannot be left alone. The updater
+# asks first and raises the admin prompt this script cannot.
+if [ -n "${leftover_copy}" ] && [ "$(/usr/bin/id -u)" != "0" ]; then
+  echo "ChiaKey postinstall: asking to remove the copy left behind" >&2
+  if [ -z "${SANDBOX_DIR}" ]; then
+    /usr/bin/open -n "${keep_app}/Contents/SharedSupport/Updater.app" \
+      --args --remove-leftover-copies ||
+      echo "ChiaKey postinstall: could not open the updater to ask" >&2
+  fi
 fi
 
 exit 0

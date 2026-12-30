@@ -18,10 +18,14 @@
   NSProgressIndicator *_progressIndicator;
   NSTextField *_progressLabel;
   BOOL _userRequested;
+  BOOL _removesLeftoverCopies;
 }
 
 // YES when a human asked for the check, which disables the quiet-hours and
 // soak-period suppressions that only make sense for automatic runs.
 @property(nonatomic, assign) BOOL userRequested;
+
+// YES when postinstall found a copy it had no permission to delete.
+@property(nonatomic, assign) BOOL removesLeftoverCopies;
 
 @end

@@ -165,6 +165,42 @@ run_postinstall "${SANDBOX}/Users/tester" "${EXPECTED_VERSION}"
 expect_status 0 "per-user install succeeds"
 expect_output "registering input source with ${SANDBOX}/Users/tester/${APP_REL}/Contents/MacOS/ChiaKey" "registers the per-user copy"
 expect_missing "${SANDBOX}/${APP_REL}" "prunes the stale system copy"
+expect_no_output "asking to remove" "asks nothing once the copy is gone"
+
+if [ "$(/usr/bin/id -u)" != "0" ]; then
+  echo "== per-user install asks about a system copy it cannot delete =="
+  reset_world
+  make_app "${SANDBOX}" "1.0.0" "${BUNDLE_ID}"
+  make_app "${SANDBOX}/Users/tester" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+  chmod 555 "${SANDBOX}/Library/Input Methods"
+  run_postinstall "${SANDBOX}/Users/tester" "${EXPECTED_VERSION}"
+  chmod 755 "${SANDBOX}/Library/Input Methods"
+  expect_status 0 "an undeletable system copy does not fail the install"
+  expect_output "could not remove ${SANDBOX}/${APP_REL}" "reports the copy left behind"
+  expect_output "asking to remove the copy left behind" "asks the user to remove it"
+
+  echo "== a user copy it cannot delete is nothing the updater can remove =="
+  reset_world
+  make_app "${SANDBOX}/Users/tester" "${EXPECTED_VERSION}" "${BUNDLE_ID}"
+  legacy="${SANDBOX}/Users/tester/Library/Input Methods/千秋輸入法.app"
+  mkdir -p "${legacy}/Contents"
+  chmod 555 "${legacy}"
+  run_postinstall "${SANDBOX}/Users/tester" "${EXPECTED_VERSION}"
+  chmod 755 "${legacy}"
+  expect_output "could not remove ${legacy}" "reports the user copy left behind"
+  expect_no_output "asking to remove" "does not ask about it"
+fi
+
+# the sandbox never opens the updater, so check what it would be given
+UPDATER_FLAG="--remove-leftover-copies"
+UPDATER_MAIN="${ROOT_DIR}/ChiaKey-Source/Utilities/Updater/OSX/main.m"
+if /usr/bin/grep -qF -- "--args ${UPDATER_FLAG}" "${POSTINSTALL_TEMPLATE}" &&
+   /usr/bin/grep -qF "\"${UPDATER_FLAG}\"" "${UPDATER_MAIN}" &&
+   /usr/bin/grep -qF 'Contents/SharedSupport/Updater.app' "${POSTINSTALL_TEMPLATE}"; then
+  report ok "the updater knows the flag postinstall passes"
+else
+  report not-ok "the updater knows the flag postinstall passes" "${UPDATER_FLAG}"
+fi
 
 echo "== system-wide upgrade prunes the per-user and legacy copies =="
 reset_world

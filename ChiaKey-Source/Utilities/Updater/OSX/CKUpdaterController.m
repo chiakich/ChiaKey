@@ -54,6 +54,7 @@ static BOOL CKFrontmostApplicationIsFullScreen(void) {
 @implementation CKUpdaterController
 
 @synthesize userRequested = _userRequested;
+@synthesize removesLeftoverCopies = _removesLeftoverCopies;
 
 - (void)dealloc {
   [_service release];
@@ -99,6 +100,76 @@ static BOOL CKFrontmostApplicationIsFullScreen(void) {
   [alert addButtonWithTitle:NSLocalizedString(@"OK", nil)];
   [alert runModal];
   [self _quit];
+}
+
+#pragma mark Leftover copies
+
+- (void)_finishRemovingLeftoverCopiesWithError:(NSError *)error {
+  // cancelling the password prompt is an answer, not a failure
+  if ([error code] == -128) {
+    [self _quit];
+    return;
+  }
+
+  [NSApp activateIgnoringOtherApps:YES];
+  NSAlert *alert = [[[NSAlert alloc] init] autorelease];
+  if (error) {
+    [alert setAlertStyle:NSAlertStyleWarning];
+    [alert setMessageText:NSLocalizedString(
+                              @"The other copy could not be removed", nil)];
+    [alert setInformativeText:NSLocalizedString(
+                                  @"Delete ChiaKey from /Library/Input Methods "
+                                  @"in Finder, then log out and log back in.",
+                                  nil)];
+  } else {
+    [alert setMessageText:NSLocalizedString(
+                              @"The other copy has been removed", nil)];
+    [alert setInformativeText:NSLocalizedString(
+                                  @"Log out and log back in to finish. The "
+                                  @"repeated entries in the input menu go away "
+                                  @"after that.",
+                                  nil)];
+  }
+  [alert addButtonWithTitle:NSLocalizedString(@"OK", nil)];
+  [alert runModal];
+  [self _quit];
+}
+
+- (void)_promptToRemoveLeftoverCopies {
+  NSArray *copies = [ChiaKeyUpdateService leftoverSystemCopies];
+  if (![copies count]) {
+    [self _quit];
+    return;
+  }
+
+  [NSApp activateIgnoringOtherApps:YES];
+  NSAlert *alert = [[[NSAlert alloc] init] autorelease];
+  [alert setMessageText:NSLocalizedString(
+                            @"Another copy of ChiaKey is installed", nil)];
+  [alert setInformativeText:
+             NSLocalizedString(
+                 @"There is another copy in /Library/Input Methods. With two "
+                 @"copies, ChiaKey can appear many times in the input menu. "
+                 @"Removing that copy needs an administrator password; your "
+                 @"phrases and settings are kept. Other accounts on this Mac "
+                 @"that use it will have to install ChiaKey themselves.",
+                 nil)];
+  [alert addButtonWithTitle:NSLocalizedString(@"Remove", nil)];
+  [alert addButtonWithTitle:NSLocalizedString(@"Later", nil)];
+  if ([alert runModal] != NSAlertFirstButtonReturn) {
+    [self _quit];
+    return;
+  }
+
+  dispatch_async(
+      dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSError *error = nil;
+        [_service removeSystemCopies:copies error:&error];
+        [error retain];
+        dispatch_async(dispatch_get_main_queue(), ^{
+          [self _finishRemovingLeftoverCopiesWithError:[error autorelease]];
+        });
+      });
 }
 
 #pragma mark Progress window
@@ -430,6 +501,11 @@ static void CKPinSize(NSView *view, CGFloat width, CGFloat height) {
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
   _service = [[ChiaKeyUpdateService alloc] init];
 
+  if (_removesLeftoverCopies) {
+    [self _promptToRemoveLeftoverCopies];
+    return;
+  }
+
   // From the shared suite: the toggle is set by the Preferences app, whose
   // own defaults domain this background app cannot see.
   BOOL includeBeta = [[[[[NSUserDefaults alloc]
@@ -514,7 +590,8 @@ static void CKPinSize(NSView *view, CGFloat width, CGFloat height) {
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
-  return YES;
+  // the password prompt belongs to osascript, so no window of ours is open
+  return !_removesLeftoverCopies;
 }
 
 @end

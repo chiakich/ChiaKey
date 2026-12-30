@@ -109,4 +109,11 @@ extern NSString *const ChiaKeyIncludeBetaReleasesDefaultsKey;
 // nothing and returns YES if a newer version is already in place.
 - (BOOL)installDownloadedPackageAtPath:(NSString *)path error:(NSError **)error;
 
+// Copies in the system domain that a per-user install could not delete. Empty
+// unless this code runs from a per-user copy.
++ (NSArray *)leftoverSystemCopies;
+
+// Blocks behind one admin prompt; reports errors as the install above does.
+- (BOOL)removeSystemCopies:(NSArray *)paths error:(NSError **)error;
+
 @end
