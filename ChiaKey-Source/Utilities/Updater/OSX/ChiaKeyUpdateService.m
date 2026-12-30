@@ -1366,9 +1366,14 @@ static void CKSetAdministratorCommand(NSTask *task, NSString *command) {
 
 + (NSArray *)leftoverSystemCopies {
   // the home directory may be a link to another volume
-  NSString *home = [NSHomeDirectory() stringByResolvingSymlinksInPath];
+  NSString *home = [[NSHomeDirectory() stringByResolvingSymlinksInPath]
+      stringByAppendingString:@"/"];
   if (![[[[NSBundle mainBundle] bundlePath] stringByResolvingSymlinksInPath]
-          hasPrefix:[home stringByAppendingString:@"/"]])
+          hasPrefix:home])
+    return [NSArray array];
+  // linked to the home directory, these paths would be the copy we keep
+  if ([[@"/Library/Input Methods" stringByResolvingSymlinksInPath]
+          hasPrefix:home])
     return [NSArray array];
 
   NSMutableArray *copies = [NSMutableArray array];
