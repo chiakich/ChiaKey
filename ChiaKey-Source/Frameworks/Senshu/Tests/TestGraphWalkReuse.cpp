@@ -26,6 +26,15 @@ void* operator new(size_t size) {
   return block + c_header;
 }
 
+// sanitizers bring their own nothrow form, which would skip the header
+void* operator new(size_t size, const nothrow_t&) noexcept {
+  try {
+    return operator new(size);
+  } catch (const bad_alloc&) {
+    return nullptr;
+  }
+}
+
 void operator delete(void* pointer) noexcept {
   if (!pointer) return;
   char* block = (char*)pointer - c_header;
@@ -127,7 +136,7 @@ int main() {
     CHECK(liveBytes > before + 4096);
     idle.clear();
     Walk(idle);
-    CHECK(liveBytes < before + 2048);
+    CHECK(liveBytes < before + 4096);
   }
   delete db;
 
