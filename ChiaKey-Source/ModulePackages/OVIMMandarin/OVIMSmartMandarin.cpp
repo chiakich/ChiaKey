@@ -1259,6 +1259,7 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
 #if CHIAKEY_TYPING_LOGS
       const SentenceWords before = m_senshu.onScreenWords();
 #endif
+      const size_t blocksBefore = m_senshu.cursorRightBound();
       pair<bool, string> shifted = m_senshu.shift();
       if (!shifted.first) break;
       popped += shifted.second;
@@ -1269,14 +1270,12 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
         m_sentenceLogTracker.shifted(head);
       }
 #endif
-      if (m_cursor != m_senshu.cursorLeftBound()) {
-        const size_t shiftedLength =
-            OVUTF8Helper::SplitStringByCodePoint(shifted.second).size();
-        const size_t cursorOffset = m_cursor - m_senshu.cursorLeftBound();
-        m_cursor = shiftedLength >= cursorOffset ? m_senshu.cursorLeftBound()
-                                                 : m_cursor - shiftedLength;
-      }
       m_senshu.update();
+      // the cursor counts blocks, and one can hold several characters
+      const size_t blocksShifted = blocksBefore - m_senshu.cursorRightBound();
+      m_cursor = m_cursor > m_senshu.cursorLeftBound() + blocksShifted
+                     ? m_cursor - blocksShifted
+                     : m_senshu.cursorLeftBound();
       m_senshu.logStats(loaderService);
 
       nextComposed = m_senshu.composedString();

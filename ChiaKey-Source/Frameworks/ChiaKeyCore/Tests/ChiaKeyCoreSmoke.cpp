@@ -3405,6 +3405,23 @@ int RunCandidateBackspaceSmoke(const std::string& repoRoot,
                       std::to_string(cursor) + " left " + kept);
       }
 
+      // the committed head can hold more characters than blocks
+      engine->reset();
+      for (int i = 0; i < 9; ++i) TypeKeys(engine.get(), "su3cl3");
+      TypeKeys(engine.get(), "su3");
+      for (int i = 0; i < 19; ++i) press(kLeft);
+      ChiaKey::KeyEvent pasted;
+      pasted.keyCode = 0;
+      pasted.receivedString = "ab";
+      engine->handleKey(pasted);
+      if (CodePoints(engine->snapshot().composingText).size() != 21)
+        return Fail(style + ": two letters should share one block");
+      engine->handleKey(symbols);
+      if (engine->snapshot().candidateState.candidates != listed ||
+          engine->snapshot().cursorPosition != 1)
+        return Fail(style + ": Ctrl+0 after a two-letter head left the cursor at " +
+                    std::to_string(engine->snapshot().cursorPosition));
+
       // a symbol typed before a block with a single candidate
       engine->reset();
       TypeKeys(engine.get(), "su3");
