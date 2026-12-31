@@ -93,6 +93,38 @@ int main() {
     CHECK(!graph.toggleForcedBreakAt(0));
     CHECK(!graph.toggleForcedBreakAt(3));
     CHECK(FastPathAsString(graph.fastWalk("", Location(0, 0))) == "!ONETWO$");
+
+    // Committing the head moves the break along with the blocks it is between.
+    graph.clear();
+    graph.insertQueryBlockAndBuild("R2", 1);
+    graph.insertQueryBlockAndBuild("R1", 2);
+    graph.insertQueryBlockAndBuild("R2", 3);
+    CHECK(graph.toggleForcedBreakAt(3));
+    FastPath path = graph.fastWalk("", Location(0, 0));
+    CHECK(FastPathAsString(path) == "!TWOONETWO$");
+    CHECK(graph
+              .shiftNodeAndMaintainPathWalk(*path[1].nodePointer,
+                                            *path[2].nodePointer)
+              .first);
+    CHECK(graph.hasForcedBreakAt(2));
+    CHECK(!graph.hasForcedBreakAt(3));
+    graph.insertQueryBlockAndBuild("R1", 3);
+    graph.insertQueryBlockAndBuild("R2", 4);
+    CHECK(!CandidatesInclude(graph, 1, "PHRASE"));
+    CHECK(CandidatesInclude(graph, 3, "PHRASE"));
+
+    // A break right after the head has nothing left to divide.
+    graph.clear();
+    graph.insertQueryBlockAndBuild("R1", 1);
+    graph.insertQueryBlockAndBuild("R2", 2);
+    CHECK(graph.toggleForcedBreakAt(2));
+    path = graph.fastWalk("", Location(0, 0));
+    CHECK(graph
+              .shiftNodeAndMaintainPathWalk(*path[1].nodePointer,
+                                            *path[2].nodePointer)
+              .first);
+    CHECK(!graph.hasForcedBreakAt(1));
+    CHECK(!graph.hasForcedBreakAt(2));
   }
   delete db;
 

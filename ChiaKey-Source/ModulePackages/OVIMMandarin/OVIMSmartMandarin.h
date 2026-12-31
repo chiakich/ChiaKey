@@ -391,16 +391,33 @@ class SenshuComposer {
     return FastPathAsTextSegments(m_latestFastPath);
   }
 
+  // characters before the block; a word may show more or fewer than it has
+  size_t characterOffset(size_t block) const {
+    size_t offset = 0;
+    for (size_t i = 1; i + 1 < m_latestFastPath.size(); ++i) {
+      const Location loc = (*m_latestFastPath[i].nodePointer).location();
+      if (loc.first >= block) break;
+      const size_t length =
+          OVUTF8Helper::SplitStringByCodePoint(m_latestFastPath[i].text).size();
+      offset += loc.first + loc.second <= block
+                    ? length
+                    : min(block - loc.first, length);
+    }
+    return offset;
+  }
+
   const vector<pair<size_t, size_t> > wordSegments() {
     vector<pair<size_t, size_t> > results;
 
     if (m_latestFastPath.size() < 3) return results;
 
+    size_t offset = 0;
     for (FastPath::const_iterator iter = m_latestFastPath.begin() + 1;
          iter != (m_latestFastPath.end() - 2); ++iter) {
-      Location loc = (*(*iter).nodePointer).location();
-      results.push_back(
-          pair<size_t, size_t>(loc.first - m_cursorLeftBound, loc.second));
+      const size_t length =
+          OVUTF8Helper::SplitStringByCodePoint((*iter).text).size();
+      results.push_back(pair<size_t, size_t>(offset, length));
+      offset += length;
     }
 
     /*
@@ -625,17 +642,18 @@ class SenshuComposer {
   }
 
   const string currentlyMarkedUnigram(size_t from, size_t to) {
+    const size_t start = characterOffset(from);
     return SVH::Join(
         SVH::SubVector(OVUTF8Helper::SplitStringByCodePoint(m_composedString),
-                       from - m_cursorLeftBound, to - from));
+                       start, characterOffset(to) - start));
   }
 
   const pair<bool, string> addUserUnigram(size_t from, size_t to) {
     string qstring =
         SVH::Join(SVH::SubVector(m_graph.queryBlocks(), from, to - from));
-    string current = SVH::Join(
-        SVH::SubVector(OVUTF8Helper::SplitStringByCodePoint(m_composedString),
-                       from - m_cursorLeftBound, to - from));
+    string current = currentlyMarkedUnigram(from, to);
+    // the rest of a word shown as fewer characters
+    if (current.empty()) return pair<bool, string>(false, current);
 
     // cerr << "adding unigram, qstring: " << qstring << ", current: " <<
     // current << endl;

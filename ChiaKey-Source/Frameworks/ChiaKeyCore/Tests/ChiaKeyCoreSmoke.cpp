@@ -3450,6 +3450,145 @@ int RunCandidateBackspaceSmoke(const std::string& repoRoot,
   return 0;
 }
 
+// The cursor, marks and breaks count blocks; the screen counts characters.
+int RunBlockPositionSmoke(const std::string& repoRoot,
+                          const std::string& writableDir,
+                          const std::string& lexiconDatabasePath) {
+  ChiaKey::RuntimePaths paths;
+  paths.loadedPath = paths.resourcePath = repoRoot + "/ChiaKey-Source";
+  paths.writablePath = writableDir + "/block-position";
+  paths.lexiconDatabasePath = lexiconDatabasePath;
+  std::string error;
+  std::unique_ptr<ChiaKey::Engine> engine;
+  const auto open = [&]() {
+    engine = ChiaKey::Engine::Create(paths, ChiaKey::EngineConfig(), &error);
+    return engine != nullptr;
+  };
+  const auto press = [&](int code, bool shift = false) {
+    ChiaKey::KeyEvent key;
+    key.keyCode = code;
+    key.modifiers.shift = shift;
+    engine->handleKey(key);
+  };
+  const int kTab = 9, kEsc = 27, kLeft = 28, kRight = 29, kDown = 31;
+  const auto cursor = [&]() { return engine->snapshot().cursorPosition; };
+  if (!open()) return Fail("block position engine: " + error);
+
+  // A Tab break must stay between its characters while the head is committed.
+  for (int i = 0; i < 10; ++i) TypeKeys(engine.get(), "su3cl3");
+  press(kLeft);
+  press(kTab);
+  press(kRight);
+  TypeKeys(engine.get(), "su3cl3");
+  const std::size_t length = CodePoints(engine->snapshot().composingText).size();
+  if (length >= 22) return Fail("a full buffer should commit its head");
+  const auto listsWord = [&]() {
+    press(kDown);
+    const auto listed = engine->snapshot().candidateState.candidates;
+    press(kEsc);
+    return std::find(listed.begin(), listed.end(), "你好") != listed.end();
+  };
+  while (cursor() > length - 4) press(kLeft);
+  if (listsWord()) return Fail("committing the head dropped a Tab break");
+  press(kRight);
+  press(kRight);
+  if (!listsWord())
+    return Fail("committing the head moved a Tab break into another word");
+
+  // a block of two characters
+  engine->reset();
+  TypeKeys(engine.get(), "su3cl3");
+  ChiaKey::KeyEvent letters;
+  letters.keyCode = 0;
+  letters.receivedString = "ab";
+  engine->handleKey(letters);
+  if (cursor() != 4)
+    return Fail("the cursor after two letters shows at " +
+                std::to_string(cursor()));
+  press(kLeft, true);
+  if (cursor() != 2 || engine->snapshot().highlight.location != 2 ||
+      engine->snapshot().highlight.length != 2)
+    return Fail("marking two letters should cover both");
+  press(kEsc);
+  if (cursor() != 2) return Fail("leaving the mark moved the cursor");
+  TypeKeys(engine.get(), "ji3");
+  if (cursor() != 3) return Fail("typing before two letters lost the cursor");
+
+  // a phrase marked after them
+  engine->reset();
+  TypeKeys(engine.get(), "su3w8 ");
+  const std::string word = engine->snapshot().composingText;
+  press(kLeft);
+  press(kLeft);
+  engine->handleKey(letters);
+  if (engine->snapshot().composingText != "ab" + word)
+    return Fail("expected two letters before " + word);
+  press(kRight);
+  press(kRight);
+  press(kLeft, true);
+  press(kLeft, true);
+  if (engine->snapshot().tooltip.find("\xef\xbc\x9a" + word +
+                                      "\xef\xbc\x8c") == std::string::npos)
+    return Fail("the mark names other text: " + engine->snapshot().tooltip);
+  press(13);
+  if (UserUnigramRows(paths.writablePath + "/SmartMandarinUserData.db",
+                       word) != 1)
+    return Fail("marking " + word + " did not add it");
+
+  // a character of two blocks
+  engine.reset();
+  auto store = ChiaKey::UserPhraseStore::Open(paths.writablePath,
+                                              lexiconDatabasePath, "", &error);
+  ChiaKey::UserPhrase phrase;
+  if (!store || !store->add("你好", "", &phrase))
+    return Fail("could not add a phrase: " + error);
+  store.reset();
+  sqlite3* database = nullptr;
+  const bool changed =
+      sqlite3_open((paths.writablePath + "/SmartMandarinUserData.db").c_str(),
+                   &database) == SQLITE_OK &&
+      sqlite3_exec(database,
+                   "UPDATE user_unigrams SET current = '\xf0\x9f\x8c\xb2', "
+                   "probability = 0 WHERE current = '你好'",
+                   nullptr, nullptr, nullptr) == SQLITE_OK;
+  sqlite3_close(database);
+  if (!changed) return Fail("could not make the phrase an emoji");
+  if (!open()) return Fail("emoji phrase engine: " + error);
+  const std::string tree = "\xf0\x9f\x8c\xb2";
+  for (int i = 0; i < 2; ++i) {
+    TypeKeys(engine.get(), "su3cl3");
+    press(kLeft);
+    press(kLeft);
+    press(kDown);
+    const auto listed = engine->snapshot().candidateState.candidates;
+    const auto found = std::find(listed.begin(), listed.end(), tree);
+    if (found == listed.end()) return Fail("the emoji was not listed");
+    engine->selectCandidate(found - listed.begin());
+    press(kRight);
+    press(kRight);
+  }
+  TypeKeys(engine.get(), "ji3");
+  const ChiaKey::EngineState state = engine->snapshot();
+  if (state.composingText.compare(0, tree.size() * 2, tree + tree) != 0)
+    return Fail("expected two emoji, got: " + state.composingText);
+  if (state.cursorPosition != 3)
+    return Fail("the cursor after two emoji shows at " +
+                std::to_string(state.cursorPosition));
+  std::string segments;
+  for (const auto& segment : state.wordSegments)
+    segments += std::to_string(segment.location) + "+" +
+                std::to_string(segment.length) + " ";
+  if (segments != "0+1 1+1 2+1 ")
+    return Fail("each word should be one character long: " + segments);
+  for (const std::size_t expected : {2, 2, 1, 1, 0}) {
+    press(kLeft);
+    if (cursor() != expected)
+      return Fail("moving over an emoji shows the cursor at " +
+                  std::to_string(cursor()));
+  }
+  return 0;
+}
+
 // Another process saving its learning while this one starts must not leave
 // this one without user phrases and learning.
 int RunBusyLearningDatabaseSmoke(const std::string& repoRoot,
@@ -4099,6 +4238,9 @@ int main(int argc, char* argv[]) {
     return result;
   if (int result = RunCandidateBackspaceSmoke(repoRoot, writableDir,
                                               lexiconDatabasePath))
+    return result;
+  if (int result =
+          RunBlockPositionSmoke(repoRoot, writableDir, lexiconDatabasePath))
     return result;
   if (int result = RunBusyLearningDatabaseSmoke(repoRoot, writableDir,
                                                 lexiconDatabasePath))

@@ -432,6 +432,7 @@ class Graph {
  protected:
   void resetSource();
   bool crossesForcedBreak(const Location& location) const;
+  void eraseBlocks(const Location& location);
   void rebuild(StringFilter* filter = 0);
   vector<NodeSet::const_iterator> nodesAtIndex(size_t atIndex,
                                                bool cursorAtEndOfBlock) const;
@@ -512,6 +513,20 @@ inline bool Graph::crossesForcedBreak(const Location& location) const {
       return true;
   }
   return false;
+}
+
+inline void Graph::eraseBlocks(const Location& location) {
+  const size_t end = location.first + location.second;
+  m_source.erase(m_source.begin() + location.first, m_source.begin() + end);
+  set<size_t> relocatedBreaks;
+  for (set<size_t>::const_iterator iter = m_forcedBreaks.begin();
+       iter != m_forcedBreaks.end(); ++iter) {
+    if (*iter < location.first)
+      relocatedBreaks.insert(*iter);
+    else if (*iter > end)
+      relocatedBreaks.insert(*iter - location.second);
+  }
+  m_forcedBreaks = relocatedBreaks;
 }
 
 inline void Graph::rebuild(StringFilter* filter) {
@@ -1474,8 +1489,7 @@ inline pair<bool, string> Graph::shiftNodeAndMaintainPathWalk(
   }
 
   m_nodes = newNodes;
-  m_source.erase(m_source.begin() + location.first,
-                 m_source.begin() + location.first + location.second);
+  eraseBlocks(location);
   return pair<bool, string>(true, otext);
 }
 
@@ -1575,8 +1589,7 @@ inline pair<bool, string> Graph::shiftNodeAndMaintainPathWalk(
   }
 
   m_nodes = newNodes;
-  m_source.erase(m_source.begin() + location.first,
-                 m_source.begin() + location.first + location.second);
+  eraseBlocks(location);
   return pair<bool, string>(true, otext);
 }
 

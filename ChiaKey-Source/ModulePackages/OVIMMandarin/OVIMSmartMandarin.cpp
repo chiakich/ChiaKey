@@ -231,7 +231,7 @@ void OVIMSmartMandarinContext::refreshPhraseCompletion(
 void OVIMSmartMandarinContext::refreshComposingText(
     OVTextBuffer* composingText) {
   composingText->setText(m_senshu.composedString());
-  composingText->setCursorPosition(m_cursor - m_senshu.cursorLeftBound());
+  composingText->setCursorPosition(m_senshu.characterOffset(m_cursor));
   composingText->setWordSegments(m_senshu.wordSegments());
   composingText->updateDisplay();
 }
@@ -737,7 +737,7 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
 
       composingText->clear();
       composingText->setText(m_senshu.composedString());
-      composingText->setCursorPosition(m_cursor - m_senshu.cursorLeftBound());
+      composingText->setCursorPosition(m_senshu.characterOffset(m_cursor));
 
       if (!(to - from)) {
         m_markMode = false;
@@ -745,8 +745,8 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
       } else {
         string current = m_senshu.currentlyMarkedUnigram(from, to);
 
-        from -= m_senshu.cursorLeftBound();
-        to -= m_senshu.cursorLeftBound();
+        from = m_senshu.characterOffset(from);
+        to = m_senshu.characterOffset(to);
         composingText->setHighlightMark(
             OVTextBuffer::RangePair(from, to - from));
 
@@ -791,8 +791,7 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
         m_markMode = false;
         composingText->clear();
         composingText->setText(m_senshu.composedString());
-        composingText->setCursorPosition(m_cursor -
-                                         m_senshu.cursorLeftBound());
+        composingText->setCursorPosition(m_senshu.characterOffset(m_cursor));
         composingText->updateDisplay();
         return true;
       }
@@ -1298,7 +1297,7 @@ bool OVIMSmartMandarinContext::handleKey(OVKey* key, OVTextBuffer* readingText,
   // }
 
   composingText->setText(m_senshu.composedString());
-  composingText->setCursorPosition(m_cursor - m_senshu.cursorLeftBound());
+  composingText->setCursorPosition(m_senshu.characterOffset(m_cursor));
   composingText->setWordSegments(wordsegs);
   composingText->updateDisplay();
 
@@ -1404,7 +1403,7 @@ bool OVIMSmartMandarinContext::candidateSelected(
   if (m_cursor > m_senshu.cursorRightBound())
     m_cursor = m_senshu.cursorRightBound();
 
-  composingText->setCursorPosition(m_cursor - m_senshu.cursorLeftBound());
+  composingText->setCursorPosition(m_senshu.characterOffset(m_cursor));
   vector<pair<size_t, size_t> > wordsegs = m_senshu.wordSegments();
   composingText->setWordSegments(wordsegs);
 
