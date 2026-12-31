@@ -1256,6 +1256,15 @@ static NSString *CKAppleScriptStringLiteral(NSString *value) {
   return [NSString stringWithFormat:@"\"%@\"", escaped];
 }
 
+static void CKSetAdministratorCommand(NSTask *task, NSString *command) {
+  NSString *script =
+      [NSString stringWithFormat:@"do shell script %@ with administrator "
+                                 @"privileges",
+                                 CKAppleScriptStringLiteral(command)];
+  [task setLaunchPath:@"/usr/bin/osascript"];
+  [task setArguments:[NSArray arrayWithObjects:@"-e", script, nil]];
+}
+
 // The install target follows the existing install: a bundle under the home
 // directory is a per-user install and stays there; anything else lands in the
 // system domain.
@@ -1280,41 +1289,10 @@ static NSString *CKAppleScriptStringLiteral(NSString *value) {
                             toVersion:_downloadTag] == NSOrderedDescending;
 }
 
-- (BOOL)installDownloadedPackageAtPath:(NSString *)path error:(NSError **)error {
-  if ([self _isNewerVersionInstalled]) {
-    [self _removeDownload];
-    return YES;
-  }
-
-  NSString *target = [[self class] _installTargetForInstalledBundle];
-  // A per-user install (target CurrentUserHomeDirectory) writes only under the
-  // home directory, so installer runs as the current user with no authorization
-  // prompt — and escalating would be wrong, because as root
-  // "CurrentUserHomeDirectory" resolves to root's home, not the user's. A
-  // system-domain install needs root, raised through one authorization prompt.
-  BOOL needsRoot = ![target isEqualToString:@"CurrentUserHomeDirectory"];
-
-  NSTask *task = [[[NSTask alloc] init] autorelease];
+- (BOOL)_runInstallTask:(NSTask *)task error:(NSError **)error {
   NSPipe *errorPipe = [NSPipe pipe];
   [task setStandardError:errorPipe];
   [task setStandardOutput:[NSPipe pipe]];
-
-  if (needsRoot) {
-    NSString *command =
-        [NSString stringWithFormat:@"/usr/sbin/installer -pkg %@ -target %@",
-                                   CKShellSingleQuote(path),
-                                   CKShellSingleQuote(target)];
-    NSString *script =
-        [NSString stringWithFormat:@"do shell script %@ with administrator "
-                                   @"privileges",
-                                   CKAppleScriptStringLiteral(command)];
-    [task setLaunchPath:@"/usr/bin/osascript"];
-    [task setArguments:[NSArray arrayWithObjects:@"-e", script, nil]];
-  } else {
-    [task setLaunchPath:@"/usr/sbin/installer"];
-    [task setArguments:[NSArray arrayWithObjects:@"-pkg", path, @"-target",
-                                                 target, nil]];
-  }
 
   @try {
     [task launch];
@@ -1328,11 +1306,7 @@ static NSString *CKAppleScriptStringLiteral(NSString *value) {
 
   NSData *errorData = [[errorPipe fileHandleForReading] readDataToEndOfFile];
   [task waitUntilExit];
-  if ([task terminationStatus] == 0) {
-    // installer has read the package; nothing reinstalls from this copy.
-    [self _removeDownload];
-    return YES;
-  }
+  if ([task terminationStatus] == 0) return YES;
 
   NSString *stderrText =
       [[[NSString alloc] initWithData:errorData
@@ -1354,6 +1328,73 @@ static NSString *CKAppleScriptStringLiteral(NSString *value) {
                                                         @"update.")
                                           forKey:NSLocalizedDescriptionKey]];
   return NO;
+}
+
+- (BOOL)installDownloadedPackageAtPath:(NSString *)path error:(NSError **)error {
+  if ([self _isNewerVersionInstalled]) {
+    [self _removeDownload];
+    return YES;
+  }
+
+  NSString *target = [[self class] _installTargetForInstalledBundle];
+  // A per-user install (target CurrentUserHomeDirectory) writes only under the
+  // home directory, so installer runs as the current user with no authorization
+  // prompt — and escalating would be wrong, because as root
+  // "CurrentUserHomeDirectory" resolves to root's home, not the user's. A
+  // system-domain install needs root, raised through one authorization prompt.
+  BOOL needsRoot = ![target isEqualToString:@"CurrentUserHomeDirectory"];
+
+  NSTask *task = [[[NSTask alloc] init] autorelease];
+
+  if (needsRoot) {
+    NSString *command =
+        [NSString stringWithFormat:@"/usr/sbin/installer -pkg %@ -target %@",
+                                   CKShellSingleQuote(path),
+                                   CKShellSingleQuote(target)];
+    CKSetAdministratorCommand(task, command);
+  } else {
+    [task setLaunchPath:@"/usr/sbin/installer"];
+    [task setArguments:[NSArray arrayWithObjects:@"-pkg", path, @"-target",
+                                                 target, nil]];
+  }
+
+  if (![self _runInstallTask:task error:error]) return NO;
+  // installer has read the package; nothing reinstalls from this copy.
+  [self _removeDownload];
+  return YES;
+}
+
++ (NSArray *)leftoverSystemCopies {
+  // the home directory may be a link to another volume
+  NSString *home = [[NSHomeDirectory() stringByResolvingSymlinksInPath]
+      stringByAppendingString:@"/"];
+  if (![[[[NSBundle mainBundle] bundlePath] stringByResolvingSymlinksInPath]
+          hasPrefix:home])
+    return [NSArray array];
+  // linked to the home directory, these paths would be the copy we keep
+  if ([[@"/Library/Input Methods" stringByResolvingSymlinksInPath]
+          hasPrefix:home])
+    return [NSArray array];
+
+  NSMutableArray *copies = [NSMutableArray array];
+  for (NSString *path in @[
+         @"/Library/Input Methods/ChiaKey.app",
+         @"/Library/Input Methods/千秋輸入法.app"
+       ]) {
+    if ([[NSFileManager defaultManager] fileExistsAtPath:path])
+      [copies addObject:path];
+  }
+  return copies;
+}
+
+- (BOOL)removeSystemCopies:(NSArray *)paths error:(NSError **)error {
+  NSMutableString *command = [NSMutableString stringWithString:@"/bin/rm -rf"];
+  for (NSString *path in paths)
+    [command appendFormat:@" %@", CKShellSingleQuote(path)];
+
+  NSTask *task = [[[NSTask alloc] init] autorelease];
+  CKSetAdministratorCommand(task, command);
+  return [self _runInstallTask:task error:error];
 }
 
 @end

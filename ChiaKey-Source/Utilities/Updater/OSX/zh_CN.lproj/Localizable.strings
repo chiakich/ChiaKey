@@ -1,14 +1,21 @@
 /* Updater UI strings */
+"Another copy of ChiaKey is installed" = "这台 Mac 安装了两份 ChiaKey";
 "ChiaKey %@ is available" = "ChiaKey %@ 可供更新";
-"ChiaKey Update" = "ChiaKey 更新";
 "ChiaKey has been updated to %@." = "ChiaKey 已更新到 %@。";
+"ChiaKey Update" = "ChiaKey 更新";
+"Delete ChiaKey from /Library/Input Methods in Finder, then log out and log back in." = "请在访达删除 /Library/Input Methods 里的 ChiaKey，再注销并重新登录。";
 "Downloading ChiaKey %@…" = "正在下载 ChiaKey %@…";
 "Installing the update…" = "正在安装更新…";
 "Later" = "稍后";
+"Log out and log back in to finish. The repeated entries in the input menu go away after that." = "请注销再登录，才算完成移除。之后输入法菜单里重复的项目就会消失。";
 "OK" = "好";
 "Please try again later, or download the update manually." = "请稍后再试，或手动下载更新。";
+"Remove" = "移除";
 "Skip This Version" = "跳过此版本";
 "The installer could not complete the update. Please try again later, or download the update manually." = "安装程序无法完成更新。请稍后再试，或手动下载更新。";
+"The other copy could not be removed" = "无法移除另一份 ChiaKey";
+"The other copy has been removed" = "已移除另一份 ChiaKey";
+"There is another copy in /Library/Input Methods. With two copies, ChiaKey can appear many times in the input menu. Removing that copy needs an administrator password; your phrases and settings are kept. Other accounts on this Mac that use it will have to install ChiaKey themselves." = "/Library/Input Methods 里还有另一份 ChiaKey。同时有两份时，输入法菜单可能会重复出现很多个。移除那一份需要管理员密码，你的自定义词和设置都会保留。这台 Mac 的其他账户如果在用那一份，需要自行重新安装 ChiaKey。";
 "Unable to determine the installed ChiaKey version." = "无法确定已安装的 ChiaKey 版本。";
 "Update" = "更新";
 "Update cancelled." = "已取消更新。";
