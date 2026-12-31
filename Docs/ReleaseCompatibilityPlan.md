@@ -79,6 +79,9 @@ CDN 先上傳不可變產物與 notes，再更新平台指標及 legacy feed。G
 可初始化，其他錯誤停止。各指標更新為完整 object，跨指標不具有單一交易；
 失敗時保留可用的舊或新版本，支援對同一份 artifacts 重試。
 
+發佈後清理 CDN 上的舊安裝檔：stable 與 beta 各留最新兩版，任何 feed 指到的版本一律保留。
+notes、checksums 不刪，完整歷史留在 GitHub release。清理失敗不影響已公開的發佈。
+
 變更由 conventional commit messages 產生，win／mac scope 決定平台，未指定
 平台者預設共用；舊無 scope 提交以 Windows 關鍵字與修改路徑分流，無須改寫歷史。
 GitHub body 分平台，CDN 各自提供 notes。AI 只摘要該平台的清單，失敗回到

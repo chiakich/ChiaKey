@@ -622,3 +622,16 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
           RELEASE_DIR: joint-release
         run: bash Scripts/publish-joint-appcast.sh
+      # The release is already public here, so a failed cleanup must not fail it.
+      - name: Prune old installers from the CDN
+        if: ${{ inputs.dry_run == false }}
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          R2_S3_ENDPOINT: ${{ secrets.R2_S3_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          bash Scripts/prune-cdn-releases.sh || { echo "::warning::CDN cleanup failed; old installers are still stored"; exit 1; }
