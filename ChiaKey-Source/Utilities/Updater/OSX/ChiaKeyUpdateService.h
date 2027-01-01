@@ -11,6 +11,12 @@
 
 #import <Foundation/Foundation.h>
 
+// Off in this fork: application updates would install upstream's release over
+// it. Lexicon updates are signed data and are not affected.
+#ifndef CHIAKEY_APPLICATION_UPDATES
+#define CHIAKEY_APPLICATION_UPDATES 0
+#endif
+
 extern NSString *const ChiaKeyUpdateErrorDomain;
 
 // Preferences shared between the Preferences app, the Updater app and this

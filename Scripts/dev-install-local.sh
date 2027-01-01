@@ -370,9 +370,8 @@ if [[ "${SKIP_BUILD}" != "1" ]]; then
   # the last -D for a given name) and only main.mm reads it, so this is inert
   # for every other target in the scheme.
   #
-  # CHIAKEY_DEV_LOGGING rides along so the diagnostic os_log calls exist only in
-  # dev installs. It keys off this script rather than Debug/Release because both
-  # this and the release script can be pointed at either configuration.
+  # CHIAKEY_DEV_LOGGING is deliberately not set: it compiles in the logs of what
+  # is typed, and in this fork the dev install is the one used every day.
   run /usr/bin/xcodebuild \
     -project "${PROJECT}" \
     -scheme "${SCHEME}" \
@@ -380,13 +379,17 @@ if [[ "${SKIP_BUILD}" != "1" ]]; then
     -derivedDataPath "${DERIVED_DATA_PATH}" \
     CODE_SIGNING_ALLOWED=NO \
     ONLY_ACTIVE_ARCH=YES \
-    GCC_PREPROCESSOR_DEFINITIONS="\$(inherited) OPENVANILLA_CONNECTION_NAME=@\\\"${DEV_CONNECTION_NAME}\\\" CHIAKEY_DEV_LOGGING=1 CHIAKEY_BUILD_COMMIT=\\\"${BUILD_COMMIT}\\\"" \
+    GCC_PREPROCESSOR_DEFINITIONS="\$(inherited) OPENVANILLA_CONNECTION_NAME=@\\\"${DEV_CONNECTION_NAME}\\\" CHIAKEY_BUILD_COMMIT=\\\"${BUILD_COMMIT}\\\"" \
     build
 fi
 
 if [[ "${DRY_RUN}" != "1" && ! -d "${BUILT_APP}" ]]; then
   echo "Build product not found: ${BUILT_APP}" >&2
   exit 1
+fi
+
+if [[ "${DRY_RUN}" != "1" ]]; then
+  run "${ROOT_DIR}/Scripts/verify-no-typing-logs.sh" "${BUILT_APP}"
 fi
 
 # A dangling tsInputMethodIconFileKey crashes the client app on input switch.

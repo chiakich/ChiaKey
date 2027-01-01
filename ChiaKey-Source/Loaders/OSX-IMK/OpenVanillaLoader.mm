@@ -543,9 +543,8 @@ using namespace OpenVanilla;
         CFAbsoluteTimeGetCurrent() - stageStart);
   stageStart = CFAbsoluteTimeGetCurrent();
 
-  // allows user modules...
-  string userModulePath = OVPathHelper::PathCat(loaderUserDataPath, "Modules");
-  _loaderPolicy->addModulePackageLoadPath(userModulePath);
+  // Modules load only from inside the app bundle. A user-writable folder would
+  // let any local process run code in here and read everything typed.
 
   _encodingService = new CVEncodingService;
 

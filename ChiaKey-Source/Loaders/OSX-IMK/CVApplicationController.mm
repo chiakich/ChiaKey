@@ -705,6 +705,10 @@ static BOOL ChiaKeyV1BundlePresent(void) {
 }
 
 - (BOOL)_shouldRunApplicationUpdateCheck {
+  // This fork never follows upstream's application releases; see
+  // CHIAKEY_APPLICATION_UPDATES in ChiaKeyUpdateService.h.
+  return NO;
+
   if (![self _isBooleanPreferenceEnabled:
                  ChiaKeyApplicationAutoUpdateEnabledPreferenceKey]) {
     return NO;

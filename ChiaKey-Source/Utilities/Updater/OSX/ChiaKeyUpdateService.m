@@ -646,6 +646,15 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
 - (void)fetchLatestReleaseIncludingBeta:(BOOL)includeBeta
                              completion:(void (^)(ChiaKeyUpdateRelease *,
                                                   NSError *))completion {
+#if !CHIAKEY_APPLICATION_UPDATES
+  // The feeds above are upstream's: following them would replace this fork.
+  if (completion)
+    completion(nil, [self _errorWithDescription:
+                              @"This is a self-built ChiaKey. Update it by "
+                              @"rebuilding from source."
+                                           code:0]);
+  return;
+#endif
   [self _fetchManifestReleaseIncludingBeta:includeBeta
                                 completion:^(ChiaKeyUpdateRelease *release,
                                              NSError *error) {
@@ -916,21 +925,21 @@ static NSComparisonResult CKCompareIdentifier(NSString *lhs, NSString *rhs) {
   // different account's certificate cannot ship us an update.
   NSString *expectedTeam = [self _installedApplicationTeamIdentifier];
   NSString *packageTeam = [self _teamIdentifierInString:signatureOutput];
-  if ([expectedTeam length]) {
-    if (![packageTeam length] ||
-        ![packageTeam isEqualToString:expectedTeam]) {
-      if (error) {
-        *error = [self
-            _errorWithDescription:
-                [NSString stringWithFormat:
-                              @"Downloaded package was signed by team %@, but "
-                              @"the installed input method belongs to team %@.",
-                              [packageTeam length] ? packageTeam : @"(unknown)",
-                              expectedTeam]
-                             code:0];
-      }
-      return NO;
+  // An installed copy with no team (ad-hoc signed) has nothing to pin to, so
+  // it accepts no package at all.
+  if (![expectedTeam length] || ![packageTeam length] ||
+      ![packageTeam isEqualToString:expectedTeam]) {
+    if (error) {
+      *error = [self
+          _errorWithDescription:
+              [NSString stringWithFormat:
+                            @"Downloaded package was signed by team %@, but "
+                            @"the installed input method belongs to team %@.",
+                            [packageTeam length] ? packageTeam : @"(unknown)",
+                            [expectedTeam length] ? expectedTeam : @"(none)"]
+                           code:0];
     }
+    return NO;
   }
 
   NSString *gatekeeperOutput = nil;
